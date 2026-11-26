@@ -122,6 +122,7 @@ export type ImpositionSheet = {
     allowRotation: boolean
     snapToGrid: boolean
     snapToObjects: boolean
+    snapToGuides: boolean
     gridMm: number
   }
 }
@@ -223,6 +224,7 @@ export function createNewImpositionDocument(name = 'Untitled imposition'): Impos
           allowRotation: true,
           snapToGrid: true,
           snapToObjects: true,
+          snapToGuides: true,
           gridMm: 5,
         },
       },
@@ -451,6 +453,7 @@ export function parseImpositionDocument(input: unknown): ImpositionDocument {
     requireBoolean(raw.layout.allowRotation, `${path}.layout.allowRotation`)
     requireBoolean(raw.layout.snapToGrid, `${path}.layout.snapToGrid`)
     requireBoolean(raw.layout.snapToObjects, `${path}.layout.snapToObjects`)
+    requireBoolean(raw.layout.snapToGuides, `${path}.layout.snapToGuides`)
   }
 
   if (!['mm', 'cm', 'in'].includes(String(input.units))) {

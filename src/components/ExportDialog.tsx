@@ -83,6 +83,7 @@ export function ExportDialog({
   const [viewportSize, setViewportSize] = useState({ width: 0, height: 0 })
   const [sheetSize, setSheetSize] = useState({ width: 0, height: 0 })
   const [previewZoom, setPreviewZoom] = useState(1)
+  const [previewLoading, setPreviewLoading] = useState(false)
   const [processedAt] = useState(() => new Date())
 
   // Keeps the latest offset values so auto-repeat intervals never read stale state.
@@ -153,15 +154,16 @@ export function ExportDialog({
     if (!canvas || photos.length === 0) return
 
     let cancelled = false
+    setPreviewLoading(true)
 
     const render = async () => {
+      const cards: HTMLCanvasElement[] = []
       try {
         const startIndex = currentPage * maxImagesPerPage
         const pagePhotos = photos.slice(startIndex, startIndex + maxImagesPerPage)
         const base = PRESETS[preset]
-        const cards: HTMLCanvasElement[] = []
         for (const photo of pagePhotos) {
-          cards.push(await buildCard(photo, base.photoW, base.photoH, { preview: false }))
+          cards.push(await buildCard(photo, base.photoW, base.photoH, { preview: true }))
           if (cancelled) return
         }
         if (!cards.length) return
@@ -222,11 +224,23 @@ export function ExportDialog({
           context.stroke()
         }
         if (includeJobCard) {
-          drawExportJobCard(context, preset, layout, usedRows, processedAt)
+          await drawExportJobCard(context, preset, layout, usedRows, processedAt)
         }
         setSheetSize({ width: canvas.width, height: canvas.height })
-      } catch {
-        if (!cancelled) onPreviewError('Unable to build the export preview.')
+      } catch (error) {
+        if (!cancelled) {
+          onPreviewError(
+            error instanceof Error
+              ? `Unable to build the export preview: ${error.message}`
+              : 'Unable to build the export preview.',
+          )
+        }
+      } finally {
+        for (const card of cards) {
+          card.width = 0
+          card.height = 0
+        }
+        if (!cancelled) setPreviewLoading(false)
       }
     }
 
@@ -456,14 +470,22 @@ export function ExportDialog({
                 <button type="button" title="Fit preview to window" onClick={() => setPreviewZoom(1)}>Fit</button>
               </div>
             </div>
-            <div className="export-preview-viewport" ref={viewportRef}>
-              <div className="export-preview-stage" style={{ width: stageWidth, height: stageHeight }}>
-                <canvas
-                  ref={canvasRef}
-                  className="export-preview-canvas"
-                  style={{ width: previewWidth, height: previewHeight }}
-                />
+            <div className="export-preview-viewport-wrap" aria-busy={previewLoading}>
+              <div className="export-preview-viewport" ref={viewportRef}>
+                <div className="export-preview-stage" style={{ width: stageWidth, height: stageHeight }}>
+                  <canvas
+                    ref={canvasRef}
+                    className="export-preview-canvas"
+                    style={{ width: previewWidth, height: previewHeight }}
+                  />
+                </div>
               </div>
+              {previewLoading && (
+                <div className="export-preview-loading" role="status" aria-live="polite">
+                  <div className="loading-spinner" />
+                  <span>Updating preview…</span>
+                </div>
+              )}
             </div>
           </div>
         </div>

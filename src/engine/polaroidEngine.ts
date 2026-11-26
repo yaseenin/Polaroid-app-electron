@@ -1,3 +1,4 @@
+import QRCode from 'qrcode'
 import type { ExportOrientation } from '../types'
 
 export type PresetKey = 'mini' | 'instax-max' | 'polaroid-600'
@@ -115,16 +116,29 @@ export const PAPER_SIZES: Record<PaperSizeKey, { label: string; width: number; h
   '13x9.5': { label: '13x9.5', width: 3900, height: 2850 },
 }
 
-const JOB_CARD_WIDTH = 560
-const JOB_CARD_HEIGHT = 132
+const JOB_CARD_WIDTH = 900
+const JOB_CARD_HEIGHT = 300
 const JOB_CARD_GAP = 16
 const JOB_CARD_PADDING = 16
+const JOB_CARD_QR_SIZE = 240
+const CONTACT_CARD_VCARD = [
+  'BEGIN:VCARD',
+  'VERSION:3.0',
+  'FN:BMS Prints',
+  'ORG:BMS Prints',
+  'TEL;TYPE=CELL:8015701204',
+  'TEL;TYPE=CELL:9790886917',
+  'URL:https://www.instagram.com/bmsprints/',
+  'NOTE:WhatsApp: https://wa.me/914442139454?text=Hi',
+  'END:VCARD',
+].join('\r\n')
 
 export type ExportJobCard = {
   x: number
   y: number
   width: number
   height: number
+  qr: { x: number; y: number; width: number; height: number }
   lines: Array<{ text: string; x: number; y: number; fontSize: number; bold: boolean }>
 }
 
@@ -144,28 +158,49 @@ export function createExportJobCard(
   const x = (layout.sheetW - JOB_CARD_WIDTH) / 2
   const y = layout.marginY + usedRows * PRESETS[presetKey].frameH + layout.markLength + JOB_CARD_GAP
   const textX = x + JOB_CARD_PADDING
+  const qr = {
+    x: x + JOB_CARD_WIDTH - JOB_CARD_PADDING - JOB_CARD_QR_SIZE,
+    y: y + JOB_CARD_PADDING,
+    width: JOB_CARD_QR_SIZE,
+    height: JOB_CARD_QR_SIZE,
+  }
 
   return {
     x,
     y,
     width: JOB_CARD_WIDTH,
     height: JOB_CARD_HEIGHT,
+    qr,
     lines: [
       { text: 'JOB CARD', x: textX, y: y + 42, fontSize: 32, bold: true },
-      { text: `Processed: ${formatProcessedDate(processedAt)}`, x: textX, y: y + 76, fontSize: 26, bold: false },
-      { text: `Polaroid type: ${PRESETS[presetKey].label}`, x: textX, y: y + 108, fontSize: 26, bold: false },
+      { text: `Processed: ${formatProcessedDate(processedAt)}`, x: textX, y: y + 86, fontSize: 24, bold: false },
+      { text: `Polaroid type: ${PRESETS[presetKey].label}`, x: textX, y: y + 124, fontSize: 24, bold: false },
+      { text: 'Instagram: @bmsprints', x: textX, y: y + 170, fontSize: 22, bold: false },
+      { text: 'Phone: 8015701204', x: textX, y: y + 212, fontSize: 22, bold: false },
+      { text: 'Phone: 9790886917', x: textX, y: y + 252, fontSize: 22, bold: false },
     ],
   }
 }
 
-export function drawExportJobCard(
+export async function createExportJobCardQr(): Promise<HTMLCanvasElement> {
+  const canvas = document.createElement('canvas')
+  await QRCode.toCanvas(canvas, CONTACT_CARD_VCARD, {
+    errorCorrectionLevel: 'M',
+    margin: 2,
+    width: JOB_CARD_QR_SIZE,
+  })
+  return canvas
+}
+
+export async function drawExportJobCard(
   context: CanvasRenderingContext2D,
   presetKey: PresetKey,
   layout: { sheetW: number; marginY: number; markLength: number },
   usedRows: number,
   processedAt: Date,
-): void {
+): Promise<void> {
   const card = createExportJobCard(presetKey, layout, usedRows, processedAt)
+  const qr = await createExportJobCardQr()
   context.save()
   context.fillStyle = '#ffffff'
   context.strokeStyle = '#000000'
@@ -179,6 +214,7 @@ export function drawExportJobCard(
     context.font = `${line.bold ? 'bold ' : ''}${line.fontSize}px Arial`
     context.fillText(line.text, line.x, line.y)
   }
+  context.drawImage(qr, card.qr.x, card.qr.y, card.qr.width, card.qr.height)
   context.restore()
 }
 
@@ -799,18 +835,16 @@ export async function renderSheet(
   context.fillStyle = '#ffffff'
   context.fillRect(0, 0, sheetCanvas.width, sheetCanvas.height)
 
-  const cards = await Promise.all(
-    sourceImages.map((image) => renderPolaroidCard(image, presetKey, settings, autoRotate)),
-  )
+  const { cols: usedCols, rows: usedRows } = getSheetGridDimensions(sourceImages.length, layout, fillOrder)
 
-  const { cols: usedCols, rows: usedRows } = getSheetGridDimensions(cards.length, layout, fillOrder)
-
-  for (let index = 0; index < cards.length; index += 1) {
+  for (let index = 0; index < sourceImages.length; index += 1) {
     const { col, row } = getSheetCell(index, layout, fillOrder)
     const x = layout.marginX + col * preset.frameW
     const y = layout.marginY + row * preset.frameH
-
-    context.drawImage(cards[index], x, y)
+    const card = await renderPolaroidCard(sourceImages[index], presetKey, settings, autoRotate)
+    context.drawImage(card, x, y)
+    card.width = 0
+    card.height = 0
   }
 
   const gridW = usedCols * preset.frameW
@@ -839,7 +873,7 @@ export async function renderSheet(
   }
 
   if (includeJobCard && processedAt) {
-    drawExportJobCard(context, presetKey, layout, usedRows, processedAt)
+    await drawExportJobCard(context, presetKey, layout, usedRows, processedAt)
   }
 
   return sheetCanvas

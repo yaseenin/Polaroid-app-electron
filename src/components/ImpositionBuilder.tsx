@@ -344,9 +344,11 @@ export function ImpositionBuilder({
       snappedX = Math.round(snappedX / sheet.layout.gridMm) * sheet.layout.gridMm
       snappedY = Math.round(snappedY / sheet.layout.gridMm) * sheet.layout.gridMm
     }
-    for (const guide of sheet.guides) {
-      if (guide.orientation === 'vertical' && Math.abs(snappedX - guide.positionMm) < 1.5) snappedX = guide.positionMm
-      if (guide.orientation === 'horizontal' && Math.abs(snappedY - guide.positionMm) < 1.5) snappedY = guide.positionMm
+    if (sheet.layout.snapToGuides) {
+      for (const guide of sheet.guides) {
+        if (guide.orientation === 'vertical' && Math.abs(snappedX - guide.positionMm) < 1.5) snappedX = guide.positionMm
+        if (guide.orientation === 'horizontal' && Math.abs(snappedY - guide.positionMm) < 1.5) snappedY = guide.positionMm
+      }
     }
     if (sheet.layout.snapToObjects) {
       const currentWidth = object.widthMm * object.scaleX
@@ -1313,6 +1315,47 @@ export function ImpositionBuilder({
             <button type="button" title="Redo" onClick={redo} disabled={!redoStack.length}>Redo</button>
             <button type="button" title="Copy" onClick={copySelected} disabled={!selectedIds.length}>Copy</button>
             <button type="button" title="Paste" onClick={pasteSelected} disabled={!pasteBufferRef.current.objects.length}>Paste</button>
+          </div>
+          <span className="imposition-toolbar-separator" />
+          <div className="imposition-toolbar-group" role="group" aria-label="Snap">
+            <button
+              type="button"
+              className={sheet.layout.snapToGrid ? 'imposition-toolbar-primary' : undefined}
+              title="Snap objects to the grid"
+              onClick={() => updateSheet((current) => ({ ...current, layout: { ...current.layout, snapToGrid: !current.layout.snapToGrid } }))}
+            >
+              Grid
+            </button>
+            <button
+              type="button"
+              className={sheet.layout.snapToObjects ? 'imposition-toolbar-primary' : undefined}
+              title="Snap objects to other objects' edges and centres"
+              onClick={() => updateSheet((current) => ({ ...current, layout: { ...current.layout, snapToObjects: !current.layout.snapToObjects } }))}
+            >
+              Objects
+            </button>
+            <button
+              type="button"
+              className={sheet.layout.snapToGuides ? 'imposition-toolbar-primary' : undefined}
+              title="Snap objects to alignment guides"
+              onClick={() => updateSheet((current) => ({ ...current, layout: { ...current.layout, snapToGuides: !current.layout.snapToGuides } }))}
+            >
+              Guides
+            </button>
+            <label style={{ display: 'flex', alignItems: 'center', gap: 4, fontSize: '11px', color: '#93a0ad' }}>
+              Grid (mm)
+              <input
+                type="number"
+                min="0.1"
+                step="0.5"
+                value={sheet.layout.gridMm}
+                onChange={(event) => {
+                  const value = Math.max(0.1, Number(event.target.value) || 0.1)
+                  updateSheet((current) => ({ ...current, layout: { ...current.layout, gridMm: value } }))
+                }}
+                style={{ width: 44, height: 24, padding: '0 6px', fontSize: '11px', border: '1px solid #46515b', borderRadius: '3px', background: '#171c21', color: '#e3eaf0' }}
+              />
+            </label>
           </div>
           <span className="imposition-toolbar-separator" />
           <div className="imposition-toolbar-group imposition-zoom-controls" role="group" aria-label="Canvas zoom">

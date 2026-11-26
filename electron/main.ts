@@ -627,7 +627,8 @@ function createPrintPreviewHtml(payload: PrintPreviewPayload): string {
 
     const images = page.images.map((image) => {
       const buffer = Buffer.from(image.buffer)
-      const source = `data:image/jpeg;base64,${buffer.toString('base64')}`
+      const mime = buffer[0] === 0x89 && buffer[1] === 0x50 ? 'image/png' : 'image/jpeg'
+      const source = `data:${mime};base64,${buffer.toString('base64')}`
       const left = image.x / page.width * 100
       const top = image.y / page.height * 100
       const width = image.width / page.width * 100

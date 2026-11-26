@@ -14,6 +14,7 @@ import {
   buildAdjustmentOperations,
   buildSheetLayout,
   createExportJobCard,
+  createExportJobCardQr,
   getSheetCell,
   getSheetGridDimensions,
   renderSheet,
@@ -85,6 +86,9 @@ import type {
 /** Undo entry. `allSettings` is set by bulk operations (Auto All) so one Undo restores every photo. */
 type HistoryEntry = EditorSnapshot & { allSettings?: Record<number, AdjustmentSettings> }
 
+const MAX_CACHED_SOURCE_IMAGES = 3
+const MAX_CACHED_PREVIEW_PROXIES = 3
+
 function buildHistogramAreaPath(values: number[]): string {
   if (values.length === 0) return ''
   const last = Math.max(1, values.length - 1)
@@ -94,6 +98,13 @@ function buildHistogramAreaPath(values: number[]): string {
     return `${x.toFixed(2)},${y.toFixed(2)}`
   })
   return `M0 100 L${points.join(' L')} L100 100 Z`
+}
+
+function releaseCanvases(canvases: HTMLCanvasElement[]): void {
+  for (const canvas of canvases) {
+    canvas.width = 0
+    canvas.height = 0
+  }
 }
 
 const ADJUSTMENT_GROUPS: Array<{ label: string; keys: SliderKey[] }> = [
@@ -176,6 +187,14 @@ async function buildSheetPages(
     let text: SheetPagePayload['text']
     if (includeJobCard) {
       const jobCard = createExportJobCard(presetKey, layout, usedRows, processedAt)
+      const qr = await createExportJobCardQr()
+      placedImages.push({
+        buffer: await canvasToBytes(qr, 'image/png', 1),
+        x: jobCard.qr.x,
+        y: jobCard.qr.y,
+        width: jobCard.qr.width,
+        height: jobCard.qr.height,
+      })
       lines.push(
         { x1: jobCard.x, y1: jobCard.y, x2: jobCard.x + jobCard.width, y2: jobCard.y, width: 2 },
         { x1: jobCard.x + jobCard.width, y1: jobCard.y, x2: jobCard.x + jobCard.width, y2: jobCard.y + jobCard.height, width: 2 },
@@ -282,14 +301,24 @@ function App() {
   /* ---- Image loading / caches ---- */
   const loadImageResource = useCallback((src: string) => {
     const cached = imageCacheRef.current.get(src)
-    if (cached && (cached.complete || cached.naturalWidth > 0)) return Promise.resolve(cached)
+    if (cached && (cached.complete || cached.naturalWidth > 0)) {
+      imageCacheRef.current.delete(src)
+      imageCacheRef.current.set(src, cached)
+      return Promise.resolve(cached)
+    }
 
     return new Promise<HTMLImageElement>((resolve, reject) => {
       const image = new Image()
       image.crossOrigin = 'anonymous'
       image.decoding = 'async'
       image.onload = () => {
+        imageCacheRef.current.delete(src)
         imageCacheRef.current.set(src, image)
+        while (imageCacheRef.current.size > MAX_CACHED_SOURCE_IMAGES) {
+          const oldestSrc = imageCacheRef.current.keys().next().value
+          if (oldestSrc === undefined) break
+          imageCacheRef.current.delete(oldestSrc)
+        }
         resolve(image)
       }
       image.onerror = () => reject(new Error(`Unable to load image: ${src}`))
@@ -299,7 +328,11 @@ function App() {
 
   const getOrCreateProxy = useCallback((photo: Photo, image: HTMLImageElement): HTMLCanvasElement => {
     const existing = previewProxyRef.current.get(photo.id)
-    if (existing) return existing
+    if (existing) {
+      previewProxyRef.current.delete(photo.id)
+      previewProxyRef.current.set(photo.id, existing)
+      return existing
+    }
 
     const naturalW = image.naturalWidth || image.width
     const naturalH = image.naturalHeight || image.height
@@ -314,6 +347,13 @@ function App() {
       context.drawImage(image, 0, 0, proxy.width, proxy.height)
     }
     previewProxyRef.current.set(photo.id, proxy)
+    while (previewProxyRef.current.size > MAX_CACHED_PREVIEW_PROXIES) {
+      const oldestId = previewProxyRef.current.keys().next().value
+      if (oldestId === undefined) break
+      const oldestProxy = previewProxyRef.current.get(oldestId)
+      if (oldestProxy) releaseCanvases([oldestProxy])
+      previewProxyRef.current.delete(oldestId)
+    }
     return proxy
   }, [])
 
@@ -464,6 +504,8 @@ function App() {
   const releasePhotos = (list: Photo[]) => {
     list.forEach((photo) => {
       imageCacheRef.current.delete(photo.url)
+      const proxy = previewProxyRef.current.get(photo.id)
+      if (proxy) releaseCanvases([proxy])
       previewProxyRef.current.delete(photo.id)
       if (photo.url.startsWith('blob:')) URL.revokeObjectURL(photo.url)
     })
@@ -1174,22 +1216,92 @@ function App() {
    *  Used by both the real export and the export preview, so they always match. */
   const buildCard: BuildCard = useCallback(
     async (photo, targetWidth, targetHeight, { preview, blurRadius }) => {
-      const image = await loadImageResource(photo.url)
-      const source = preview ? getOrCreateProxy(photo, image) : image
-      const processed = await renderProcessedImageAsync(source, settingsByPhoto[photo.id] ?? NEUTRAL_SETTINGS, {
-        channel: 'export',
-      })
-      const appliedCrop = cropAppliedByPhoto[photo.id] ?? null
-      const cropped = appliedCrop ? createCroppedCanvas(processed, appliedCrop) : processed
+      let processed: HTMLCanvasElement | null = null
+      let cropped: HTMLCanvasElement | null = null
+      let card: HTMLCanvasElement | null = null
+      let scaledSource: HTMLCanvasElement | null = null
+      try {
+        const appliedCrop = cropAppliedByPhoto[photo.id] ?? null
+        let source: HTMLImageElement | HTMLCanvasElement
+        if (preview) {
+          const cachedProxy = previewProxyRef.current.get(photo.id)
+          if (cachedProxy) {
+            previewProxyRef.current.delete(photo.id)
+            previewProxyRef.current.set(photo.id, cachedProxy)
+            source = cachedProxy
+          } else {
+            const image = await loadImageResource(photo.url)
+            source = getOrCreateProxy(photo, image)
+          }
+        } else {
+          const image = await loadImageResource(photo.url)
+          const sourceWidth = image.naturalWidth || image.width
+          const sourceHeight = image.naturalHeight || image.height
+          const cropDimensions = appliedCrop
+            ? getCroppedCanvasDimensions(sourceWidth, sourceHeight, appliedCrop)
+            : { width: sourceWidth, height: sourceHeight }
+          const maxProcessingDimension = Math.max(targetWidth, targetHeight) * 3
+          const processingScale = Math.min(
+            1,
+            maxProcessingDimension / Math.max(cropDimensions.width, cropDimensions.height),
+          )
+          if (processingScale < 1) {
+            scaledSource = document.createElement('canvas')
+            scaledSource.width = Math.max(1, Math.round(sourceWidth * processingScale))
+            scaledSource.height = Math.max(1, Math.round(sourceHeight * processingScale))
+            const context = scaledSource.getContext('2d')
+            if (!context) throw new Error('Unable to downsample source image for export.')
+            context.imageSmoothingQuality = 'high'
+            context.drawImage(image, 0, 0, scaledSource.width, scaledSource.height)
+            source = scaledSource
+          } else {
+            source = image
+          }
+        }
+        processed = await renderProcessedImageAsync(source, settingsByPhoto[photo.id] ?? NEUTRAL_SETTINGS, {
+          channel: 'export',
+        })
+        cropped = appliedCrop ? createCroppedCanvas(processed, appliedCrop) : processed
 
-      // Every photo is fitted to the photo opening so it can never be stretched.
-      // Change 'contain' to 'cover' to fill the whole opening (edges get trimmed).
-      return fillBlur
-        ? createBlurFillCanvas(cropped, targetWidth, targetHeight, exportAutoRotate, blurRadius)
-        : createFitCanvas(cropped, targetWidth, targetHeight, exportAutoRotate, 'contain')
+        // Every photo is fitted to the photo opening so it can never be stretched.
+        // Change 'contain' to 'cover' to fill the whole opening (edges get trimmed).
+        card = fillBlur
+          ? createBlurFillCanvas(cropped, targetWidth, targetHeight, exportAutoRotate, blurRadius)
+          : createFitCanvas(cropped, targetWidth, targetHeight, exportAutoRotate, 'contain')
+        return card
+      } finally {
+        imageCacheRef.current.delete(photo.url)
+        if (scaledSource) releaseCanvases([scaledSource])
+        if (processed && processed !== card) {
+          processed.width = 0
+          processed.height = 0
+        }
+        if (cropped && cropped !== processed && cropped !== card) {
+          cropped.width = 0
+          cropped.height = 0
+        }
+      }
     },
     [loadImageResource, getOrCreateProxy, settingsByPhoto, cropAppliedByPhoto, fillBlur, exportAutoRotate],
   )
+
+  const buildExportPageCards = async (
+    startIndex: number,
+    pageCapacity: number,
+    photoW: number,
+    photoH: number,
+  ): Promise<HTMLCanvasElement[]> => {
+    const cards: HTMLCanvasElement[] = []
+    try {
+      for (const photo of photos.slice(startIndex, startIndex + pageCapacity)) {
+        cards.push(await buildCard(photo, photoW, photoH, { preview: false }))
+      }
+    } catch (error) {
+      releaseCanvases(cards)
+      throw error
+    }
+    return cards
+  }
 
   const handleExportSheet = async () => {
     if (photos.length === 0) {
@@ -1203,23 +1315,28 @@ function App() {
     try {
       const processedAt = new Date()
       const { photoW, photoH } = PRESETS[preset]
-      const images: HTMLCanvasElement[] = []
-      for (const photo of photos) {
-        images.push(await buildCard(photo, photoW, photoH, { preview: false }))
-      }
-
       const layout = buildSheetLayout(PRESETS[preset], 1, paperSize, undefined, exportOrientation, exportJobCard)
       const maxImagesPerPage = layout.cols * layout.rows
+      const pageCount = Math.ceil(photos.length / maxImagesPerPage)
       // PDF pages use JPEG: embedding is a straight copy (PNG must be decoded) and the file stays far smaller.
       const mime = exportFormat === 'png' ? 'image/png' : exportFormat === 'webp' ? 'image/webp' : 'image/jpeg'
       const fileName = `${PRESETS[preset].label.toLowerCase().replace(/\s+/g, '-')}-sheet.${exportFormat}`
       const bridge = getBridge()
 
       if (exportFormat === 'pdf' && bridge?.saveExport) {
-        const pdfPages = await buildSheetPages(images, preset, paperSize, {
-          offsetX: exportGridOffsetX,
-          offsetY: exportGridOffsetY,
-        }, maxImagesPerPage, exportOrientation, processedAt, exportFillOrder, exportJobCard)
+        const pdfPages: SheetPagePayload[] = []
+        for (let startIndex = 0; startIndex < photos.length; startIndex += maxImagesPerPage) {
+          setStatus(`Processing page ${Math.floor(startIndex / maxImagesPerPage) + 1} of ${pageCount}…`)
+          const pageImages = await buildExportPageCards(startIndex, maxImagesPerPage, photoW, photoH)
+          try {
+            pdfPages.push(...await buildSheetPages(pageImages, preset, paperSize, {
+              offsetX: exportGridOffsetX,
+              offsetY: exportGridOffsetY,
+            }, maxImagesPerPage, exportOrientation, processedAt, exportFillOrder, exportJobCard))
+          } finally {
+            releaseCanvases(pageImages)
+          }
+        }
 
         const result = await bridge.saveExport({
           mime: 'image/jpeg',
@@ -1235,19 +1352,26 @@ function App() {
         if (!result.ok) throw new Error(result.error ?? 'Export failed.')
 
         setLastOutputDir(result.filePath ?? null)
-        setStatus(`Exported ${images.length} image(s) to ${result.filePath ?? 'a printable sheet'}.`)
+        setStatus(`Exported ${photos.length} image(s) to ${result.filePath ?? 'a printable sheet'}.`)
         return
       }
 
-      // Encode each sheet to bytes right away so the huge canvas can be freed before the next one is built.
       const buffers: ArrayBuffer[] = []
-      for (let i = 0; i < images.length; i += maxImagesPerPage) {
-        // The cards are already processed by buildCard, so the sheet must use NEUTRAL settings.
-        const sheet = await renderSheet(images.slice(i, i + maxImagesPerPage), preset, NEUTRAL_SETTINGS, paperSize, exportAutoRotate, {
-          offsetX: exportGridOffsetX,
-          offsetY: exportGridOffsetY,
-        }, exportOrientation, processedAt, exportFillOrder, exportJobCard)
-        buffers.push(await canvasToBytes(sheet, mime, 0.95))
+      for (let startIndex = 0; startIndex < photos.length; startIndex += maxImagesPerPage) {
+        setStatus(`Processing page ${Math.floor(startIndex / maxImagesPerPage) + 1} of ${pageCount}…`)
+        const pageImages = await buildExportPageCards(startIndex, maxImagesPerPage, photoW, photoH)
+        let sheet: HTMLCanvasElement | null = null
+        try {
+          // Cards are already processed by buildCard, so render the sheet with neutral settings.
+          sheet = await renderSheet(pageImages, preset, NEUTRAL_SETTINGS, paperSize, exportAutoRotate, {
+            offsetX: exportGridOffsetX,
+            offsetY: exportGridOffsetY,
+          }, exportOrientation, processedAt, exportFillOrder, exportJobCard)
+          buffers.push(await canvasToBytes(sheet, mime, 0.95))
+        } finally {
+          releaseCanvases(pageImages)
+          if (sheet) releaseCanvases([sheet])
+        }
       }
 
       if (bridge?.saveExport) {
@@ -1266,7 +1390,7 @@ function App() {
         if (!result.ok) throw new Error(result.error ?? 'Export failed.')
 
         setLastOutputDir(result.filePath ?? null)
-        setStatus(`Exported ${images.length} image(s) to ${result.filePath ?? 'a printable sheet'}.`)
+        setStatus(`Exported ${photos.length} image(s) to ${result.filePath ?? 'a printable sheet'}.`)
         return
       }
 
@@ -1307,16 +1431,22 @@ function App() {
     try {
       const processedAt = new Date()
       const { photoW, photoH } = PRESETS[preset]
-      const images: HTMLCanvasElement[] = []
-      for (const photo of photos) {
-        images.push(await buildCard(photo, photoW, photoH, { preview: false }))
-      }
-
       const layout = buildSheetLayout(PRESETS[preset], 1, paperSize, undefined, exportOrientation, exportJobCard)
-      const pages = await buildSheetPages(images, preset, paperSize, {
-        offsetX: exportGridOffsetX,
-        offsetY: exportGridOffsetY,
-      }, layout.cols * layout.rows, exportOrientation, processedAt, exportFillOrder, exportJobCard)
+      const maxImagesPerPage = layout.cols * layout.rows
+      const pageCount = Math.ceil(photos.length / maxImagesPerPage)
+      const pages: SheetPagePayload[] = []
+      for (let startIndex = 0; startIndex < photos.length; startIndex += maxImagesPerPage) {
+        setStatus(`Preparing print page ${Math.floor(startIndex / maxImagesPerPage) + 1} of ${pageCount}…`)
+        const pageImages = await buildExportPageCards(startIndex, maxImagesPerPage, photoW, photoH)
+        try {
+          pages.push(...await buildSheetPages(pageImages, preset, paperSize, {
+            offsetX: exportGridOffsetX,
+            offsetY: exportGridOffsetY,
+          }, maxImagesPerPage, exportOrientation, processedAt, exportFillOrder, exportJobCard))
+        } finally {
+          releaseCanvases(pageImages)
+        }
+      }
       const result = await bridge.openPrintPreview({ pages, dpi: 300 })
       if (!result.ok) throw new Error(result.error ?? 'Unable to open print preview.')
 
@@ -1765,17 +1895,21 @@ function App() {
               {photos.length === 0 ? (
                 <button title="Add more photos" className="thumb empty-thumb" onClick={handleAddPhotos}>+ Add</button>
               ) : (
-                photos.map((photo, index) => (
-                  <button
-                    key={photo.id}
-                    className={`thumb-card ${selectedPhotoIndex === index ? 'selected' : ''}`}
-                    type="button"
-                    title={`Select ${photo.name}`}
-                    onClick={() => selectPhoto(index)}
-                  >
-                    <img src={photo.thumbnailUrl ?? photo.url} alt={photo.name} loading="lazy" />
-                  </button>
-                ))
+                photos.map((photo, index) => {
+                  const isAdjusted = buildAdjustmentOperations(settingsByPhoto[photo.id] ?? NEUTRAL_SETTINGS).length > 0
+                  return (
+                    <button
+                      key={photo.id}
+                      className={`thumb-card ${selectedPhotoIndex === index ? 'selected' : ''}`}
+                      type="button"
+                      title={`Select ${photo.name}${isAdjusted ? ' (adjusted)' : ''}`}
+                      onClick={() => selectPhoto(index)}
+                    >
+                      <img src={photo.thumbnailUrl ?? photo.url} alt={photo.name} loading="lazy" />
+                      {isAdjusted && <span className="thumb-adjusted-indicator" aria-hidden="true" />}
+                    </button>
+                  )
+                })
               )}
             </div>
           </main>
