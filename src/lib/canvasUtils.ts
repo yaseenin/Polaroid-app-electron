@@ -11,7 +11,7 @@ export function getAspectValue(aspect: CropAspect, customAspectRatio: number | n
     case 'Square':
       return 1
     case 'Mini':
-      return 11 / 14
+      return 3 / 4
     case 'Wide':
       return 195 / 122
     case 'Custom':

@@ -84,7 +84,7 @@ export const PRESETS: Record<PresetKey, PresetDefinition> = {
     frameW: 630,
     frameH: 1020,
     photoW: 550,
-    photoH: 700,
+    photoH: 733,
     offsetX: 40,
     offsetY: 60,
   },
