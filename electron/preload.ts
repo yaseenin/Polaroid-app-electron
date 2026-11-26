@@ -52,6 +52,7 @@ contextBridge.exposeInMainWorld('polaroidEngine', {
     canceled?: boolean
     filePath?: string
   }>,
+  addRecentFile: (filePath: string) => ipcRenderer.invoke('add-recent-file', filePath) as Promise<void>,
   autosaveProject: (payload: { dir: string; fileName: string; project: unknown }) =>
     ipcRenderer.invoke('autosave-project', payload) as Promise<{
       ok: boolean

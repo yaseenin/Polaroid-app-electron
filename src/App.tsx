@@ -1598,6 +1598,19 @@ function App() {
       case 'open-project':
         void handleOpenProject()
         break
+      case 'open-recent-project': {
+        const recent = payload as { project?: unknown; error?: string } | undefined
+        if (recent?.error) {
+          setStatus(recent.error)
+        } else if (recent?.project) {
+          try {
+            restoreProject(recent.project as Parameters<typeof restoreProject>[0], 'Opened project with')
+          } catch (error) {
+            setStatus(error instanceof Error ? error.message : 'Unable to open the project.')
+          }
+        }
+        break
+      }
       case 'save-project':
         void handleSaveProject()
         break

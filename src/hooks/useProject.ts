@@ -180,6 +180,10 @@ export function useProject(params: Params) {
     async (file: File) => {
       try {
         restoreProject(JSON.parse(await file.text()) as ProjectFile, 'Opened project with')
+        const droppedPath = (file as File & { path?: string }).path
+        if (droppedPath) {
+          void getBridge()?.addRecentFile?.(droppedPath)
+        }
       } catch (error) {
         paramsRef.current.setStatus(
           error instanceof SyntaxError

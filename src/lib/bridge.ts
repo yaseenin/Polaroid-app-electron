@@ -68,6 +68,7 @@ export type Bridge = {
   openImagePicker?: () => Promise<PickerResult>
   openProject?: () => Promise<OpenProjectResult>
   saveProject?: (project: unknown) => Promise<SaveResult>
+  addRecentFile?: (filePath: string) => Promise<void>
   saveExport?: (payload: ExportPayload) => Promise<SaveResult>
   openPrintPreview?: (payload: { pages: SheetPagePayload[]; dpi: number }) => Promise<SaveResult>
   listPrinters?: () => Promise<{ printers: PrinterOption[]; error?: string }>

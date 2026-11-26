@@ -241,6 +241,60 @@ ipcMain.handle('open-image-dialog', async () => {
   }
 })
 
+const MAX_RECENT_FILES = 10
+
+function getRecentFilesPath() {
+  return path.join(app.getPath('userData'), 'recent-projects.json')
+}
+
+function loadRecentFiles(): string[] {
+  try {
+    const raw = fs.readFileSync(getRecentFilesPath(), 'utf8')
+    const parsed = JSON.parse(raw)
+    if (!Array.isArray(parsed)) return []
+    return parsed.filter((item): item is string => typeof item === 'string')
+  } catch {
+    return []
+  }
+}
+
+function saveRecentFiles(files: string[]) {
+  try {
+    fs.writeFileSync(getRecentFilesPath(), JSON.stringify(files, null, 2), 'utf8')
+  } catch {
+    // Ignore persistence errors
+  }
+}
+
+function addRecentFile(filePath: string) {
+  const lower = filePath.toLowerCase()
+  if (!lower.endsWith('.json') && !lower.endsWith('.polaroid')) return
+  const updated = [filePath, ...loadRecentFiles().filter((p) => p !== filePath)].slice(0, MAX_RECENT_FILES)
+  saveRecentFiles(updated)
+  buildAppMenu()
+}
+
+async function readProjectFile(filePath: string) {
+  const project = JSON.parse(await fs.promises.readFile(filePath, 'utf8')) as {
+    photos?: Array<{ name?: string; path?: string; cropApplied?: unknown; dataUrl?: string }>
+  }
+  if (!Array.isArray(project.photos)) {
+    throw new Error('This file does not contain a valid Polaroid project.')
+  }
+
+  const photos = project.photos.map((photo) => {
+    if (photo.dataUrl) {
+      return { ...photo, path: photo.path ?? '', dataUrl: photo.dataUrl }
+    }
+    if (!photo.path || !fs.existsSync(photo.path)) {
+      throw new Error(`Project photo is missing: ${photo.path ?? photo.name ?? 'unknown image'}`)
+    }
+    return { ...photo, path: photo.path, dataUrl: fileToDataUrl(photo.path) }
+  })
+
+  return { ...project, photos }
+}
+
 ipcMain.handle('open-project', async () => {
   const { canceled, filePaths } = await dialog.showOpenDialog({
     title: 'Open Polaroid project',
@@ -253,42 +307,39 @@ ipcMain.handle('open-project', async () => {
   }
 
   try {
-    const project = JSON.parse(await fs.promises.readFile(filePaths[0], 'utf8')) as {
-      photos?: Array<{ name?: string; path?: string; cropApplied?: unknown; dataUrl?: string }>
-    }
-    if (!Array.isArray(project.photos)) {
-      throw new Error('This file does not contain a valid Polaroid project.')
-    }
-
-    const photos = project.photos.map((photo) => {
-      if (photo.dataUrl) {
-        return { ...photo, path: photo.path ?? '', dataUrl: photo.dataUrl }
-      }
-      if (!photo.path || !fs.existsSync(photo.path)) {
-        throw new Error(`Project photo is missing: ${photo.path ?? photo.name ?? 'unknown image'}`)
-      }
-      return { ...photo, path: photo.path, dataUrl: fileToDataUrl(photo.path) }
-    })
-
-    return { canceled: false, project: { ...project, photos } }
+    const project = await readProjectFile(filePaths[0])
+    addRecentFile(filePaths[0])
+    return { canceled: false, project }
   } catch (error) {
     return { canceled: false, error: error instanceof Error ? error.message : 'Unable to open project.' }
+  }
+})
+
+ipcMain.handle('add-recent-file', (_event, filePath: string) => {
+  if (typeof filePath === 'string' && filePath.length > 0) {
+    addRecentFile(filePath)
   }
 })
 
 ipcMain.handle('save-project', async (_event, project: unknown) => {
   const { canceled, filePath } = await dialog.showSaveDialog({
     title: 'Save Polaroid project',
-    defaultPath: 'Polaroid Project.polaroid',
-    filters: [{ name: 'Polaroid Project', extensions: ['polaroid'] }],
+    defaultPath: 'Polaroid Project.json',
+    filters: [
+      { name: 'JSON Project', extensions: ['json'] },
+      { name: 'Polaroid Project', extensions: ['polaroid'] },
+    ],
   })
 
   if (canceled || !filePath) {
     return { ok: false, canceled: true }
   }
 
-  const normalizedPath = filePath.toLowerCase().endsWith('.polaroid') ? filePath : `${filePath}.polaroid`
+  const lowerPath = filePath.toLowerCase()
+  const normalizedPath =
+    lowerPath.endsWith('.json') || lowerPath.endsWith('.polaroid') ? filePath : `${filePath}.json`
   await fs.promises.writeFile(normalizedPath, JSON.stringify(project, null, 2), 'utf8')
+  addRecentFile(normalizedPath)
   return { ok: true, filePath: normalizedPath }
 })
 
@@ -1496,6 +1547,40 @@ function buildAppMenu() {
         { type: 'separator' },
         // registerAccelerator:false = shown in the menu, but App.tsx's own Ctrl+S / Ctrl+O handler does the work (no double trigger)
         { label: 'Open Project', accelerator: 'CmdOrCtrl+O', registerAccelerator: false, click: () => sendMenuAction('open-project') },
+        {
+          label: 'Recent Files',
+          submenu: (() => {
+            const recentFiles = loadRecentFiles()
+            if (recentFiles.length === 0) {
+              return [{ label: 'No Recent Files', enabled: false }]
+            }
+            return [
+              ...recentFiles.map((filePath) => ({
+                label: path.basename(filePath),
+                toolTip: filePath,
+                click: async () => {
+                  try {
+                    const project = await readProjectFile(filePath)
+                    addRecentFile(filePath)
+                    sendMenuAction('open-recent-project', { project })
+                  } catch (error) {
+                    sendMenuAction('open-recent-project', {
+                      error: error instanceof Error ? error.message : 'Unable to open project.',
+                    })
+                  }
+                },
+              })),
+              { type: 'separator' as const },
+              {
+                label: 'Clear Recent',
+                click: () => {
+                  saveRecentFiles([])
+                  buildAppMenu()
+                },
+              },
+            ]
+          })(),
+        },
         { label: 'Save Project', accelerator: 'CmdOrCtrl+S', registerAccelerator: false, click: () => sendMenuAction('save-project') },
         { label: 'Recover Autosave', click: () => sendMenuAction('recover') },
         { type: 'separator' },
