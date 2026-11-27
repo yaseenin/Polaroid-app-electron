@@ -543,26 +543,48 @@ function App() {
     const images = files.filter(
       (file) => file.type.startsWith('image/') || /\.(jpe?g|png|webp|heic|heif)$/i.test(file.name),
     )
+
     if (images.length === 0) {
       if (files.length > 0) setStatus('No image files found in the selection.')
       return
     }
+
     const bridge = getBridge()
-    const incoming: Photo[] = images.map((file) => {
+    const incoming: Photo[] = []
+    let heicWithoutPath = 0
+
+    images.forEach((file) => {
       let filePath = ''
+
       try {
         filePath = bridge?.getPathForFile?.(file) || (file as File & { path?: string }).path || ''
       } catch {
         // path lookup failed; fall back to the file name below
       }
-      return {
+
+      const isHeic = /\.(heic|heif)$/i.test(file.name)
+
+      // HEIC files must use the main-process conversion pipeline.
+      if (isHeic && !filePath) {
+        heicWithoutPath++
+        return
+      }
+
+      incoming.push({
         id: nextPhotoId(),
         name: file.name,
         url: filePath ? toAppFileUrl(filePath) : URL.createObjectURL(file),
         path: filePath || file.name,
-      }
+      })
     })
-    addPhotos(incoming, ' into the pipeline', files.length - images.length)
+
+    addPhotos(incoming, ' into the pipeline', files.length - images.length + heicWithoutPath)
+
+    if (heicWithoutPath > 0) {
+      setStatus(
+        `${incoming.length} photo(s) loaded; ${heicWithoutPath} HEIC/HEIF file(s) skipped because their original file paths could not be accessed.`,
+      )
+    }
   }
 
   const handleFilesSelected = (event: React.ChangeEvent<HTMLInputElement>) => {
@@ -1586,6 +1608,62 @@ function App() {
     return () => window.removeEventListener('keydown', listener)
   }, [])
 
+  const handleExportEditedImages = async (format: 'jpg' | 'png' = 'jpg') => {
+    if (photos.length === 0) {
+      setStatus('Add at least one photo before exporting.')
+      return
+    }
+
+    setStatus(`Exporting ${photos.length} edited image(s) as ${format.toUpperCase()}…`)
+    try {
+      const mime = format === 'png' ? 'image/png' : 'image/jpeg'
+      const ext = format === 'png' ? 'png' : 'jpg'
+      const files: Array<{ fileName: string; dataUrl: string }> = []
+
+      for (const photo of photos) {
+        let processed: HTMLCanvasElement | null = null
+        let cropped: HTMLCanvasElement | null = null
+        try {
+          const image = await loadImageResource(photo.url)
+          const appliedCrop = cropAppliedByPhoto[photo.id] ?? null
+          const settings = settingsByPhoto[photo.id] ?? NEUTRAL_SETTINGS
+          processed = await renderProcessedImageAsync(image, settings, { channel: 'export' })
+          cropped = appliedCrop ? createCroppedCanvas(processed, appliedCrop) : processed
+          const dataUrl = format === 'png' ? cropped.toDataURL(mime) : cropped.toDataURL(mime, 0.95)
+          const baseName = photo.name.replace(/\.[^.]+$/, '') || 'photo'
+          files.push({ fileName: `${baseName}_edited.${ext}`, dataUrl })
+        } finally {
+          if (cropped) releaseCanvases([cropped])
+          if (processed && processed !== cropped) releaseCanvases([processed])
+        }
+      }
+
+      const bridge = getBridge()
+      if (bridge?.exportEditedImages) {
+        const result = await bridge.exportEditedImages({ files })
+        if (result.canceled) {
+          setStatus('Export canceled.')
+          return
+        }
+        if (!result.ok) {
+          throw new Error(result.error ?? 'Unable to export edited images.')
+        }
+        setStatus(`Exported ${result.count ?? files.length} edited image(s) to ${result.dir ?? 'folder'}`)
+        return
+      }
+
+      for (const file of files) {
+        const anchor = document.createElement('a')
+        anchor.href = file.dataUrl
+        anchor.download = file.fileName
+        anchor.click()
+      }
+      setStatus(`Downloaded ${files.length} edited image(s).`)
+    } catch (error) {
+      setStatus(error instanceof Error ? error.message : 'Unable to export edited images.')
+    }
+  }
+
   /* ---- Native menu bar actions (File / Edit menus are built in electron/main.ts) ---- */
   menuActionRef.current = (action, payload) => {
     switch (action) {
@@ -1620,6 +1698,9 @@ function App() {
       case 'export':
       case 'print-preview':
         openExportDialog()
+        break
+      case 'export-edited-images':
+        void handleExportEditedImages((payload as 'jpg' | 'png') || 'jpg')
         break
       case 'undo':
         handleUndo()

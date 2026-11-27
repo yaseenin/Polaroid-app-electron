@@ -1,6 +1,7 @@
 import { app, BrowserWindow, dialog, ipcMain, Menu, protocol, net, type MenuItemConstructorOptions } from 'electron'
 import { PDFDocument, degrees, rgb } from 'pdf-lib'
 import { execFile, spawn, spawnSync } from 'node:child_process'
+import { createHash } from 'node:crypto'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
@@ -238,45 +239,127 @@ function convertHeicWithWinRT(filePath: string, cachedPath: string): Promise<voi
   })
 }
 
+const MAX_HEIC_CONCURRENCY = 2
+let activeHeicConversions = 0
+const heicWaitQueue: Array<() => void> = []
+const heicInFlight = new Map<string, Promise<string>>()
+
+function acquireHeicSlot(): Promise<void> {
+  if (activeHeicConversions < MAX_HEIC_CONCURRENCY) {
+    activeHeicConversions++
+    return Promise.resolve()
+  }
+  return new Promise((resolve) => {
+    heicWaitQueue.push(() => {
+      activeHeicConversions++
+      resolve()
+    })
+  })
+}
+
+function releaseHeicSlot() {
+  activeHeicConversions = Math.max(0, activeHeicConversions - 1)
+  const next = heicWaitQueue.shift()
+  if (next) next()
+}
+
 async function convertHeicToJpegCached(filePath: string): Promise<string> {
   const cacheDir = path.join(os.tmpdir(), 'polaroid_heic_cache')
+
   if (!fs.existsSync(cacheDir)) {
     fs.mkdirSync(cacheDir, { recursive: true })
   }
 
   const stat = fs.statSync(filePath)
-  const hashName = `${path.basename(filePath)}_${stat.size}_${Math.round(stat.mtimeMs)}.jpg`
-  const cachedPath = path.join(cacheDir, hashName)
+
+  // Use the full source path to prevent collisions between different files.
+  const cacheKey = createHash('sha256')
+    .update(`${path.resolve(filePath).toLowerCase()}_${stat.size}_${stat.mtimeMs}`)
+    .digest('hex')
+
+  const cachedPath = path.join(cacheDir, `${cacheKey}.jpg`)
 
   if (fs.existsSync(cachedPath)) {
-    return cachedPath
-  }
-
-  if (process.platform === 'darwin') {
-    const res = spawnSync('/usr/bin/sips', ['-s', 'format', 'jpeg', filePath, '--out', cachedPath], {
-      encoding: 'utf8',
-    })
-    if (res.status === 0 && fs.existsSync(cachedPath)) {
+    if (fs.statSync(cachedPath).size > 0) {
       return cachedPath
     }
+
+    fs.unlinkSync(cachedPath)
   }
 
-  try {
-    await convertHeicInWorker(filePath, cachedPath)
-    return cachedPath
-  } catch (err) {
-    if (process.platform === 'win32') {
-      try {
-        await convertHeicWithWinRT(filePath, cachedPath)
-        return cachedPath
-      } catch (winErr) {
-        console.error('[HEIC] Worker and WinRT conversion failed:', err, winErr)
-      }
-    } else {
-      console.error('[HEIC] Worker conversion failed:', err)
-    }
-    return filePath
+  const pending = heicInFlight.get(cacheKey)
+  if (pending) {
+    return pending
   }
+
+  const run = (async () => {
+    await acquireHeicSlot()
+    try {
+      if (fs.existsSync(cachedPath) && fs.statSync(cachedPath).size > 0) {
+        return cachedPath
+      }
+
+      if (process.platform === 'darwin') {
+        const res = spawnSync('/usr/bin/sips', ['-s', 'format', 'jpeg', filePath, '--out', cachedPath], {
+          encoding: 'utf8',
+        })
+
+        if (res.status === 0 && fs.existsSync(cachedPath) && fs.statSync(cachedPath).size > 0) {
+          return cachedPath
+        }
+      }
+
+      try {
+        // Primary converter: heic-convert.
+        await convertHeicInWorker(filePath, cachedPath)
+
+        if (!fs.existsSync(cachedPath) || fs.statSync(cachedPath).size === 0) {
+          throw new Error('HEIC converter produced an empty JPEG file.')
+        }
+
+        return cachedPath
+      } catch (workerErr) {
+        // Remove any incomplete output before trying the Windows fallback.
+        if (fs.existsSync(cachedPath)) {
+          fs.unlinkSync(cachedPath)
+        }
+
+        if (process.platform === 'win32') {
+          try {
+            await convertHeicWithWinRT(filePath, cachedPath)
+
+            if (!fs.existsSync(cachedPath) || fs.statSync(cachedPath).size === 0) {
+              throw new Error('Windows HEIC converter produced an empty JPEG file.')
+            }
+
+            return cachedPath
+          } catch (winErr) {
+            if (fs.existsSync(cachedPath)) {
+              fs.unlinkSync(cachedPath)
+            }
+
+            throw new Error(
+              `HEIC conversion failed. heic-convert: ${
+                workerErr instanceof Error ? workerErr.message : String(workerErr)
+              }. Windows fallback: ${
+                winErr instanceof Error ? winErr.message : String(winErr)
+              }`,
+            )
+          }
+        }
+
+        throw new Error(
+          `HEIC conversion failed: ${workerErr instanceof Error ? workerErr.message : String(workerErr)}`,
+        )
+      }
+    } finally {
+      releaseHeicSlot()
+      heicInFlight.delete(cacheKey)
+    }
+  })()
+
+  heicInFlight.set(cacheKey, run)
+  return run
 }
 
 ipcMain.handle('open-image-dialog', async () => {
@@ -378,6 +461,32 @@ ipcMain.handle('add-recent-file', (_event, filePath: string) => {
     addRecentFile(filePath)
   }
 })
+
+ipcMain.handle(
+  'export-edited-images',
+  async (_event, payload: { files: Array<{ fileName: string; dataUrl: string }> }) => {
+    const { canceled, filePaths } = await dialog.showOpenDialog({
+      title: 'Choose folder for edited images',
+      properties: ['openDirectory', 'createDirectory'],
+    })
+
+    if (canceled || !filePaths[0]) {
+      return { ok: false, canceled: true }
+    }
+
+    const targetDir = filePaths[0]
+    try {
+      for (const file of payload.files) {
+        const base64 = file.dataUrl.replace(/^data:image\/\w+;base64,/, '')
+        const outPath = path.join(targetDir, file.fileName)
+        await fs.promises.writeFile(outPath, Buffer.from(base64, 'base64'))
+      }
+      return { ok: true, dir: targetDir, count: payload.files.length }
+    } catch (error) {
+      return { ok: false, error: error instanceof Error ? error.message : 'Unable to export edited images.' }
+    }
+  },
+)
 
 ipcMain.handle('save-project', async (_event, project: unknown) => {
   const { canceled, filePath } = await dialog.showSaveDialog({
@@ -1643,6 +1752,13 @@ function buildAppMenu() {
         { label: 'Recover Autosave', click: () => sendMenuAction('recover') },
         { type: 'separator' },
         { label: 'Export…', click: () => sendMenuAction('export') },
+        {
+          label: 'Export Individual Images…',
+          submenu: [
+            { label: 'As JPEG', click: () => sendMenuAction('export-edited-images', 'jpg') },
+            { label: 'As PNG', click: () => sendMenuAction('export-edited-images', 'png') },
+          ],
+        },
         { label: 'Print Preview…', accelerator: 'CmdOrCtrl+P', registerAccelerator: false, click: () => sendMenuAction('print-preview') },
         { type: 'separator' },
         { role: 'quit' },
