@@ -8,6 +8,15 @@ import {
 } from 'react'
 
 import './App.css'
+import undoIcon from '../assets/undo.png'
+import redoIcon from '../assets/redo.png'
+import resetIcon from '../assets/reset.png'
+import importIcon from '../assets/import.png'
+import cropIcon from '../assets/crop.png'
+import polaroidIcon from '../assets/polaroid.png'
+import imposeIcon from '../assets/impose.png'
+import deleteIcon from '../assets/delete.png'
+import clearAllIcon from '../assets/clearall.png'
 
 import {
   PRESETS,
@@ -25,6 +34,7 @@ import {
 } from './engine/polaroidEngine'
 import { isSuperseded, renderProcessedImageAsync } from './engine/renderProcessed'
 
+import { CollageEditor } from './components/CollageEditor'
 import { ExportDialog } from './components/ExportDialog'
 import { ImpositionBuilder } from './components/ImpositionBuilder'
 import { SliderControl } from './components/SliderControl'
@@ -255,6 +265,7 @@ function App() {
   const [exportPreviewPage, setExportPreviewPage] = useState(0)
   const [impositionDocument, setImpositionDocument] = useState<ImpositionDocument | null>(null)
   const [showImpositionBuilder, setShowImpositionBuilder] = useState(false)
+  const [showCollageEditor, setShowCollageEditor] = useState(false)
 
   /* ---- Editor UI state ---- */
   const [showOriginalPreview, setShowOriginalPreview] = useState(false)
@@ -654,6 +665,15 @@ function App() {
   const handleCloseImpositionBuilder = () => {
     setSelectedPhotoIndex(-1)
     setShowImpositionBuilder(false)
+  }
+
+  const handleOpenCollageEditor = () => {
+    setShowCollageEditor(true)
+  }
+
+  const handleCloseCollageEditor = () => {
+    setSelectedPhotoIndex(-1)
+    setShowCollageEditor(false)
   }
 
   const handlePlacePhotoOnImposition = async (photo: Photo, sheetId: string) => {
@@ -1708,6 +1728,9 @@ function App() {
       case 'redo':
         handleRedo()
         break
+      case 'open-collage-editor':
+        handleOpenCollageEditor()
+        break
     }
   }
 
@@ -1730,7 +1753,12 @@ function App() {
   const operationSummary = buildAdjustmentOperations(activeSettings)
   const stageLabel = activePhoto ? `${photos.length} photo${photos.length === 1 ? '' : 's'} | ${activePhoto.name}` : ''
 
-  return showImpositionBuilder && impositionDocument ? (
+  return showCollageEditor ? (
+    <CollageEditor
+      photos={photos}
+      onClose={handleCloseCollageEditor}
+    />
+  ) : showImpositionBuilder && impositionDocument ? (
     <ImpositionBuilder
       document={impositionDocument}
       onDocumentChange={setImpositionDocument}
@@ -1768,17 +1796,38 @@ function App() {
         <div className="workspace-shell">
           <aside className="tool-rail">
             <div className="tool-group">
-              <button title="Open Images (Shift+I)" className="tool-button" aria-label="Open Images" onClick={handleOpenNativeDialog}>📂</button>
-              <button title="Crop (Esc to leave)" className={`tool-button ${cropMode ? 'active' : ''}`} aria-label="Crop" aria-pressed={cropMode} onClick={handleToggleCropMode}>◧</button>
+              <button title="Open Images (Shift+I)" className="tool-button" aria-label="Open Images" onClick={handleOpenNativeDialog}>
+                <img className="tool-icon" src={importIcon} alt="" />
+              </button>
+              <button title="Crop (Esc to leave)" className={`tool-button ${cropMode ? 'active' : ''}`} aria-label="Crop" aria-pressed={cropMode} onClick={handleToggleCropMode}>
+                <img className="tool-icon" src={cropIcon} alt="" />
+              </button>
               <div className="tool-separator"></div>
-              <button title="Undo (Ctrl+Z)" className="tool-button" aria-label="Undo" onClick={handleUndo} disabled={undoStack.length === 0}>↶</button>
-              <button title="Redo (Ctrl+Shift+Z)" className="tool-button" aria-label="Redo" onClick={handleRedo} disabled={redoStack.length === 0}>↷</button>
-              <button title="Reset Adjustments" className="tool-button" aria-label="Reset Adjustments" onClick={handleResetAdjustments}>↺</button>
+              <button title="Undo (Ctrl+Z)" className="tool-button" aria-label="Undo" onClick={handleUndo} disabled={undoStack.length === 0}>
+                <img className="tool-icon" src={undoIcon} alt="" />
+              </button>
+              <button title="Redo (Ctrl+Shift+Z)" className="tool-button" aria-label="Redo" onClick={handleRedo} disabled={redoStack.length === 0}>
+                <img className="tool-icon" src={redoIcon} alt="" />
+              </button>
+              <button title="Reset Adjustments" className="tool-button" aria-label="Reset Adjustments" onClick={handleResetAdjustments}>
+                <img className="tool-icon" src={resetIcon} alt="" />
+              </button>
               <div className="tool-separator"></div>
-              <button title="Polaroid Builder" className="tool-button" aria-label="Polaroid Builder" onClick={openExportDialog}>📷</button>
-              <button title="Imposition Builder" className="tool-button" aria-label="Imposition Builder" onClick={handleImpositionBuilder}>🖨️</button>
-              <button title="Delete Selected Image" className="tool-button" aria-label="Delete Selected Image" onClick={handleDeleteSelectedImage}>🗑️</button>
-              <button title="Remove All Images" className="tool-button" aria-label="Remove All Images" onClick={handleRemoveAllImages}>🧹</button>
+              <button title="Polaroid Builder" className="tool-button" aria-label="Polaroid Builder" onClick={openExportDialog}>
+                <img className="tool-icon" src={polaroidIcon} alt="" />
+              </button>
+              <button title="Imposition Builder" className="tool-button" aria-label="Imposition Builder" onClick={handleImpositionBuilder}>
+                <img className="tool-icon" src={imposeIcon} alt="" />
+              </button>
+              <button title="Export to Collage" className="tool-button" aria-label="Export to Collage" onClick={handleOpenCollageEditor}>
+                <img className="tool-icon" src={imposeIcon} alt="" />
+              </button>
+              <button title="Delete Selected Image" className="tool-button" aria-label="Delete Selected Image" onClick={handleDeleteSelectedImage}>
+                <img className="tool-icon" src={deleteIcon} alt="" />
+              </button>
+              <button title="Remove All Images" className="tool-button" aria-label="Remove All Images" onClick={handleRemoveAllImages}>
+                <img className="tool-icon" src={clearAllIcon} alt="" />
+              </button>
             </div>
           </aside>
 

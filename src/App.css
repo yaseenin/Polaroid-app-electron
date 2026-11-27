@@ -299,6 +299,20 @@ button {
   outline-offset: 2px;
 }
 
+.tool-button .tool-icon {
+  width: 24px;
+  height: 24px;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  pointer-events: none;
+  display: block;
+}
+
+.tool-button:disabled .tool-icon {
+  opacity: 0.35;
+}
+
 .main-stage {
   flex: 1;
   display: flex;
