@@ -1,6 +1,6 @@
 import { app, BrowserWindow, dialog, ipcMain, Menu, protocol, net, type MenuItemConstructorOptions } from 'electron'
 import { PDFDocument, degrees, rgb } from 'pdf-lib'
-import { execFile, spawnSync } from 'node:child_process'
+import { execFile, spawn, spawnSync } from 'node:child_process'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
@@ -155,7 +155,90 @@ function injectJpegDpi(buffer: Buffer, dpi: number): Buffer {
   return buffer
 }
 
-function convertHeicToJpegCached(filePath: string): string {
+import { createRequire } from 'node:module'
+import { Worker } from 'node:worker_threads'
+
+const require = createRequire(import.meta.url)
+
+function convertHeicInWorker(filePath: string, cachedPath: string): Promise<void> {
+  return new Promise((resolve, reject) => {
+    const heicConvertPath = require.resolve('heic-convert')
+    const workerCode = `
+      const { parentPort, workerData } = require('node:worker_threads');
+      const fs = require('node:fs');
+      const heicConvert = require(workerData.heicConvertPath);
+      (async () => {
+        const inputBuffer = await fs.promises.readFile(workerData.filePath);
+        const outputBuffer = await heicConvert({
+          buffer: inputBuffer,
+          format: 'JPEG',
+          quality: 0.95,
+        });
+        await fs.promises.writeFile(workerData.cachedPath, outputBuffer);
+        parentPort.postMessage({ ok: true });
+      })().catch((err) => {
+        parentPort.postMessage({ ok: false, error: err instanceof Error ? err.message : String(err) });
+      });
+    `
+    const worker = new Worker(workerCode, {
+      eval: true,
+      workerData: { filePath, cachedPath, heicConvertPath },
+    })
+    worker.once('message', (msg: { ok: boolean; error?: string }) => {
+      if (msg.ok) resolve()
+      else reject(new Error(msg.error || 'HEIC conversion failed'))
+    })
+    worker.once('error', reject)
+    worker.once('exit', (code) => {
+      if (code !== 0) reject(new Error(`HEIC worker exited with code ${code}`))
+    })
+  })
+}
+
+function convertHeicWithWinRT(filePath: string, cachedPath: string): Promise<void> {
+  return new Promise((resolve, reject) => {
+    const psScript = `
+      Add-Type -AssemblyName System.Runtime.WindowsRuntime
+      $asTaskGeneric = ([System.WindowsRuntimeSystemExtensions].GetMethods() | Where-Object { $_.Name -eq 'AsTask' -and $_.GetParameters().Count -eq 1 -and $_.GetParameters()[0].ParameterType.Name -eq 'IAsyncOperation\`1' })[0]
+      function Await($WinRtTask, $ResultType) {
+        $asTask = $asTaskGeneric.MakeGenericMethod($ResultType)
+        $netTask = $asTask.Invoke($null, @($WinRtTask))
+        $netTask.Wait(-1) | Out-Null
+        $netTask.Result
+      }
+      [Windows.Storage.StorageFile,Windows.Storage,ContentType=WindowsRuntime] | Out-Null
+      [Windows.Graphics.Imaging.BitmapDecoder,Windows.Graphics,ContentType=WindowsRuntime] | Out-Null
+      [Windows.Graphics.Imaging.BitmapEncoder,Windows.Graphics,ContentType=WindowsRuntime] | Out-Null
+      $srcFile = Await ([Windows.Storage.StorageFile]::GetFileFromPathAsync($env:HEIC_SRC)) ([Windows.Storage.StorageFile])
+      $srcStream = Await ($srcFile.OpenAsync([Windows.Storage.FileAccessMode]::Read)) ([Windows.Storage.Streams.IRandomAccessStream])
+      $decoder = Await ([Windows.Graphics.Imaging.BitmapDecoder]::CreateAsync($srcStream)) ([Windows.Graphics.Imaging.BitmapDecoder])
+      $pixelData = Await ($decoder.GetPixelDataAsync()) ([Windows.Graphics.Imaging.PixelDataProvider])
+      $bytes = $pixelData.DetachPixelData()
+      $dstFolder = Await ([Windows.Storage.StorageFolder]::GetFolderFromPathAsync((Split-Path -Parent $env:HEIC_DST))) ([Windows.Storage.StorageFolder])
+      $dstFile = Await ($dstFolder.CreateFileAsync((Split-Path -Leaf $env:HEIC_DST), [Windows.Storage.CreationCollisionOption]::ReplaceExisting)) ([Windows.Storage.StorageFile])
+      $dstStream = Await ($dstFile.OpenAsync([Windows.Storage.FileAccessMode]::ReadWrite)) ([Windows.Storage.Streams.IRandomAccessStream])
+      $encoder = Await ([Windows.Graphics.Imaging.BitmapEncoder]::CreateAsync([Windows.Graphics.Imaging.BitmapEncoder]::JpegEncoderId, $dstStream)) ([Windows.Graphics.Imaging.BitmapEncoder])
+      $encoder.SetPixelData($decoder.BitmapPixelFormat, $decoder.BitmapAlphaMode, $decoder.PixelWidth, $decoder.PixelHeight, $decoder.DpiX, $decoder.DpiY, $bytes)
+      $flushTask = $encoder.FlushAsync()
+      [System.WindowsRuntimeSystemExtensions]::AsTask($flushTask).Wait(-1) | Out-Null
+      $dstStream.Dispose()
+      $srcStream.Dispose()
+    `
+    const child = spawn('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', psScript], {
+      env: { ...process.env, HEIC_SRC: filePath, HEIC_DST: cachedPath },
+      windowsHide: true,
+    })
+    let stderr = ''
+    child.stderr.on('data', (chunk: Buffer) => { stderr += String(chunk) })
+    child.on('error', reject)
+    child.on('close', (code: number | null) => {
+      if (code === 0 && fs.existsSync(cachedPath)) resolve()
+      else reject(new Error(stderr || `WinRT HEIC conversion exited with code ${code}`))
+    })
+  })
+}
+
+async function convertHeicToJpegCached(filePath: string): Promise<string> {
   const cacheDir = path.join(os.tmpdir(), 'polaroid_heic_cache')
   if (!fs.existsSync(cacheDir)) {
     fs.mkdirSync(cacheDir, { recursive: true })
@@ -178,43 +261,22 @@ function convertHeicToJpegCached(filePath: string): string {
     }
   }
 
-  return filePath
-}
-
-async function fileToDataUrlAsync(filePath: string): Promise<string> {
-  const ext = path.extname(filePath).toLowerCase()
-  let targetPath = filePath
-  if (ext === '.heic' || ext === '.heif') {
-    targetPath = convertHeicToJpegCached(filePath)
+  try {
+    await convertHeicInWorker(filePath, cachedPath)
+    return cachedPath
+  } catch (err) {
+    if (process.platform === 'win32') {
+      try {
+        await convertHeicWithWinRT(filePath, cachedPath)
+        return cachedPath
+      } catch (winErr) {
+        console.error('[HEIC] Worker and WinRT conversion failed:', err, winErr)
+      }
+    } else {
+      console.error('[HEIC] Worker conversion failed:', err)
+    }
+    return filePath
   }
-
-  const buffer = await fs.promises.readFile(targetPath)
-  const targetExt = path.extname(targetPath).toLowerCase()
-  const mime = targetExt === '.png'
-    ? 'image/png'
-    : targetExt === '.webp'
-      ? 'image/webp'
-      : 'image/jpeg'
-
-  return `data:${mime};base64,${buffer.toString('base64')}`
-}
-
-function fileToDataUrl(filePath: string): string {
-  const ext = path.extname(filePath).toLowerCase()
-  let targetPath = filePath
-  if (ext === '.heic' || ext === '.heif') {
-    targetPath = convertHeicToJpegCached(filePath)
-  }
-
-  const buffer = fs.readFileSync(targetPath)
-  const targetExt = path.extname(targetPath).toLowerCase()
-  const mime = targetExt === '.png'
-    ? 'image/png'
-    : targetExt === '.webp'
-      ? 'image/webp'
-      : 'image/jpeg'
-
-  return `data:${mime};base64,${buffer.toString('base64')}`
 }
 
 ipcMain.handle('open-image-dialog', async () => {
@@ -228,16 +290,12 @@ ipcMain.handle('open-image-dialog', async () => {
     return {
       canceled: true,
       filePaths: [],
-      dataUrls: [],
     }
   }
-
-  const dataUrls = await Promise.all(filePaths.map(fileToDataUrlAsync))
 
   return {
     canceled: false,
     filePaths,
-    dataUrls,
   }
 })
 
@@ -289,7 +347,7 @@ async function readProjectFile(filePath: string) {
     if (!photo.path || !fs.existsSync(photo.path)) {
       throw new Error(`Project photo is missing: ${photo.path ?? photo.name ?? 'unknown image'}`)
     }
-    return { ...photo, path: photo.path, dataUrl: fileToDataUrl(photo.path) }
+    return { ...photo, path: photo.path }
   })
 
   return { ...project, photos }
@@ -1653,7 +1711,7 @@ app.whenReady().then(() => {
 
       let finalPath = rawPath
       if (ext === '.heic' || ext === '.heif') {
-        finalPath = convertHeicToJpegCached(rawPath)
+        finalPath = await convertHeicToJpegCached(rawPath)
       }
 
       return await net.fetch(pathToFileURL(finalPath).toString())
