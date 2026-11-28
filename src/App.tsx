@@ -15,6 +15,7 @@ import importIcon from '../assets/import.png'
 import cropIcon from '../assets/crop.png'
 import polaroidIcon from '../assets/polaroid.png'
 import imposeIcon from '../assets/impose.png'
+import collageIcon from '../assets/collage.png'
 import deleteIcon from '../assets/delete.png'
 import clearAllIcon from '../assets/clearall.png'
 
@@ -1820,7 +1821,7 @@ function App() {
                 <img className="tool-icon" src={imposeIcon} alt="" />
               </button>
               <button title="Export to Collage" className="tool-button" aria-label="Export to Collage" onClick={handleOpenCollageEditor}>
-                <img className="tool-icon" src={imposeIcon} alt="" />
+                <img className="tool-icon" src={collageIcon} alt="" />
               </button>
               <button title="Delete Selected Image" className="tool-button" aria-label="Delete Selected Image" onClick={handleDeleteSelectedImage}>
                 <img className="tool-icon" src={deleteIcon} alt="" />
