@@ -62,6 +62,29 @@ const PATTERN_OPTIONS: { id: string; label: string }[] = [
   { id: 'random', label: 'Random Collage' },
 ]
 
+type PaperSizeOption = { id: string; label: string; widthMm: number; heightMm: number }
+
+const PAPER_SIZE_OPTIONS: PaperSizeOption[] = [
+  { id: '3r', label: '3R (3.5 × 5 in)', widthMm: 89, heightMm: 127 },
+  { id: '4r', label: '4R (4 × 6 in)', widthMm: 102, heightMm: 152 },
+  { id: '5r', label: '5R (5 × 7 in)', widthMm: 127, heightMm: 178 },
+  { id: '6r', label: '6R (6 × 8 in)', widthMm: 152, heightMm: 203 },
+  { id: '8r', label: '8R (8 × 10 in)', widthMm: 203, heightMm: 254 },
+  { id: '10r', label: '10R (10 × 12 in)', widthMm: 254, heightMm: 305 },
+  { id: 'a6', label: 'A6', widthMm: 105, heightMm: 148 },
+  { id: 'a5', label: 'A5', widthMm: 148, heightMm: 210 },
+  { id: 'a4', label: 'A4', widthMm: 210, heightMm: 297 },
+  { id: 'a3', label: 'A3', widthMm: 297, heightMm: 420 },
+  { id: 'a2', label: 'A2', widthMm: 420, heightMm: 594 },
+  { id: 'letter', label: 'US Letter', widthMm: 215.9, heightMm: 279.4 },
+  { id: 'legal', label: 'US Legal', widthMm: 215.9, heightMm: 355.6 },
+  { id: 'tabloid', label: 'US Tabloid', widthMm: 279.4, heightMm: 431.8 },
+]
+
+function paperSizePixels(mm: number): number {
+  return Math.round((mm / 25.4) * 300)
+}
+
 const MAX_ROTATION = 12
 const SQ3 = Math.sqrt(3)
 
@@ -931,6 +954,8 @@ export function CollageEditor({ photos, onClose, onAddPhotos }: Props) {
   const [selectedPhotoId, setSelectedPhotoId] = useState<number | null>(null)
   const [canvasWidth, setCanvasWidth] = useState(1200)
   const [canvasHeight, setCanvasHeight] = useState(1200)
+  const [paperSizeId, setPaperSizeId] = useState('custom')
+  const [orientation, setOrientation] = useState<'portrait' | 'landscape'>('portrait')
   const [backgroundColor, setBackgroundColor] = useState('#ffffff')
   const [spacing, setSpacing] = useState(20)
   const [seed, setSeed] = useState(() => Math.floor(Math.random() * 2 ** 31))
@@ -940,6 +965,29 @@ export function CollageEditor({ photos, onClose, onAddPhotos }: Props) {
   const [collagePhotos, setCollagePhotos] = useState<CollagePhoto[]>([])
   const [links, setLinks] = useState<[number, number][]>([])
 
+  const handlePaperSizeChange = (id: string) => {
+    setPaperSizeId(id)
+    const option = PAPER_SIZE_OPTIONS.find((item) => item.id === id)
+    if (!option) return
+    const width = paperSizePixels(option.widthMm)
+    const height = paperSizePixels(option.heightMm)
+    if (orientation === 'portrait') {
+      setCanvasWidth(Math.min(width, height))
+      setCanvasHeight(Math.max(width, height))
+    } else {
+      setCanvasWidth(Math.max(width, height))
+      setCanvasHeight(Math.min(width, height))
+    }
+  }
+
+  const handleOrientationChange = (next: 'portrait' | 'landscape') => {
+    if (next !== orientation) {
+      setCanvasWidth(canvasHeight)
+      setCanvasHeight(canvasWidth)
+      setOrientation(next)
+    }
+  }
+
   const pattern = useMemo(() => PATTERN_OPTIONS.find((p) => p.id === patternId)!, [patternId])
   const photoMap = useMemo(() => new Map(photos.map((p) => [p.id, p])), [photos])
   const cpMap = useMemo(() => new Map(collagePhotos.map((c) => [c.id, c])), [collagePhotos])
@@ -947,7 +995,14 @@ export function CollageEditor({ photos, onClose, onAddPhotos }: Props) {
   // Re-layout only when the set of photos (by id), canvas, spacing, pattern or seed changes.
   const photoKey = photos.map((p) => p.id).join(',')
   useEffect(() => {
-    const ids = photos.map((p) => p.id)
+    const baseIds = photos.map((p) => p.id)
+    // Shuffle photo assignment using the same seed so it is reproducible.
+    const rng = createRng(seed ^ 0xdeadbeef) // separate sub-seed so layout & photo order don't correlate
+    const ids = [...baseIds]
+    for (let i = ids.length - 1; i > 0; i--) {
+      const j = Math.floor(rng() * (i + 1))
+      ;[ids[i], ids[j]] = [ids[j], ids[i]]
+    }
     const { items, links: idxLinks } = computeLayout(
       patternId,
       ids.length,
@@ -956,7 +1011,7 @@ export function CollageEditor({ photos, onClose, onAddPhotos }: Props) {
       spacing,
       seed
     )
-    setCollagePhotos(ids.map((id, i) => ({ ...items[i], id, zIndex: i + 1 })))
+    setCollagePhotos(ids.map((id: number, i: number) => ({ ...items[i], id, zIndex: i + 1 })))
     setLinks(idxLinks.map(([a, b]) => [ids[a], ids[b]]))
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [photoKey, patternId, canvasWidth, canvasHeight, spacing, seed])
@@ -1109,31 +1164,19 @@ export function CollageEditor({ photos, onClose, onAddPhotos }: Props) {
   return (
     <div className="collage-editor">
       <header className="collage-header">
-        <button className="collage-button" title="Close" aria-label="Close Collage Editor" onClick={onClose}>
+        <button className="collage-button collage-button--icon" title="Close" aria-label="Close Collage Editor" onClick={onClose}>
           ✕
         </button>
-        <h1 className="collage-title">Export to Collage</h1>
+        <h1 className="collage-title">Collage Editor</h1>
         <div className="collage-toolbar">
           <button className="collage-button" title="Add Photos" aria-label="Add Photos" onClick={handleAddPhotos}>
             + Photos
           </button>
+          <div className="collage-toolbar-sep" />
+          <label className="collage-toolbar-label" htmlFor="collage-fmt">Format</label>
           <select
-            className="collage-select"
-            value={patternId}
-            onChange={(event) => setPatternId(event.currentTarget.value)}
-            aria-label="Collage pattern"
-          >
-            {PATTERN_OPTIONS.map((option) => (
-              <option key={option.id} value={option.id}>
-                {option.label}
-              </option>
-            ))}
-          </select>
-          <button className="collage-button" title="Shuffle" aria-label="Shuffle Collage" onClick={handleShuffle}>
-            Shuffle
-          </button>
-          <select
-            className="collage-select"
+            id="collage-fmt"
+            className="collage-select collage-select--sm"
             value={exportFormat}
             onChange={(event) => setExportFormat(event.currentTarget.value as 'png' | 'jpeg')}
             aria-label="Export format"
@@ -1142,23 +1185,95 @@ export function CollageEditor({ photos, onClose, onAddPhotos }: Props) {
             <option value="jpeg">JPEG</option>
           </select>
           <button
-            className="collage-button"
+            className="collage-button collage-button--primary"
             title="Export"
             aria-label="Export Collage"
             onClick={handleExport}
             disabled={exporting || photos.length === 0}
           >
-            {exporting ? 'Exporting…' : 'Export'}
+            {exporting ? 'Exporting…' : '⬇ Export'}
           </button>
         </div>
       </header>
 
       <div className="collage-body">
         <aside className="collage-sidebar">
+          {/* Layout section */}
+          <div className="collage-panel">
+            <h2 className="collage-panel-title">Layout</h2>
+            <div className="collage-field">
+              <label>Pattern</label>
+              <select
+                className="collage-select"
+                value={patternId}
+                onChange={(event) => setPatternId(event.currentTarget.value)}
+                aria-label="Collage pattern"
+              >
+                {PATTERN_OPTIONS.map((option) => (
+                  <option key={option.id} value={option.id}>
+                    {option.label}
+                  </option>
+                ))}
+              </select>
+            </div>
+            <button className="collage-button collage-button--full" title="Shuffle layout and pictures" aria-label="Shuffle Collage" onClick={handleShuffle}>
+              🔀 Shuffle Layout &amp; Photos
+            </button>
+          </div>
+
+          {/* Canvas section */}
           <div className="collage-panel">
             <h2 className="collage-panel-title">Canvas</h2>
-            <NumberField label="Width (px)" value={canvasWidth} min={100} max={8000} onCommit={setCanvasWidth} />
-            <NumberField label="Height (px)" value={canvasHeight} min={100} max={8000} onCommit={setCanvasHeight} />
+            <div className="collage-field">
+              <label>Paper size</label>
+              <select
+                className="collage-select"
+                value={paperSizeId}
+                onChange={(event) => handlePaperSizeChange(event.currentTarget.value)}
+                aria-label="Paper size"
+              >
+                <option value="custom">Custom</option>
+                {PAPER_SIZE_OPTIONS.map((option) => (
+                  <option key={option.id} value={option.id}>
+                    {option.label}
+                  </option>
+                ))}
+              </select>
+            </div>
+            <div className="collage-field">
+              <label>Orientation</label>
+              <select
+                className="collage-select"
+                value={orientation}
+                onChange={(event) => handleOrientationChange(event.currentTarget.value as 'portrait' | 'landscape')}
+                aria-label="Canvas orientation"
+              >
+                <option value="portrait">Portrait</option>
+                <option value="landscape">Landscape</option>
+              </select>
+            </div>
+            <div className="collage-row">
+              <NumberField
+                label="Width (px)"
+                value={canvasWidth}
+                min={100}
+                max={8000}
+                onCommit={(value) => {
+                  setCanvasWidth(value)
+                  setPaperSizeId('custom')
+                }}
+              />
+              <NumberField
+                label="Height (px)"
+                value={canvasHeight}
+                min={100}
+                max={8000}
+                onCommit={(value) => {
+                  setCanvasHeight(value)
+                  setPaperSizeId('custom')
+                }}
+              />
+            </div>
             <div className="collage-field">
               <label>Background colour</label>
               <input
@@ -1166,6 +1281,7 @@ export function CollageEditor({ photos, onClose, onAddPhotos }: Props) {
                 value={backgroundColor}
                 onChange={(event) => setBackgroundColor(event.currentTarget.value)}
                 aria-label="Background colour"
+                className="collage-color-input"
               />
             </div>
             <NumberField label="Spacing (px)" value={spacing} min={0} max={200} onCommit={setSpacing} />
@@ -1173,7 +1289,7 @@ export function CollageEditor({ photos, onClose, onAddPhotos }: Props) {
 
           {selected && (
             <div className="collage-panel">
-              <h2 className="collage-panel-title">Selected photo</h2>
+              <h2 className="collage-panel-title">Selected Photo</h2>
               <div className="collage-field">
                 <label>Rotation ({Math.round(selected.rotation)}°)</label>
                 <input
@@ -1190,12 +1306,12 @@ export function CollageEditor({ photos, onClose, onAddPhotos }: Props) {
               </div>
               <div className="collage-field">
                 <label>Size</label>
-                <div>
-                  <button className="collage-button" onClick={() => resizeSelected(0.9)} aria-label="Make smaller">
-                    −
-                  </button>{' '}
-                  <button className="collage-button" onClick={() => resizeSelected(1.1)} aria-label="Make larger">
-                    +
+                <div className="collage-btn-row">
+                  <button className="collage-button collage-button--half" onClick={() => resizeSelected(0.9)} aria-label="Make smaller">
+                    − Smaller
+                  </button>
+                  <button className="collage-button collage-button--half" onClick={() => resizeSelected(1.1)} aria-label="Make larger">
+                    + Larger
                   </button>
                 </div>
               </div>
