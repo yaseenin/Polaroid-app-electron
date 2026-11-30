@@ -94,6 +94,30 @@ import type {
   Photo,
 } from './types'
 
+import { Component, type ReactNode } from 'react'
+
+class CollageBoundary extends Component<
+  { children: ReactNode; onClose: () => void },
+  { error: Error | null }
+> {
+  state = { error: null as Error | null }
+  static getDerivedStateFromError(error: Error) {
+    return { error }
+  }
+  render() {
+    if (this.state.error) {
+      return (
+        <div style={{ padding: 24, color: '#fff', background: '#222', height: '100%', overflow: 'auto' }}>
+          <h3>Collage Editor crashed</h3>
+          <pre style={{ whiteSpace: 'pre-wrap' }}>{this.state.error.stack ?? this.state.error.message}</pre>
+          <button onClick={this.props.onClose}>Close</button>
+        </div>
+      )
+    }
+    return this.props.children
+  }
+}
+
 /** Undo entry. `allSettings` is set by bulk operations (Auto All) so one Undo restores every photo. */
 type HistoryEntry = EditorSnapshot & { allSettings?: Record<number, AdjustmentSettings> }
 
@@ -146,6 +170,10 @@ function getCroppedArtworkAspectRatio(widthPx: number, heightPx: number, crop: C
   return dimensions.width / dimensions.height
 }
 
+/**
+ * `images` are the finished cards from `buildCard` (already adjusted, cropped and fitted to the photo opening),
+ * so they are encoded as-is here; applying the edits again would process every photo twice.
+ */
 async function buildSheetPages(
   images: HTMLCanvasElement[],
   presetKey: PresetKey,
@@ -1755,10 +1783,15 @@ function App() {
   const stageLabel = activePhoto ? `${photos.length} photo${photos.length === 1 ? '' : 's'} | ${activePhoto.name}` : ''
 
   return showCollageEditor ? (
-    <CollageEditor
-      photos={photos}
-      onClose={handleCloseCollageEditor}
-    />
+    <CollageBoundary onClose={handleCloseCollageEditor}>
+      <CollageEditor
+        photos={photos}
+        settingsByPhoto={settingsByPhoto}
+        cropAppliedByPhoto={cropAppliedByPhoto}
+        onAddPhotos={appendFiles}
+        onClose={handleCloseCollageEditor}
+      />
+    </CollageBoundary>
   ) : showImpositionBuilder && impositionDocument ? (
     <ImpositionBuilder
       document={impositionDocument}

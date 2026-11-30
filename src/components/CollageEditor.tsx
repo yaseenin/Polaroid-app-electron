@@ -1,6 +1,9 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { PointerEvent as ReactPointerEvent } from 'react'
-import type { Photo } from '../types'
+import type { Photo, CropApplied } from '../types'
+import { buildAdjustmentOperations, type AdjustmentSettings } from '../engine/polaroidEngine'
+import { renderProcessedImageAsync } from '../engine/renderProcessed'
+import { createCroppedCanvas } from '../lib/canvasUtils'
 import './CollageEditor.css'
 
 type Props = {
@@ -8,6 +11,10 @@ type Props = {
   onClose: () => void
   /** Optional: called with files picked via "+ Photos" so the parent can add them to `photos`. */
   onAddPhotos?: (files: File[]) => void
+  /** Per-photo adjustments made in the main editor; applied to the collage copy of each photo. */
+  settingsByPhoto: Record<number, AdjustmentSettings>
+  /** Per-photo applied crops made in the main editor; applied to the collage copy of each photo. */
+  cropAppliedByPhoto: Record<number, CropApplied | null>
 }
 
 type Shape = 'rect' | 'circle' | 'hexagon' | 'diamond'
@@ -87,6 +94,12 @@ function paperSizePixels(mm: number): number {
 
 const MAX_ROTATION = 12
 const SQ3 = Math.sqrt(3)
+
+/** Longest side (px) of the small edited copies shown in the on-screen preview. Kept small so opening the editor stays light. */
+const MAX_PREVIEW_SRC = 1200
+
+/** Longest side (px) of the edited copy used at export time. Built one photo at a time. */
+const MAX_COLLAGE_SRC = 3200
 
 /* -------------------------------------------------------------------------- */
 /*  Helpers                                                                   */
@@ -946,7 +959,7 @@ function NumberField({
 
 type DragState = { id: number; startX: number; startY: number; origX: number; origY: number }
 
-export function CollageEditor({ photos, onClose, onAddPhotos }: Props) {
+export function CollageEditor({ photos, onClose, onAddPhotos, settingsByPhoto, cropAppliedByPhoto }: Props) {
   const stageRef = useRef<HTMLElement>(null)
   const dragRef = useRef<DragState | null>(null)
 
@@ -964,6 +977,14 @@ export function CollageEditor({ photos, onClose, onAddPhotos }: Props) {
   const [exporting, setExporting] = useState(false)
   const [collagePhotos, setCollagePhotos] = useState<CollagePhoto[]>([])
   const [links, setLinks] = useState<[number, number][]>([])
+
+  /* ----- edited copies of the photos (adjustments + crop from the main editor) ----- */
+
+  // photo id -> blob URL of a small edited preview. Photos with no edits are not listed and use their original URL.
+  const [processedUrls, setProcessedUrls] = useState<Record<number, string>>({})
+  const processedUrlsRef = useRef<Record<number, string>>({})
+  const photosRef = useRef(photos)
+  photosRef.current = photos
 
   const handlePaperSizeChange = (id: string) => {
     setPaperSizeId(id)
@@ -992,8 +1013,109 @@ export function CollageEditor({ photos, onClose, onAddPhotos }: Props) {
   const photoMap = useMemo(() => new Map(photos.map((p) => [p.id, p])), [photos])
   const cpMap = useMemo(() => new Map(collagePhotos.map((c) => [c.id, c])), [collagePhotos])
 
-  // Re-layout only when the set of photos (by id), canvas, spacing, pattern or seed changes.
+  // Keyed on the photo ids (not the array) so finished thumbnails in the parent don't restart the work.
   const photoKey = photos.map((p) => p.id).join(',')
+
+  /**
+   * Builds an edited (adjusted + cropped) JPEG blob URL for one photo, scaled so its longest side is at most `maxSide`.
+   * Returns null when the photo has no edits (the original file should be used) or if processing fails.
+   * The caller owns the returned URL and must revoke it.
+   */
+  const makeEditedUrl = useCallback(
+    async (p: Photo, maxSide: number): Promise<string | null> => {
+      const settings = settingsByPhoto[p.id]
+      const crop = cropAppliedByPhoto[p.id] ?? null
+      const adjusted = !!settings && buildAdjustmentOperations(settings).length > 0
+      if (!adjusted && !crop) return null
+
+      const canvases: HTMLCanvasElement[] = []
+      try {
+        const img = await loadImage(p.url)
+        const nw = img.naturalWidth || img.width
+        const nh = img.naturalHeight || img.height
+        const s = Math.min(1, maxSide / Math.max(nw, nh))
+        const scaled = document.createElement('canvas')
+        canvases.push(scaled)
+        scaled.width = Math.max(1, Math.round(nw * s))
+        scaled.height = Math.max(1, Math.round(nh * s))
+        const sctx = scaled.getContext('2d')
+        if (!sctx) return null
+        sctx.imageSmoothingQuality = 'high'
+        sctx.drawImage(img, 0, 0, scaled.width, scaled.height)
+
+        const processed = adjusted
+          ? await renderProcessedImageAsync(scaled, settings, { channel: 'export' })
+          : scaled
+        canvases.push(processed)
+        const cropped = crop ? await createCroppedCanvas(processed, crop) : processed
+        canvases.push(cropped)
+
+        const blob = await new Promise<Blob | null>((resolve) => cropped.toBlob(resolve, 'image/jpeg', 0.92))
+        return blob ? URL.createObjectURL(blob) : null
+      } catch {
+        return null
+      } finally {
+        new Set(canvases).forEach((canvas) => {
+          canvas.width = 0
+          canvas.height = 0
+        })
+      }
+    },
+    [settingsByPhoto, cropAppliedByPhoto]
+  )
+
+  // Small edited previews, built one at a time shortly after the editor opens (so the window paints first).
+  useEffect(() => {
+    let cancelled = false
+    const timer = window.setTimeout(async () => {
+      const list = photosRef.current
+      const live = new Set(list.map((p) => p.id))
+
+      // Drop previews of photos that were removed.
+      let removed = false
+      for (const key of Object.keys(processedUrlsRef.current)) {
+        const id = Number(key)
+        if (!live.has(id)) {
+          URL.revokeObjectURL(processedUrlsRef.current[id])
+          delete processedUrlsRef.current[id]
+          removed = true
+        }
+      }
+      if (removed) setProcessedUrls({ ...processedUrlsRef.current })
+
+      for (const p of list) {
+        if (cancelled) return
+        const url = await makeEditedUrl(p, MAX_PREVIEW_SRC)
+        if (cancelled) {
+          if (url) URL.revokeObjectURL(url)
+          return
+        }
+        const old = processedUrlsRef.current[p.id]
+        if (!url && !old) continue // nothing edited, nothing to update
+        if (url) processedUrlsRef.current[p.id] = url
+        else delete processedUrlsRef.current[p.id]
+        setProcessedUrls({ ...processedUrlsRef.current })
+        if (old) setTimeout(() => URL.revokeObjectURL(old), 1000)
+        await new Promise((resolve) => setTimeout(resolve, 0)) // let the UI breathe between photos
+      }
+    }, 100)
+    return () => {
+      cancelled = true
+      window.clearTimeout(timer)
+    }
+  }, [photoKey, settingsByPhoto, cropAppliedByPhoto, makeEditedUrl])
+
+  // Free every preview copy when the collage editor closes.
+  useEffect(
+    () => () => {
+      Object.values(processedUrlsRef.current).forEach((url) => URL.revokeObjectURL(url))
+      processedUrlsRef.current = {}
+      setProcessedUrls({})
+    },
+    []
+  )
+
+  // Re-layout only when the set of photos (by id), canvas, spacing, pattern or seed changes.
   useEffect(() => {
     const baseIds = photos.map((p) => p.id)
     // Shuffle photo assignment using the same seed so it is reproducible.
@@ -1059,16 +1181,19 @@ export function CollageEditor({ photos, onClose, onAddPhotos }: Props) {
       ctx.fillStyle = backgroundColor
       ctx.fillRect(0, 0, canvasWidth, canvasHeight)
 
+      // Full-quality edited copy for each photo, built one at a time so memory stays low.
+      // Photos without edits use the original file.
       const images = new Map<number, HTMLImageElement>()
-      await Promise.all(
-        photos.map(async (p) => {
-          try {
-            images.set(p.id, await loadImage(p.url))
-          } catch {
-            /* leave a grey placeholder */
-          }
-        })
-      )
+      for (const p of photos) {
+        const full = await makeEditedUrl(p, MAX_COLLAGE_SRC)
+        try {
+          images.set(p.id, await loadImage(full ?? p.url))
+        } catch {
+          /* leave a grey placeholder */
+        } finally {
+          if (full) setTimeout(() => URL.revokeObjectURL(full), 1000)
+        }
+      }
 
       // Family-tree connectors go underneath the photos.
       ctx.strokeStyle = '#888888'
@@ -1102,7 +1227,7 @@ export function CollageEditor({ photos, onClose, onAddPhotos }: Props) {
     } finally {
       setExporting(false)
     }
-  }, [canvasWidth, canvasHeight, backgroundColor, photos, photoMap, links, cpMap, collagePhotos, exportFormat])
+  }, [canvasWidth, canvasHeight, backgroundColor, photos, photoMap, links, cpMap, collagePhotos, exportFormat, makeEditedUrl])
 
   /* ----- dragging (pointer capture: no window listeners to leak) ----- */
 
@@ -1404,7 +1529,7 @@ export function CollageEditor({ photos, onClose, onAddPhotos }: Props) {
                     title={photo.name}
                   >
                     <img
-                      src={photo.url}
+                      src={processedUrls[cp.id] ?? photo.url}
                       alt={photo.name}
                       className="collage-photo-img"
                       draggable={false}
