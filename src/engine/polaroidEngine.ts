@@ -416,13 +416,37 @@ export function buildSheetLayout(
   }
 }
 
+// ---------------------------------------------------------------------------
+// Colour math
+// ---------------------------------------------------------------------------
+
 const clamp01 = (value: number) => Math.min(1, Math.max(0, value))
 
-const srgbToLinear = (value: number) =>
+const srgbToLinearExact = (value: number) =>
   value <= 0.04045 ? value / 12.92 : Math.pow((value + 0.055) / 1.055, 2.4)
 
-const linearToSrgb = (value: number) =>
+const linearToSrgbExact = (value: number) =>
   value <= 0.0031308 ? value * 12.92 : 1.055 * Math.pow(value, 1 / 2.4) - 0.055
+
+// Lookup tables with linear interpolation; much cheaper than Math.pow per channel per pixel.
+const GAMMA_LUT_SIZE = 4096
+const SRGB_TO_LINEAR_LUT = new Float32Array(GAMMA_LUT_SIZE + 1)
+const LINEAR_TO_SRGB_LUT = new Float32Array(GAMMA_LUT_SIZE + 1)
+for (let i = 0; i <= GAMMA_LUT_SIZE; i += 1) {
+  const v = i / GAMMA_LUT_SIZE
+  SRGB_TO_LINEAR_LUT[i] = srgbToLinearExact(v)
+  LINEAR_TO_SRGB_LUT[i] = linearToSrgbExact(v)
+}
+
+function lookupLut(lut: Float32Array, value: number): number {
+  const t = clamp01(value) * GAMMA_LUT_SIZE
+  const i = Math.min(GAMMA_LUT_SIZE - 1, t | 0)
+  const f = t - i
+  return lut[i] + (lut[i + 1] - lut[i]) * f
+}
+
+const srgbToLinear = (value: number) => lookupLut(SRGB_TO_LINEAR_LUT, value)
+const linearToSrgb = (value: number) => lookupLut(LINEAR_TO_SRGB_LUT, value)
 
 function linearRgbToOklab(r: number, g: number, b: number, result: Float64Array) {
   const l = Math.cbrt(0.4122214708 * r + 0.5363325363 * g + 0.0514459929 * b)
@@ -447,50 +471,15 @@ function oklabToLinearRgb(lightness: number, a: number, b: number, result: Float
   result[2] = -0.0041960863 * l - 0.7034186147 * m + 1.707614701 * s
 }
 
+// Small tolerance so floating-point round-trip error on in-gamut colours
+// (e.g. pure white, or saturated colours at scale 1) doesn't trigger needless chroma reduction.
+const GAMUT_EPSILON = 1e-5
+
 function isOklabInSrgbGamut(lightness: number, a: number, b: number, result: Float64Array) {
   oklabToLinearRgb(lightness, a, b, result)
-  return result[0] >= 0 && result[0] <= 1
-    && result[1] >= 0 && result[1] <= 1
-    && result[2] >= 0 && result[2] <= 1
-}
-
-const rgbToHsl = (r: number, g: number, b: number) => {
-  const max = Math.max(r, g, b)
-  const min = Math.min(r, g, b)
-  const delta = max - min
-  let hue = 0
-  const lightness = (max + min) / 2
-  const saturation = delta === 0 ? 0 : delta / (1 - Math.abs(2 * lightness - 1))
-
-  if (delta !== 0) {
-    if (max === r) hue = ((g - b) / delta) % 6
-    else if (max === g) hue = (b - r) / delta + 2
-    else hue = (r - g) / delta + 4
-    hue *= 60
-  }
-
-  if (hue < 0) hue += 360
-
-  return { h: hue, s: saturation, l: lightness }
-}
-
-const hslToRgb = (h: number, s: number, l: number) => {
-  const c = (1 - Math.abs(2 * l - 1)) * s
-  const x = c * (1 - Math.abs(((h / 60) % 2) - 1))
-  const m = l - c / 2
-
-  let r = 0
-  let g = 0
-  let b = 0
-
-  if (h >= 0 && h < 60) [r, g, b] = [c, x, 0]
-  else if (h >= 60 && h < 120) [r, g, b] = [x, c, 0]
-  else if (h >= 120 && h < 180) [r, g, b] = [0, c, x]
-  else if (h >= 180 && h < 240) [r, g, b] = [0, x, c]
-  else if (h >= 240 && h < 300) [r, g, b] = [x, 0, c]
-  else[r, g, b] = [c, 0, x]
-
-  return { r: r + m, g: g + m, b: b + m }
+  return result[0] >= -GAMUT_EPSILON && result[0] <= 1 + GAMUT_EPSILON
+    && result[1] >= -GAMUT_EPSILON && result[1] <= 1 + GAMUT_EPSILON
+    && result[2] >= -GAMUT_EPSILON && result[2] <= 1 + GAMUT_EPSILON
 }
 
 let sharedBuffer: Float32Array | null = null
@@ -508,6 +497,12 @@ function getSharedConvBuffer(size: number): Float32Array {
   }
   return sharedConvBuffer
 }
+
+// ---------------------------------------------------------------------------
+// Pixel pipeline
+// Order: exposure/brightness -> white balance -> contrast -> levels -> highlights
+//        -> shadows -> saturation/vibrance/hue (Oklab) -> vignette -> noise reduction -> sharpen
+// ---------------------------------------------------------------------------
 
 export function applyProcessingToPixels(source: Uint8ClampedArray, width: number, height: number, settings: AdjustmentSettings) {
   const operations = buildAdjustmentOperations(settings)
@@ -545,19 +540,30 @@ export function applyProcessingToPixels(source: Uint8ClampedArray, width: number
   const saturationAmount = Math.min(2, Math.max(0, settings.saturation))
   const vibranceAmount = Math.min(2, Math.max(0, settings.vibrance))
   const hasSat = saturationAmount !== 1 || vibranceAmount !== 1
-
   const hasHue = settings.hue !== 0
-  const hueRot = settings.hue * 360
+  const hueRadians = settings.hue * 2 * Math.PI
+  const hueCos = Math.cos(hueRadians)
+  const hueSin = Math.sin(hueRadians)
+  const needsOklab = hasSat || hasHue
 
-  const hasTemp = settings.temperature !== 0
-  const tempAmount = settings.temperature * 0.3
-  const tempR = 1 + tempAmount
-  const tempB = 1 - tempAmount
+  // White balance: per-channel multipliers normalised so that a neutral grey keeps its luminance.
   const tint = settings.tint ?? 0
-  const hasTint = tint !== 0
-  const tintAmount = tint * 0.2
-  const tintRB = 1 + tintAmount
-  const tintG = 1 - tintAmount
+  const hasWhiteBalance = settings.temperature !== 0 || tint !== 0
+  let wbR = 1
+  let wbG = 1
+  let wbB = 1
+  if (hasWhiteBalance) {
+    const tempAmount = settings.temperature * 0.3
+    const tintAmount = tint * 0.2
+    wbR = (1 + tempAmount) * (1 + tintAmount)
+    wbG = 1 - tintAmount
+    wbB = (1 - tempAmount) * (1 + tintAmount)
+    const wbLuma = 0.299 * wbR + 0.587 * wbG + 0.114 * wbB
+    const wbNorm = 1 / Math.max(1e-6, wbLuma)
+    wbR *= wbNorm
+    wbG *= wbNorm
+    wbB *= wbNorm
+  }
 
   const hasVignette = settings.vignette > 0
   const vignetteStrength = settings.vignette
@@ -610,10 +616,23 @@ export function applyProcessingToPixels(source: Uint8ClampedArray, width: number
         b = clamp01(b * pixelGain)
       }
 
+      if (hasWhiteBalance) {
+        r = clamp01(r * wbR)
+        g = clamp01(g * wbG)
+        b = clamp01(b * wbB)
+      }
+
       if (hasContrast) {
         const luminance = 0.299 * r + 0.587 * g + 0.114 * b
         const adjustedLuminance = clamp01((luminance - 0.5) * contrast + 0.5)
-        if (luminance > 0) {
+        if (contrast < 1) {
+          // Additive shift: continuous at black and never amplifies chroma of near-black pixels.
+          const delta = adjustedLuminance - luminance
+          r = clamp01(r + delta)
+          g = clamp01(g + delta)
+          b = clamp01(b + delta)
+        } else if (luminance > 0) {
+          // Multiplicative scaling preserves RGB ratios (hue/saturation) when increasing contrast.
           const maxChannel = Math.max(r, g, b)
           const contrastScale = Math.min(adjustedLuminance / luminance, 1 / maxChannel)
           r = clamp01(r * contrastScale)
@@ -631,12 +650,17 @@ export function applyProcessingToPixels(source: Uint8ClampedArray, width: number
       if (hasHighlights) {
         const luminance = 0.299 * r + 0.587 * g + 0.114 * b
         const highlightMask = Math.max(0, (luminance - 0.5) * 2)
-        const lift = highlightIntensity * highlightMask
-        if (luminance > 0) {
-          // Scale channels together so highlight correction follows luminance without changing RGB ratios.
-          const factor = highlightAmount > 0
-            ? 1 + ((1 - luminance) * lift) / luminance
-            : 1 - lift
+        if (luminance > 0 && highlightMask > 0) {
+          let factor: number
+          if (highlightAmount > 0) {
+            // Scale channels together so the lift follows luminance without changing RGB ratios.
+            const lift = highlightIntensity * highlightMask
+            factor = 1 + ((1 - luminance) * lift) / luminance
+          } else {
+            // Monotonic recovery: new L = L - k * 0.25 * mask^2, slope at white = 1 - k (> 0 for k <= 0.9).
+            const reduction = highlightIntensity * 0.25 * highlightMask * highlightMask
+            factor = 1 - reduction / luminance
+          }
           r = clamp01(r * factor)
           g = clamp01(g * factor)
           b = clamp01(b * factor)
@@ -648,54 +672,30 @@ export function applyProcessingToPixels(source: Uint8ClampedArray, width: number
         // The squared shadow mask keeps midtones and highlights mostly unchanged.
         const luminance = 0.299 * r + 0.587 * g + 0.114 * b
         const shadowMask = (1 - luminance) * (1 - luminance)
-        if (luminance > 0 || shadowAmount < 0) {
-          linearRgbToOklab(srgbToLinear(r), srgbToLinear(g), srgbToLinear(b), labScratch)
+        if (shadowAmount > 0) {
+          // Additive lift that fades to zero at pure black (keeps the black point, no haze) and
+          // peaks in the deep shadows. Continuous, monotonic, and no colour blow-up near black.
+          const rampT = Math.min(1, luminance / 0.15)
+          const rampIn = rampT * rampT * (3 - 2 * rampT)
+          const lift = shadowAmount * 0.5 * shadowMask * rampIn
+          r = clamp01(r + lift)
+          g = clamp01(g + lift)
+          b = clamp01(b + lift)
 
-          let adjustedLightness = labScratch[0]
-          let adjustedA = labScratch[1]
-          let adjustedB = labScratch[2]
-
-          if (shadowAmount > 0) {
-            adjustedLightness = clamp01(
-              adjustedLightness + shadowAmount * 0.38 * shadowMask * (1 - adjustedLightness),
-            )
-            const chromaScale = 1 - shadowAmount * shadowMask * 0.35
-            adjustedA *= chromaScale
-            adjustedB *= chromaScale
-          } else {
-            adjustedLightness = clamp01(
-              adjustedLightness * (1 + shadowAmount * 0.75 * shadowMask),
-            )
-          }
-
-          if (!isOklabInSrgbGamut(adjustedLightness, adjustedA, adjustedB, linearRgbScratch)) {
-            let inGamut = 0
-            let outOfGamut = 1
-            for (let iteration = 0; iteration < 12; iteration += 1) {
-              const candidate = (inGamut + outOfGamut) / 2
-              if (isOklabInSrgbGamut(
-                adjustedLightness,
-                labScratch[1] + (adjustedA - labScratch[1]) * candidate,
-                labScratch[2] + (adjustedB - labScratch[2]) * candidate,
-                linearRgbScratch,
-              )) {
-                inGamut = candidate
-              } else {
-                outOfGamut = candidate
-              }
-            }
-            adjustedA = labScratch[1] + (adjustedA - labScratch[1]) * inGamut
-            adjustedB = labScratch[2] + (adjustedB - labScratch[2]) * inGamut
-          }
-
-          oklabToLinearRgb(adjustedLightness, adjustedA, adjustedB, linearRgbScratch)
-          r = clamp01(linearToSrgb(linearRgbScratch[0]))
-          g = clamp01(linearToSrgb(linearRgbScratch[1]))
-          b = clamp01(linearToSrgb(linearRgbScratch[2]))
+          const liftedLuminance = 0.299 * r + 0.587 * g + 0.114 * b
+          const chromaScale = 1 - shadowAmount * shadowMask * 0.5
+          r = clamp01(liftedLuminance + (r - liftedLuminance) * chromaScale)
+          g = clamp01(liftedLuminance + (g - liftedLuminance) * chromaScale)
+          b = clamp01(liftedLuminance + (b - liftedLuminance) * chromaScale)
+        } else {
+          const factor = 1 + shadowAmount * 0.8 * shadowMask
+          r = clamp01(r * factor)
+          g = clamp01(g * factor)
+          b = clamp01(b * factor)
         }
       }
 
-      if (hasSat) {
+      if (needsOklab) {
         linearRgbToOklab(srgbToLinear(r), srgbToLinear(g), srgbToLinear(b), labScratch)
         const lightness = labScratch[0]
         const a = labScratch[1]
@@ -705,12 +705,19 @@ export function applyProcessingToPixels(source: Uint8ClampedArray, width: number
         if (chroma > 1e-8) {
           const vibranceWeight = clamp01(1 - chroma / 0.25)
           const vibranceInfluence = 0.5 * vibranceWeight * Math.min(1, saturationAmount)
-          const chromaScale = Math.max(
-            0,
-            saturationAmount + (vibranceAmount - 1) * vibranceInfluence,
-          )
+          const chromaScale = hasSat
+            ? Math.max(0, saturationAmount + (vibranceAmount - 1) * vibranceInfluence)
+            : 1
           let adjustedA = a * chromaScale
           let adjustedB = labB * chromaScale
+
+          if (hasHue) {
+            // Rotate in the Oklab a/b plane: shifts hue while keeping perceived lightness.
+            const rotatedA = adjustedA * hueCos - adjustedB * hueSin
+            const rotatedB = adjustedA * hueSin + adjustedB * hueCos
+            adjustedA = rotatedA
+            adjustedB = rotatedB
+          }
 
           if (!isOklabInSrgbGamut(lightness, adjustedA, adjustedB, linearRgbScratch)) {
             let inGamut = 0
@@ -734,32 +741,13 @@ export function applyProcessingToPixels(source: Uint8ClampedArray, width: number
         }
       }
 
-      if (hasHue) {
-        const { h, s, l } = rgbToHsl(r, g, b)
-        const rotatedHue = (h + hueRot + 360) % 360
-        const { r: hr, g: hg, b: hb } = hslToRgb(rotatedHue, s, l)
-        r = clamp01(hr)
-        g = clamp01(hg)
-        b = clamp01(hb)
-      }
-
-      if (hasTemp) {
-        r = clamp01(r * tempR)
-        b = clamp01(b * tempB)
-      }
-
-      if (hasTint) {
-        r = clamp01(r * tintRB)
-        g = clamp01(g * tintG)
-        b = clamp01(b * tintRB)
-      }
-
       if (hasVignette) {
+        // Quadratic falloff: flat near the centre, darkening toward the corners.
         const dist = Math.sqrt(dx2[x] + dy2) * invMaxDist
-        const vig = clamp01(1 - dist * vignetteStrength)
-        r = clamp01(r * vig)
-        g = clamp01(g * vig)
-        b = clamp01(b * vig)
+        const vig = clamp01(1 - vignetteStrength * dist * dist)
+        r *= vig
+        g *= vig
+        b *= vig
       }
 
       data[index] = r
@@ -842,12 +830,37 @@ export function applyProcessingToPixels(source: Uint8ClampedArray, width: number
   }
 }
 
+// ---------------------------------------------------------------------------
+// Canvas helpers
+// ---------------------------------------------------------------------------
+
+type CanvasSource = HTMLImageElement | HTMLCanvasElement
+
+function getSourceSize(image: CanvasSource): { width: number; height: number } {
+  return 'naturalWidth' in image
+    ? { width: image.naturalWidth, height: image.naturalHeight }
+    : { width: image.width, height: image.height }
+}
+
+function processCanvasInPlace(canvas: HTMLCanvasElement, settings: AdjustmentSettings): HTMLCanvasElement {
+  if (buildAdjustmentOperations(settings).length === 0) {
+    return canvas
+  }
+  const context = canvas.getContext('2d')
+  if (!context) {
+    throw new Error('Canvas 2D context is not available.')
+  }
+  const imageData = context.getImageData(0, 0, canvas.width, canvas.height)
+  applyProcessingToPixels(imageData.data, canvas.width, canvas.height, settings)
+  context.putImageData(imageData, 0, 0)
+  return canvas
+}
+
 export async function renderProcessedImage(
   image: HTMLImageElement | HTMLCanvasElement,
   settings: AdjustmentSettings,
 ): Promise<HTMLCanvasElement> {
-  const width = 'naturalWidth' in image ? image.naturalWidth : image.width
-  const height = 'naturalHeight' in image ? image.naturalHeight : image.height
+  const { width, height } = getSourceSize(image)
 
   const canvas = document.createElement('canvas')
   canvas.width = width
@@ -859,35 +872,95 @@ export async function renderProcessedImage(
   }
 
   context.drawImage(image, 0, 0)
-
-  // Early return if settings are at default values
-  if (buildAdjustmentOperations(settings).length === 0) {
-    return canvas
-  }
-
-  const imageData = context.getImageData(0, 0, canvas.width, canvas.height)
-  applyProcessingToPixels(imageData.data, canvas.width, canvas.height, settings)
-  context.putImageData(imageData, 0, 0)
-
-  return canvas
+  return processCanvasInPlace(canvas, settings)
 }
 
-function rotateCanvas90(source: HTMLCanvasElement, direction: 1 | -1): HTMLCanvasElement {
+/**
+ * Crops a region of `source` and resamples it to dw x dh. Large reductions are done in
+ * successive halvings so the browser's bilinear filter doesn't alias.
+ */
+function resampleRegion(
+  source: CanvasSource,
+  sx: number,
+  sy: number,
+  sw: number,
+  sh: number,
+  dw: number,
+  dh: number,
+): HTMLCanvasElement {
+  const targetW = Math.max(1, Math.round(dw))
+  const targetH = Math.max(1, Math.round(dh))
+
+  let current: CanvasSource = source
+  let cx = sx
+  let cy = sy
+  let cw = sw
+  let ch = sh
+  let owned: HTMLCanvasElement | null = null
+
+  while (cw / 2 >= targetW && ch / 2 >= targetH) {
+    const nextW = Math.max(targetW, Math.ceil(cw / 2))
+    const nextH = Math.max(targetH, Math.ceil(ch / 2))
+    const step = document.createElement('canvas')
+    step.width = nextW
+    step.height = nextH
+    const stepContext = step.getContext('2d')
+    if (!stepContext) {
+      throw new Error('Unable to initialize a resampling canvas.')
+    }
+    stepContext.imageSmoothingEnabled = true
+    stepContext.imageSmoothingQuality = 'high'
+    stepContext.drawImage(current, cx, cy, cw, ch, 0, 0, nextW, nextH)
+    if (owned) {
+      owned.width = 0
+      owned.height = 0
+    }
+    owned = step
+    current = step
+    cx = 0
+    cy = 0
+    cw = nextW
+    ch = nextH
+  }
+
+  const result = document.createElement('canvas')
+  result.width = targetW
+  result.height = targetH
+  const context = result.getContext('2d')
+  if (!context) {
+    throw new Error('Unable to initialize a resampling canvas.')
+  }
+  context.imageSmoothingEnabled = true
+  context.imageSmoothingQuality = 'high'
+  context.drawImage(current, cx, cy, cw, ch, 0, 0, targetW, targetH)
+  if (owned) {
+    owned.width = 0
+    owned.height = 0
+  }
+  return result
+}
+
+function rotateCanvas90(source: CanvasSource, direction: 1 | -1): HTMLCanvasElement {
+  const { width, height } = getSourceSize(source)
   const rotated = document.createElement('canvas')
-  rotated.width = direction === 1 ? source.height : source.width
-  rotated.height = direction === 1 ? source.width : source.height
+  rotated.width = direction === 1 ? height : width
+  rotated.height = direction === 1 ? width : height
 
   const context = rotated.getContext('2d')
   if (!context) {
-    return source
+    throw new Error('Unable to initialize the rotation canvas.')
   }
 
   context.translate(rotated.width / 2, rotated.height / 2)
   context.rotate((direction * 90 * Math.PI) / 180)
-  context.drawImage(source, -source.width / 2, -source.height / 2)
+  context.drawImage(source, -width / 2, -height / 2)
 
   return rotated
 }
+
+const BLUR_RADIUS = 20
+// Draw the blurred backdrop larger than the photo window so blur edges never fade inward.
+const BLUR_BLEED = BLUR_RADIUS * 3
 
 export async function renderPolaroidCard(
   sourceImage: HTMLImageElement | HTMLCanvasElement,
@@ -896,13 +969,16 @@ export async function renderPolaroidCard(
   autoRotate = false,
 ): Promise<HTMLCanvasElement> {
   const preset = PRESETS[presetKey]
-  const processed = await renderProcessedImage(sourceImage, settings)
-  const imageIsLandscape = processed.width >= processed.height
+
+  const raw = getSourceSize(sourceImage)
+  const imageIsLandscape = raw.width >= raw.height
   const cardIsLandscape = preset.frameW >= preset.frameH
   const shouldRotate = autoRotate && imageIsLandscape !== cardIsLandscape
 
-  const rotatedSource = shouldRotate ? rotateCanvas90(processed, imageIsLandscape ? 1 : -1) : processed
-  const fit = fitImageToFrame(rotatedSource.width, rotatedSource.height, preset)
+  const oriented: CanvasSource = shouldRotate
+    ? rotateCanvas90(sourceImage, imageIsLandscape ? 1 : -1)
+    : sourceImage
+  const { width: srcW, height: srcH } = getSourceSize(oriented)
 
   const cardCanvas = document.createElement('canvas')
   cardCanvas.width = preset.frameW
@@ -913,30 +989,86 @@ export async function renderPolaroidCard(
     throw new Error('Unable to initialize the Polaroid card canvas.')
   }
 
-  const x = fit.offsetX
-  const y = fit.offsetY
-
   context.clearRect(0, 0, preset.frameW, preset.frameH)
 
-  if (settings.fillBlur) {
-    context.save()
-    context.filter = 'blur(20px)'
-    context.drawImage(rotatedSource, 0, 0, rotatedSource.width, rotatedSource.height, 0, 0, preset.frameW, preset.frameH)
-    context.restore()
-  }
+  // Scale needed for the image to cover the photo window. Never upsample before processing:
+  // adjustments (especially sharpen / noise reduction) should run at, or below, print resolution.
+  const coverScale = Math.max(preset.photoW / srcW, preset.photoH / srcH)
+  const workScale = Math.min(1, coverScale)
 
   if (settings.fillBlur) {
-    // Keep the full image visible over the blurred fill so the fill shows
-    // through anywhere the source aspect ratio does not match the photo area.
-    context.drawImage(rotatedSource, 0, 0, rotatedSource.width, rotatedSource.height, x, y, fit.width, fit.height)
-  } else {
-    // Preserve the default fill-to-frame crop when blur fill is disabled.
+    const work = processCanvasInPlace(
+      resampleRegion(oriented, 0, 0, srcW, srcH, srcW * workScale, srcH * workScale),
+      settings,
+    )
+
+    // Blurred backdrop, clipped to the photo window so the white border stays clean.
+    const bleedW = preset.photoW + 2 * BLUR_BLEED
+    const bleedH = preset.photoH + 2 * BLUR_BLEED
+    const bgScale = Math.max(bleedW / work.width, bleedH / work.height)
+    const bgW = work.width * bgScale
+    const bgH = work.height * bgScale
     context.save()
     context.beginPath()
     context.rect(preset.offsetX, preset.offsetY, preset.photoW, preset.photoH)
     context.clip()
-    context.drawImage(rotatedSource, 0, 0, rotatedSource.width, rotatedSource.height, preset.offsetX, preset.offsetY, preset.photoW, preset.photoH)
+    context.filter = `blur(${BLUR_RADIUS}px)`
+    context.drawImage(
+      work,
+      0,
+      0,
+      work.width,
+      work.height,
+      preset.offsetX + preset.photoW / 2 - bgW / 2,
+      preset.offsetY + preset.photoH / 2 - bgH / 2,
+      bgW,
+      bgH,
+    )
     context.restore()
+
+    // Full image, contained (letterboxed) over the blur.
+    const fit = fitImageToFrame(srcW, srcH, preset)
+    context.drawImage(work, 0, 0, work.width, work.height, fit.offsetX, fit.offsetY, fit.width, fit.height)
+
+    work.width = 0
+    work.height = 0
+  } else {
+    // Cover-crop: preserve aspect ratio, centre-crop the overflow.
+    const cropW = preset.photoW / coverScale
+    const cropH = preset.photoH / coverScale
+    const cropX = (srcW - cropW) / 2
+    const cropY = (srcH - cropH) / 2
+
+    const work = processCanvasInPlace(
+      resampleRegion(oriented, cropX, cropY, cropW, cropH, cropW * workScale, cropH * workScale),
+      settings,
+    )
+
+    context.save()
+    context.beginPath()
+    context.rect(preset.offsetX, preset.offsetY, preset.photoW, preset.photoH)
+    context.clip()
+    context.drawImage(
+      work,
+      0,
+      0,
+      work.width,
+      work.height,
+      preset.offsetX,
+      preset.offsetY,
+      preset.photoW,
+      preset.photoH,
+    )
+    context.restore()
+
+    work.width = 0
+    work.height = 0
+  }
+
+  if (shouldRotate && 'width' in oriented) {
+    const rotatedCanvas = oriented as HTMLCanvasElement
+    rotatedCanvas.width = 0
+    rotatedCanvas.height = 0
   }
 
   return cardCanvas

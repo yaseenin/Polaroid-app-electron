@@ -21,6 +21,7 @@ import { createAutomaticLayout } from '../lib/impositionLayout'
 import { getCutMarkLines } from '../lib/impositionCutMarks'
 import { getBridge, toAppFileUrl, type SheetPagePayload } from '../lib/bridge'
 import { createImpositionVectorOutput } from '../lib/impositionPdf'
+import { formatDateTimeForFilename } from '../lib/fileTimestamp'
 import type { Photo } from '../types'
 import './ImpositionBuilder.css'
 
@@ -990,7 +991,7 @@ export function ImpositionBuilder({
       }
       const result = await bridge.saveExport({
         mime: 'image/jpeg',
-        defaultName: `${document.name.toLowerCase().replace(/[^a-z0-9]+/g, '-') || 'imposition'}.pdf`,
+        defaultName: `${document.name.toLowerCase().replace(/[^a-z0-9]+/g, '-') || 'imposition'}-${formatDateTimeForFilename()}.pdf`,
         format: 'pdf',
         dpi,
         pdfPages: pages,

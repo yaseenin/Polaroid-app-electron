@@ -78,6 +78,7 @@ import {
   type WhiteBalancePreset,
 } from './lib/whiteBalance'
 import { readImpositionAutosave, writeImpositionAutosave } from './lib/autosaveStore'
+import { formatDateTimeForFilename } from './lib/fileTimestamp'
 import {
   createNewImpositionDocument,
   parseImpositionDocument,
@@ -1401,7 +1402,7 @@ function App() {
       const pageCount = Math.ceil(photos.length / maxImagesPerPage)
       // PDF pages use JPEG: embedding is a straight copy (PNG must be decoded) and the file stays far smaller.
       const mime = exportFormat === 'png' ? 'image/png' : exportFormat === 'webp' ? 'image/webp' : 'image/jpeg'
-      const fileName = `${PRESETS[preset].label.toLowerCase().replace(/\s+/g, '-')}-sheet.${exportFormat}`
+      const fileName = `${PRESETS[preset].label.toLowerCase().replace(/\s+/g, '-')}-sheet-${formatDateTimeForFilename(processedAt)}.${exportFormat}`
       const bridge = getBridge()
 
       if (exportFormat === 'pdf' && bridge?.saveExport) {
@@ -1702,6 +1703,7 @@ function App() {
     try {
       const mime = format === 'png' ? 'image/png' : 'image/jpeg'
       const ext = format === 'png' ? 'png' : 'jpg'
+      const exportedAt = formatDateTimeForFilename()
       const files: Array<{ fileName: string; dataUrl: string }> = []
 
       for (const photo of photos) {
@@ -1715,7 +1717,7 @@ function App() {
           cropped = appliedCrop ? createCroppedCanvas(processed, appliedCrop) : processed
           const dataUrl = format === 'png' ? cropped.toDataURL(mime) : cropped.toDataURL(mime, 0.95)
           const baseName = photo.name.replace(/\.[^.]+$/, '') || 'photo'
-          files.push({ fileName: `${baseName}_edited.${ext}`, dataUrl })
+          files.push({ fileName: `${baseName}_edited-${exportedAt}.${ext}`, dataUrl })
         } finally {
           if (cropped) releaseCanvases([cropped])
           if (processed && processed !== cropped) releaseCanvases([processed])

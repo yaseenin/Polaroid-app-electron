@@ -4,6 +4,7 @@ import type { Photo, CropApplied } from '../types'
 import { buildAdjustmentOperations, type AdjustmentSettings } from '../engine/polaroidEngine'
 import { renderProcessedImageAsync } from '../engine/renderProcessed'
 import { createCroppedCanvas } from '../lib/canvasUtils'
+import { formatDateTimeForFilename } from '../lib/fileTimestamp'
 import './CollageEditor.css'
 
 type Props = {
@@ -1218,7 +1219,7 @@ export function CollageEditor({ photos, onClose, onAddPhotos, settingsByPhoto, c
       const url = URL.createObjectURL(blob)
       const a = document.createElement('a')
       a.href = url
-      a.download = `collage.${exportFormat === 'png' ? 'png' : 'jpg'}`
+      a.download = `collage-${formatDateTimeForFilename()}.${exportFormat === 'png' ? 'png' : 'jpg'}`
       a.click()
       setTimeout(() => URL.revokeObjectURL(url), 1000)
     } catch (err) {
