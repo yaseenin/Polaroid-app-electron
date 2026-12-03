@@ -12,7 +12,7 @@ const PRINT_BASE_BRIGHTNESS = 1.06
  * Follows the engine's processing order: gain (exposure * brightness) -> contrast -> levels
  * -> highlights -> shadows -> saturation -> temperature.
  */
-export function analyzeForPrint(image: HTMLImageElement, base: AdjustmentSettings): AdjustmentSettings {
+export function analyzeForPrint(image: HTMLImageElement, base: AdjustmentSettings, rotation: number): AdjustmentSettings {
   const scale = Math.min(1, 256 / image.naturalWidth, 256 / image.naturalHeight)
   const canvas = document.createElement('canvas')
   canvas.width = Math.max(1, Math.round(image.naturalWidth * scale))
@@ -47,7 +47,10 @@ export function analyzeForPrint(image: HTMLImageElement, base: AdjustmentSetting
       neutralCount++
     }
   }
-  if (count === 0) throw new Error('The selected image contains no visible pixels.')
+  if (count === 0) {
+    throw new Error('The selected image contains no visible pixels.')
+  }
+  // ... rest of the function remains the same ...
 
   const pct = (p: number) => {
     let sum = 0

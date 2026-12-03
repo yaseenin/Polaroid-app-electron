@@ -1054,7 +1054,7 @@ function App() {
 
     try {
       const image = await loadImageResource(photo.url)
-      const corrected = analyzeForPrint(image, settingsByPhoto[photo.id] ?? NEUTRAL_SETTINGS)
+      const corrected = analyzeForPrint(image, settingsByPhoto[photo.id] ?? NEUTRAL_SETTINGS, photo.rotation)
       recordHistory()
       setSettingsByPhoto((current) => ({ ...current, [photo.id]: corrected }))
       setStatus(`Print auto-correction applied to ${photo.name}`)
@@ -1071,7 +1071,13 @@ function App() {
       const entries = await Promise.all(
         photos.map(async (photo) => {
           const image = await loadImageResource(photo.url)
-          return [photo.id, analyzeForPrint(image, settingsByPhoto[photo.id] ?? NEUTRAL_SETTINGS)] as const
+          try {
+            const corrected = analyzeForPrint(image, settingsByPhoto[photo.id] ?? NEUTRAL_SETTINGS, photo.rotation)
+            return [photo.id, corrected] as const
+          } catch (e) {
+            // Stop silent fallback: throw error instead of silently using original photo
+            throw new Error(`Image processing failed for ${photo.name}: ${e instanceof Error ? e.message : String(e)}`)
+          }
         }),
       )
       recordHistory(true) // full snapshot so one Undo reverts every photo
