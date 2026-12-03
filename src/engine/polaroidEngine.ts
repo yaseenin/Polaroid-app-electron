@@ -648,20 +648,50 @@ export function applyProcessingToPixels(source: Uint8ClampedArray, width: number
         // The squared shadow mask keeps midtones and highlights mostly unchanged.
         const luminance = 0.299 * r + 0.587 * g + 0.114 * b
         const shadowMask = (1 - luminance) * (1 - luminance)
-        if (shadowAmount > 0) {
-          const lift = shadowAmount * 0.5 * shadowMask
-          if (luminance > 0) {
-            const maxChannel = Math.max(r, g, b)
-            const factor = Math.min(1 + lift / luminance, 1 / maxChannel)
-            r = clamp01(r * factor)
-            g = clamp01(g * factor)
-            b = clamp01(b * factor)
+        if (luminance > 0 || shadowAmount < 0) {
+          linearRgbToOklab(srgbToLinear(r), srgbToLinear(g), srgbToLinear(b), labScratch)
+
+          let adjustedLightness = labScratch[0]
+          let adjustedA = labScratch[1]
+          let adjustedB = labScratch[2]
+
+          if (shadowAmount > 0) {
+            adjustedLightness = clamp01(
+              adjustedLightness + shadowAmount * 0.38 * shadowMask * (1 - adjustedLightness),
+            )
+            const chromaScale = 1 - shadowAmount * shadowMask * 0.35
+            adjustedA *= chromaScale
+            adjustedB *= chromaScale
+          } else {
+            adjustedLightness = clamp01(
+              adjustedLightness * (1 + shadowAmount * 0.75 * shadowMask),
+            )
           }
-        } else {
-          const factor = 1 + shadowAmount * 0.8 * shadowMask
-          r = clamp01(r * factor)
-          g = clamp01(g * factor)
-          b = clamp01(b * factor)
+
+          if (!isOklabInSrgbGamut(adjustedLightness, adjustedA, adjustedB, linearRgbScratch)) {
+            let inGamut = 0
+            let outOfGamut = 1
+            for (let iteration = 0; iteration < 12; iteration += 1) {
+              const candidate = (inGamut + outOfGamut) / 2
+              if (isOklabInSrgbGamut(
+                adjustedLightness,
+                labScratch[1] + (adjustedA - labScratch[1]) * candidate,
+                labScratch[2] + (adjustedB - labScratch[2]) * candidate,
+                linearRgbScratch,
+              )) {
+                inGamut = candidate
+              } else {
+                outOfGamut = candidate
+              }
+            }
+            adjustedA = labScratch[1] + (adjustedA - labScratch[1]) * inGamut
+            adjustedB = labScratch[2] + (adjustedB - labScratch[2]) * inGamut
+          }
+
+          oklabToLinearRgb(adjustedLightness, adjustedA, adjustedB, linearRgbScratch)
+          r = clamp01(linearToSrgb(linearRgbScratch[0]))
+          g = clamp01(linearToSrgb(linearRgbScratch[1]))
+          b = clamp01(linearToSrgb(linearRgbScratch[2]))
         }
       }
 
