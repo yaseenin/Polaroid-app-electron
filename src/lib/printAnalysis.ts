@@ -12,7 +12,7 @@ const PRINT_BASE_BRIGHTNESS = 1.06
  * Follows the engine's processing order: gain (exposure * brightness) -> contrast -> levels
  * -> highlights -> shadows -> saturation -> temperature.
  */
-export function analyzeForPrint(image: HTMLImageElement, base: AdjustmentSettings, rotation: number): AdjustmentSettings {
+export function analyzeForPrint(image: HTMLImageElement, base: AdjustmentSettings): AdjustmentSettings {
   const scale = Math.min(1, 256 / image.naturalWidth, 256 / image.naturalHeight)
   const canvas = document.createElement('canvas')
   canvas.width = Math.max(1, Math.round(image.naturalWidth * scale))
@@ -23,8 +23,12 @@ export function analyzeForPrint(image: HTMLImageElement, base: AdjustmentSetting
   const pixels = context.getImageData(0, 0, canvas.width, canvas.height).data
 
   const bins = new Array(256).fill(0)
+  const redBins = new Array(256).fill(0)
+  const greenBins = new Array(256).fill(0)
+  const blueBins = new Array(256).fill(0)
   let count = 0
   let satSum = 0
+  let saturationCount = 0
   let neutralCount = 0
   let nr = 0
   let nb = 0
@@ -38,8 +42,14 @@ export function analyzeForPrint(image: HTMLImageElement, base: AdjustmentSetting
     const max = Math.max(r, g, b)
     const min = Math.min(r, g, b)
     bins[Math.min(255, Math.round(lum * 255))]++
+    redBins[pixels[i]]++
+    greenBins[pixels[i + 1]]++
+    blueBins[pixels[i + 2]]++
     count++
-    satSum += max > 0.05 ? (max - min) / max : 0
+    if (lum > 0.1 && lum < 0.9) {
+      satSum += max > 0.05 ? (max - min) / max : 0
+      saturationCount++
+    }
     // White balance only from truly near-gray midtones, so skin or colored scenes aren't "corrected".
     if (lum > 0.12 && lum < 0.88 && max - min < 0.12) {
       nr += r
@@ -52,25 +62,31 @@ export function analyzeForPrint(image: HTMLImageElement, base: AdjustmentSetting
   }
   // ... rest of the function remains the same ...
 
-  const pct = (p: number) => {
+  const percentile = (histogram: number[], p: number) => {
     let sum = 0
     for (let i = 0; i < 256; i++) {
-      sum += bins[i]
+      sum += histogram[i]
       if (sum >= p * count) return i / 255
     }
     return 1
   }
+  const pct = (p: number) => percentile(bins, p)
   const p1 = pct(0.01)
   const p5 = pct(0.05)
   const p10 = pct(0.1)
   const median = pct(0.5)
   const p95 = pct(0.95)
   const p99 = pct(0.99)
+  const p99Channel = Math.max(
+    percentile(redBins, 0.99),
+    percentile(greenBins, 0.99),
+    percentile(blueBins, 0.99),
+  )
 
   // 1. Exposure & Brightness (engine gain = exposure * brightness).
   //    Brighten toward the print target (median ~0.58) while preventing specular blowout on p99.
   const wanted = PRINT_TARGET_MEDIAN / Math.max(0.08, median)
-  const clipLimit = 1.15 / Math.max(0.25, p99)
+  const clipLimit = 1.15 / Math.max(0.25, p99Channel)
   const exposure = clamp(Math.min(wanted, clipLimit), 0.95, 2.0)
   const brightness = PRINT_BASE_BRIGHTNESS
   const totalGain = exposure * brightness
@@ -91,12 +107,14 @@ export function analyzeForPrint(image: HTMLImageElement, base: AdjustmentSetting
   const p10After = afterLevels(p10)
   const p95After = afterLevels(p95)
   const p99After = afterLevels(p99)
-  const shadows = clamp(Math.max(0.12, (0.28 - p10After) * 1.9), 0.08, 0.55)
+  // Make automatic shadow adjustment conditional on the image needing it (p10After < 0.28)
+  const shadows = p10After < 0.28 ? clamp(Math.max(0.12, (0.28 - p10After) * 1.9), 0.08, 0.55) : 0.0
   const highlights = p99After > 0.98 ? 0.88 : p95After > 0.9 ? 0.94 : 1
 
+
   // 5. Saturation only; the engine's "vibrance" is just another saturation multiplier.
-  const meanSat = satSum / count
-  const saturation = meanSat < 0.2 ? 1.15 : meanSat < 0.35 ? 1.08 : 1.03
+  const meanSat = saturationCount > 0 ? satSum / saturationCount : 0
+  const saturation = saturationCount === 0 ? 1 : meanSat < 0.12 ? 1.08 : meanSat < 0.22 ? 1.04 : 1
 
   // 6. White balance: engine does r *= 1 + 0.3t, b *= 1 - 0.3t. Apply 60% of the full correction.
   let temperature = 0

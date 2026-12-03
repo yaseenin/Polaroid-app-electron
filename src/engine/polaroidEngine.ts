@@ -538,20 +538,23 @@ export function applyProcessingToPixels(source: Uint8ClampedArray, width: number
       data[index + 3] = source[index + 3] * inv255
 
       if (hasGain) {
-        r = clamp01(r * gain)
-        g = clamp01(g * gain)
-        b = clamp01(b * gain)
+        const maxChannel = Math.max(r, g, b)
+        const pixelGain = maxChannel > 0 ? Math.min(gain, 1 / maxChannel) : gain
+        r = clamp01(r * pixelGain)
+        g = clamp01(g * pixelGain)
+        b = clamp01(b * pixelGain)
       }
 
       if (hasContrast) {
-        // Adjust contrast using luminance, applying the same offset to each
-        // channel so contrast does not directly scale RGB color differences.
         const luminance = 0.299 * r + 0.587 * g + 0.114 * b
         const adjustedLuminance = clamp01((luminance - 0.5) * contrast + 0.5)
-        const offset = adjustedLuminance - luminance
-        r = clamp01(r + offset)
-        g = clamp01(g + offset)
-        b = clamp01(b + offset)
+        if (luminance > 0) {
+          const maxChannel = Math.max(r, g, b)
+          const contrastScale = Math.min(adjustedLuminance / luminance, 1 / maxChannel)
+          r = clamp01(r * contrastScale)
+          g = clamp01(g * contrastScale)
+          b = clamp01(b * contrastScale)
+        }
       }
 
       if (toneLut) {
@@ -561,17 +564,17 @@ export function applyProcessingToPixels(source: Uint8ClampedArray, width: number
       }
 
       if (hasHighlights) {
-        const tone = (r + g + b) * 0.3333333333333333
-        const highlightLift = Math.max(0, tone - 0.5) * 2
-        const lift = highlightIntensity * highlightLift
-        if (highlightAmount > 0) {
-          r = clamp01(r + (1 - r) * lift)
-          g = clamp01(g + (1 - g) * lift)
-          b = clamp01(b + (1 - b) * lift)
-        } else {
-          r = clamp01(r - r * lift)
-          g = clamp01(g - g * lift)
-          b = clamp01(b - b * lift)
+        const luminance = 0.299 * r + 0.587 * g + 0.114 * b
+        const highlightMask = Math.max(0, (luminance - 0.5) * 2)
+        const lift = highlightIntensity * highlightMask
+        if (luminance > 0) {
+          // Scale channels together so highlight correction follows luminance without changing RGB ratios.
+          const factor = highlightAmount > 0
+            ? 1 + ((1 - luminance) * lift) / luminance
+            : 1 - lift
+          r = clamp01(r * factor)
+          g = clamp01(g * factor)
+          b = clamp01(b * factor)
         }
       }
 

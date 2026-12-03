@@ -1054,7 +1054,7 @@ function App() {
 
     try {
       const image = await loadImageResource(photo.url)
-      const corrected = analyzeForPrint(image, settingsByPhoto[photo.id] ?? NEUTRAL_SETTINGS, photo.rotation)
+      const corrected = analyzeForPrint(image, settingsByPhoto[photo.id] ?? NEUTRAL_SETTINGS)
       recordHistory()
       setSettingsByPhoto((current) => ({ ...current, [photo.id]: corrected }))
       setStatus(`Print auto-correction applied to ${photo.name}`)
@@ -1072,7 +1072,7 @@ function App() {
         photos.map(async (photo) => {
           const image = await loadImageResource(photo.url)
           try {
-            const corrected = analyzeForPrint(image, settingsByPhoto[photo.id] ?? NEUTRAL_SETTINGS, photo.rotation)
+            const corrected = analyzeForPrint(image, settingsByPhoto[photo.id] ?? NEUTRAL_SETTINGS)
             return [photo.id, corrected] as const
           } catch (e) {
             // Stop silent fallback: throw error instead of silently using original photo
