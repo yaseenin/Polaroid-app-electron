@@ -176,6 +176,7 @@ function getCroppedArtworkAspectRatio(widthPx: number, heightPx: number, crop: C
  */
 async function buildSheetPages(
   images: HTMLCanvasElement[],
+  receivedAt: Array<number | undefined>,
   presetKey: PresetKey,
   paperSize: PaperSizeKey,
   offset: { offsetX: number; offsetY: number },
@@ -190,6 +191,7 @@ async function buildSheetPages(
 
   for (let start = 0; start < images.length; start += pageCapacity) {
     const pageImages = images.slice(start, start + pageCapacity)
+    const pageReceivedAt = receivedAt.slice(start, start + pageCapacity)
     const layout = buildSheetLayout(preset, pageImages.length, paperSize, offset, orientation, includeJobCard)
     const { cols: usedCols, rows: usedRows } = getSheetGridDimensions(pageImages.length, layout, fillOrder)
     const gridW = usedCols * preset.frameW
@@ -225,7 +227,7 @@ async function buildSheetPages(
 
     let text: SheetPagePayload['text']
     if (includeJobCard) {
-      const jobCard = createExportJobCard(presetKey, layout, usedRows, processedAt)
+      const jobCard = createExportJobCard(presetKey, layout, processedAt, pageReceivedAt)
       const qr = await createExportJobCardQr()
       placedImages.push({
         buffer: await canvasToBytes(qr, 'image/png', 1),
@@ -615,6 +617,7 @@ function App() {
         name: file.name,
         url: filePath ? toAppFileUrl(filePath) : URL.createObjectURL(file),
         path: filePath || file.name,
+        receivedAt: file.lastModified,
       })
     })
 
@@ -646,11 +649,12 @@ function App() {
       if (!result || result.canceled || !Array.isArray(result.filePaths)) return
 
       // Pixels are streamed from disk through the polaroid-file:// protocol (no base64 over IPC).
-      const incoming: Photo[] = result.filePaths.map((filePath) => ({
+      const incoming: Photo[] = result.filePaths.map((filePath, index) => ({
         id: nextPhotoId(),
         name: filePath.split(/[\\/]/).pop() ?? 'photo',
         url: toAppFileUrl(filePath),
         path: filePath,
+        receivedAt: result.fileModifiedTimes?.[index] ?? undefined,
       }))
       addPhotos(incoming, ' from the native dialog')
     } catch (error) {
@@ -1406,10 +1410,18 @@ function App() {
           setStatus(`Processing page ${Math.floor(startIndex / maxImagesPerPage) + 1} of ${pageCount}…`)
           const pageImages = await buildExportPageCards(startIndex, maxImagesPerPage, photoW, photoH)
           try {
-            pdfPages.push(...await buildSheetPages(pageImages, preset, paperSize, {
-              offsetX: exportGridOffsetX,
-              offsetY: exportGridOffsetY,
-            }, maxImagesPerPage, exportOrientation, processedAt, exportFillOrder, exportJobCard))
+            pdfPages.push(...await buildSheetPages(
+              pageImages,
+              photos.slice(startIndex, startIndex + maxImagesPerPage).map((photo) => photo.receivedAt),
+              preset,
+              paperSize,
+              { offsetX: exportGridOffsetX, offsetY: exportGridOffsetY },
+              maxImagesPerPage,
+              exportOrientation,
+              processedAt,
+              exportFillOrder,
+              exportJobCard,
+            ))
           } finally {
             releaseCanvases(pageImages)
           }
@@ -1440,10 +1452,19 @@ function App() {
         let sheet: HTMLCanvasElement | null = null
         try {
           // Cards are already processed by buildCard, so render the sheet with neutral settings.
-          sheet = await renderSheet(pageImages, preset, NEUTRAL_SETTINGS, paperSize, exportAutoRotate, {
-            offsetX: exportGridOffsetX,
-            offsetY: exportGridOffsetY,
-          }, exportOrientation, processedAt, exportFillOrder, exportJobCard)
+          sheet = await renderSheet(
+            pageImages,
+            preset,
+            NEUTRAL_SETTINGS,
+            paperSize,
+            exportAutoRotate,
+            { offsetX: exportGridOffsetX, offsetY: exportGridOffsetY },
+            exportOrientation,
+            processedAt,
+            exportFillOrder,
+            exportJobCard,
+            photos.slice(startIndex, startIndex + maxImagesPerPage).map((photo) => photo.receivedAt),
+          )
           buffers.push(await canvasToBytes(sheet, mime, 0.95))
         } finally {
           releaseCanvases(pageImages)
@@ -1516,10 +1537,18 @@ function App() {
         setStatus(`Preparing print page ${Math.floor(startIndex / maxImagesPerPage) + 1} of ${pageCount}…`)
         const pageImages = await buildExportPageCards(startIndex, maxImagesPerPage, photoW, photoH)
         try {
-          pages.push(...await buildSheetPages(pageImages, preset, paperSize, {
-            offsetX: exportGridOffsetX,
-            offsetY: exportGridOffsetY,
-          }, maxImagesPerPage, exportOrientation, processedAt, exportFillOrder, exportJobCard))
+          pages.push(...await buildSheetPages(
+            pageImages,
+            photos.slice(startIndex, startIndex + maxImagesPerPage).map((photo) => photo.receivedAt),
+            preset,
+            paperSize,
+            { offsetX: exportGridOffsetX, offsetY: exportGridOffsetY },
+            maxImagesPerPage,
+            exportOrientation,
+            processedAt,
+            exportFillOrder,
+            exportJobCard,
+          ))
         } finally {
           releaseCanvases(pageImages)
         }

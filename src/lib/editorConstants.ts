@@ -77,4 +77,5 @@ export const EMPTY_HISTOGRAM = createEmptyHistogram()
 
 export const AUTOSAVE_INTERVAL_MS = 5 * 60 * 1000
 /** Written into the folder the photos were imported from. */
-export const AUTOSAVE_FILE_NAME = 'polaroid-autosave.json'
+export const AUTOSAVE_FILE_PREFIX = 'polaroid-autosave-'
+export const AUTOSAVE_FILE_PATTERN = `${AUTOSAVE_FILE_PREFIX}YYYY-MM-DD_HH-mm-ss-SSS.json`

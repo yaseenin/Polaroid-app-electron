@@ -161,6 +161,7 @@ export function ExportDialog({
       try {
         const startIndex = currentPage * maxImagesPerPage
         const pagePhotos = photos.slice(startIndex, startIndex + maxImagesPerPage)
+        const pageReceivedAt = pagePhotos.map((photo) => photo.receivedAt)
         const base = PRESETS[preset]
         for (const photo of pagePhotos) {
           cards.push(await buildCard(photo, base.photoW, base.photoH, { preview: true }))
@@ -170,7 +171,19 @@ export function ExportDialog({
 
         const offset = { offsetX: gridOffsetX, offsetY: gridOffsetY }
         if (format !== 'pdf') {
-          const sheet = await renderSheet(cards, preset, NEUTRAL_SETTINGS, paperSize, autoRotate, offset, orientation, processedAt, fillOrder, includeJobCard)
+          const sheet = await renderSheet(
+            cards,
+            preset,
+            NEUTRAL_SETTINGS,
+            paperSize,
+            autoRotate,
+            offset,
+            orientation,
+            processedAt,
+            fillOrder,
+            includeJobCard,
+            pageReceivedAt,
+          )
           if (cancelled) return
           canvas.width = sheet.width
           canvas.height = sheet.height
@@ -224,7 +237,7 @@ export function ExportDialog({
           context.stroke()
         }
         if (includeJobCard) {
-          await drawExportJobCard(context, preset, layout, usedRows, processedAt)
+          await drawExportJobCard(context, preset, layout, processedAt, pageReceivedAt)
         }
         setSheetSize({ width: canvas.width, height: canvas.height })
       } catch (error) {

@@ -2,6 +2,7 @@ import { useCallback, useRef, type ChangeEvent } from 'react'
 import type { AdjustmentSettings, ExportFillOrder, PaperSizeKey, PresetKey } from '../engine/polaroidEngine'
 import { getBridge, getFolderOf, toAppFileUrl } from '../lib/bridge'
 import { NEUTRAL_SETTINGS } from '../lib/editorConstants'
+import { formatDateTimeForFilename } from '../lib/fileTimestamp'
 import type { EmbedMode, ProjectFile, SavedPhoto } from '../lib/projectTypes'
 import type { CropApplied, ExportFormat, ExportOrientation, Photo } from '../types'
 
@@ -79,6 +80,7 @@ export function useProject(params: Params) {
           return {
             name: photo.name,
             path: photo.path,
+            ...(photo.receivedAt !== undefined ? { receivedAt: photo.receivedAt } : {}),
             ...(shouldEmbed ? { dataUrl: await photoToDataUrl(photo) } : {}),
             cropApplied: snapshot.cropAppliedByPhoto[photo.id] ?? null,
             settings: snapshot.settingsByPhoto[photo.id] ?? NEUTRAL_SETTINGS,
@@ -119,7 +121,18 @@ export function useProject(params: Params) {
       if (!url) {
         throw new Error(`The project is missing image data for ${saved.name || `photo ${index + 1}`}.`)
       }
-      return { saved, photo: { id: nextPhotoId(), name: saved.name, path, url } as Photo }
+      return {
+        saved,
+        photo: {
+          id: nextPhotoId(),
+          name: saved.name,
+          path,
+          url,
+          ...(typeof saved.receivedAt === 'number' && Number.isFinite(saved.receivedAt)
+            ? { receivedAt: saved.receivedAt }
+            : {}),
+        },
+      }
     })
 
     applyRestored({ project, entries }, label)
@@ -147,10 +160,9 @@ export function useProject(params: Params) {
       setStatus('Preparing project file…')
       const project = await buildProject('all')
       const blob = new Blob([JSON.stringify(project)], { type: 'application/json' })
-      const stamp = new Date().toISOString().slice(0, 16).replace(/[-:T]/g, '')
       const anchor = document.createElement('a')
       anchor.href = URL.createObjectURL(blob)
-      anchor.download = `polaroid-project-${stamp}.polaroid.json`
+      anchor.download = `polaroid-project-${formatDateTimeForFilename()}.polaroid.json`
       anchor.click()
       setTimeout(() => URL.revokeObjectURL(anchor.href), 1000)
       setStatus(`Project downloaded: ${anchor.download}`)

@@ -6,6 +6,7 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
+import { formatDateTimeForFilename } from '../src/lib/fileTimestamp'
 
 protocol.registerSchemesAsPrivileged([
   {
@@ -373,12 +374,20 @@ ipcMain.handle('open-image-dialog', async () => {
     return {
       canceled: true,
       filePaths: [],
+      fileModifiedTimes: [],
     }
   }
 
   return {
     canceled: false,
     filePaths,
+    fileModifiedTimes: await Promise.all(filePaths.map(async (filePath) => {
+      try {
+        return (await fs.promises.stat(filePath)).mtimeMs
+      } catch {
+        return null
+      }
+    })),
   }
 })
 
@@ -491,7 +500,7 @@ ipcMain.handle(
 ipcMain.handle('save-project', async (_event, project: unknown) => {
   const { canceled, filePath } = await dialog.showSaveDialog({
     title: 'Save Polaroid project',
-    defaultPath: 'Polaroid Project.json',
+    defaultPath: `Polaroid Project ${formatDateTimeForFilename()}.json`,
     filters: [
       { name: 'JSON Project', extensions: ['json'] },
       { name: 'Polaroid Project', extensions: ['polaroid'] },

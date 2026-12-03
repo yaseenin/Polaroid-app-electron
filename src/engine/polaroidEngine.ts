@@ -120,6 +120,7 @@ const JOB_CARD_WIDTH = 900
 const JOB_CARD_HEIGHT = 300
 const JOB_CARD_GAP = 16
 const JOB_CARD_PADDING = 16
+const JOB_CARD_EDGE_MARGIN = 80
 const JOB_CARD_QR_SIZE = 240
 const CONTACT_CARD_VCARD = [
   'BEGIN:VCARD',
@@ -149,14 +150,27 @@ function formatProcessedDate(date: Date): string {
   return `${year}-${month}-${day}`
 }
 
+function formatReceivedDate(receivedAt: Array<number | undefined>): string {
+  const validTimestamps = receivedAt.filter(
+    (timestamp): timestamp is number => typeof timestamp === 'number' && Number.isFinite(timestamp),
+  )
+  if (receivedAt.length === 0 || validTimestamps.length !== receivedAt.length) {
+    return 'Received: Unknown'
+  }
+  const dates = validTimestamps.map((timestamp) => formatProcessedDate(new Date(timestamp))).sort()
+  const earliest = dates[0]
+  const latest = dates[dates.length - 1]
+  return earliest === latest ? `Received: ${earliest}` : `Received: ${earliest} to ${latest}`
+}
+
 export function createExportJobCard(
   presetKey: PresetKey,
-  layout: { sheetW: number; marginY: number; markLength: number },
-  usedRows: number,
+  layout: { sheetW: number; sheetH: number },
   processedAt: Date,
+  receivedAt: Array<number | undefined> = [],
 ): ExportJobCard {
-  const x = (layout.sheetW - JOB_CARD_WIDTH) / 2
-  const y = layout.marginY + usedRows * PRESETS[presetKey].frameH + layout.markLength + JOB_CARD_GAP
+  const x = layout.sheetW - JOB_CARD_EDGE_MARGIN - JOB_CARD_WIDTH
+  const y = layout.sheetH - JOB_CARD_EDGE_MARGIN - JOB_CARD_HEIGHT
   const textX = x + JOB_CARD_PADDING
   const qr = {
     x: x + JOB_CARD_WIDTH - JOB_CARD_PADDING - JOB_CARD_QR_SIZE,
@@ -172,12 +186,13 @@ export function createExportJobCard(
     height: JOB_CARD_HEIGHT,
     qr,
     lines: [
-      { text: 'JOB CARD', x: textX, y: y + 42, fontSize: 32, bold: true },
-      { text: `Processed: ${formatProcessedDate(processedAt)}`, x: textX, y: y + 86, fontSize: 24, bold: false },
-      { text: `Polaroid type: ${PRESETS[presetKey].label}`, x: textX, y: y + 124, fontSize: 24, bold: false },
-      { text: 'Instagram: @bmsprints', x: textX, y: y + 170, fontSize: 22, bold: false },
-      { text: 'Phone: 8015701204', x: textX, y: y + 212, fontSize: 22, bold: false },
-      { text: 'Phone: 9790886917', x: textX, y: y + 252, fontSize: 22, bold: false },
+      { text: 'BMS Prints - Polaroids', x: textX, y: y + 42, fontSize: 32, bold: true },
+      { text: formatReceivedDate(receivedAt), x: textX, y: y + 82, fontSize: 24, bold: false },
+      { text: `Processed: ${formatProcessedDate(processedAt)}`, x: textX, y: y + 118, fontSize: 24, bold: false },
+      { text: `Polaroid type: ${PRESETS[presetKey].label}`, x: textX, y: y + 154, fontSize: 24, bold: false },
+      { text: 'Instagram: @bmsprints', x: textX, y: y + 190, fontSize: 22, bold: false },
+      { text: 'Phone: 8015701204', x: textX, y: y + 226, fontSize: 22, bold: false },
+      { text: 'Phone: 9790886917', x: textX, y: y + 262, fontSize: 22, bold: false },
     ],
   }
 }
@@ -195,11 +210,11 @@ export async function createExportJobCardQr(): Promise<HTMLCanvasElement> {
 export async function drawExportJobCard(
   context: CanvasRenderingContext2D,
   presetKey: PresetKey,
-  layout: { sheetW: number; marginY: number; markLength: number },
-  usedRows: number,
+  layout: { sheetW: number; sheetH: number },
   processedAt: Date,
+  receivedAt: Array<number | undefined> = [],
 ): Promise<void> {
-  const card = createExportJobCard(presetKey, layout, usedRows, processedAt)
+  const card = createExportJobCard(presetKey, layout, processedAt, receivedAt)
   const qr = await createExportJobCardQr()
   context.save()
   context.fillStyle = '#ffffff'
@@ -376,7 +391,7 @@ export function buildSheetLayout(
   const gridH = rows * preset.frameH
   const markLength = 40
   const minimumMarginY = includeJobCard
-    ? markLength + JOB_CARD_GAP + JOB_CARD_HEIGHT + JOB_CARD_PADDING
+    ? markLength + JOB_CARD_GAP + JOB_CARD_HEIGHT + JOB_CARD_EDGE_MARGIN
     : 40
   let resolvedSheetW = Math.max(sheetW, gridW + 80)
   let resolvedSheetH = Math.max(
@@ -402,6 +417,42 @@ export function buildSheetLayout(
 }
 
 const clamp01 = (value: number) => Math.min(1, Math.max(0, value))
+
+const srgbToLinear = (value: number) =>
+  value <= 0.04045 ? value / 12.92 : Math.pow((value + 0.055) / 1.055, 2.4)
+
+const linearToSrgb = (value: number) =>
+  value <= 0.0031308 ? value * 12.92 : 1.055 * Math.pow(value, 1 / 2.4) - 0.055
+
+function linearRgbToOklab(r: number, g: number, b: number, result: Float64Array) {
+  const l = Math.cbrt(0.4122214708 * r + 0.5363325363 * g + 0.0514459929 * b)
+  const m = Math.cbrt(0.2119034982 * r + 0.6806995451 * g + 0.1073969566 * b)
+  const s = Math.cbrt(0.0883024619 * r + 0.2817188376 * g + 0.6299787005 * b)
+
+  result[0] = 0.2104542553 * l + 0.793617785 * m - 0.0040720468 * s
+  result[1] = 1.9779984951 * l - 2.428592205 * m + 0.4505937099 * s
+  result[2] = 0.0259040371 * l + 0.7827717662 * m - 0.808675766 * s
+}
+
+function oklabToLinearRgb(lightness: number, a: number, b: number, result: Float64Array) {
+  const lRoot = lightness + 0.3963377774 * a + 0.2158037573 * b
+  const mRoot = lightness - 0.1055613458 * a - 0.0638541728 * b
+  const sRoot = lightness - 0.0894841775 * a - 1.291485548 * b
+  const l = lRoot * lRoot * lRoot
+  const m = mRoot * mRoot * mRoot
+  const s = sRoot * sRoot * sRoot
+
+  result[0] = 4.0767416621 * l - 3.3077115913 * m + 0.2309699292 * s
+  result[1] = -1.2684380046 * l + 2.6097574011 * m - 0.3413193965 * s
+  result[2] = -0.0041960863 * l - 0.7034186147 * m + 1.707614701 * s
+}
+
+function isOklabInSrgbGamut(lightness: number, a: number, b: number, result: Float64Array) {
+  oklabToLinearRgb(lightness, a, b, result)
+  return result[0] >= 0 && result[0] <= 1
+    && result[1] >= 0 && result[1] <= 1
+    && result[2] >= 0 && result[2] <= 1
+}
 
 const rgbToHsl = (r: number, g: number, b: number) => {
   const max = Math.max(r, g, b)
@@ -491,9 +542,9 @@ export function applyProcessingToPixels(source: Uint8ClampedArray, width: number
   const shadowAmount = Math.max(-1, Math.min(1, settings.shadows))
   const hasShadows = shadowAmount !== 0
 
-  const vibranceFactor = 1 + (settings.vibrance - 1) * 0.9
-  const saturationFactor = settings.saturation * vibranceFactor
-  const hasSat = saturationFactor !== 1
+  const saturationAmount = Math.min(2, Math.max(0, settings.saturation))
+  const vibranceAmount = Math.min(2, Math.max(0, settings.vibrance))
+  const hasSat = saturationAmount !== 1 || vibranceAmount !== 1
 
   const hasHue = settings.hue !== 0
   const hueRot = settings.hue * 360
@@ -525,6 +576,11 @@ export function applyProcessingToPixels(source: Uint8ClampedArray, width: number
   const totalChannels = width * height * 4
   const data = getSharedBuffer(totalChannels)
   const inv255 = 1 / 255
+  const labScratch = new Float64Array(3)
+  const linearRgbScratch = new Float64Array(3)
+  // Keep the exposure response linear below the knee, then ease highlights into the output range.
+  const exposureShoulder = 0.8
+  const exposureShoulderRange = 1 - exposureShoulder
 
   for (let y = 0; y < height; y += 1) {
     const dy = y - cy
@@ -539,7 +595,16 @@ export function applyProcessingToPixels(source: Uint8ClampedArray, width: number
 
       if (hasGain) {
         const maxChannel = Math.max(r, g, b)
-        const pixelGain = maxChannel > 0 ? Math.min(gain, 1 / maxChannel) : gain
+        let pixelGain = gain
+        if (gain > 1 && maxChannel > 0) {
+          const exposedMax = maxChannel * gain
+          if (exposedMax > exposureShoulder) {
+            const shoulderInput = (exposedMax - exposureShoulder) / exposureShoulderRange
+            const rolledMax = exposureShoulder
+              + exposureShoulderRange * (1 - Math.exp(-shoulderInput))
+            pixelGain = Math.max(maxChannel, rolledMax) / maxChannel
+          }
+        }
         r = clamp01(r * pixelGain)
         g = clamp01(g * pixelGain)
         b = clamp01(b * pixelGain)
@@ -585,9 +650,13 @@ export function applyProcessingToPixels(source: Uint8ClampedArray, width: number
         const shadowMask = (1 - luminance) * (1 - luminance)
         if (shadowAmount > 0) {
           const lift = shadowAmount * 0.5 * shadowMask
-          r = clamp01(r + lift)
-          g = clamp01(g + lift)
-          b = clamp01(b + lift)
+          if (luminance > 0) {
+            const maxChannel = Math.max(r, g, b)
+            const factor = Math.min(1 + lift / luminance, 1 / maxChannel)
+            r = clamp01(r * factor)
+            g = clamp01(g * factor)
+            b = clamp01(b * factor)
+          }
         } else {
           const factor = 1 + shadowAmount * 0.8 * shadowMask
           r = clamp01(r * factor)
@@ -597,10 +666,42 @@ export function applyProcessingToPixels(source: Uint8ClampedArray, width: number
       }
 
       if (hasSat) {
-        const luminance = 0.299 * r + 0.587 * g + 0.114 * b
-        r = clamp01(luminance + (r - luminance) * saturationFactor)
-        g = clamp01(luminance + (g - luminance) * saturationFactor)
-        b = clamp01(luminance + (b - luminance) * saturationFactor)
+        linearRgbToOklab(srgbToLinear(r), srgbToLinear(g), srgbToLinear(b), labScratch)
+        const lightness = labScratch[0]
+        const a = labScratch[1]
+        const labB = labScratch[2]
+        const chroma = Math.hypot(a, labB)
+
+        if (chroma > 1e-8) {
+          const vibranceWeight = clamp01(1 - chroma / 0.25)
+          const vibranceInfluence = 0.5 * vibranceWeight * Math.min(1, saturationAmount)
+          const chromaScale = Math.max(
+            0,
+            saturationAmount + (vibranceAmount - 1) * vibranceInfluence,
+          )
+          let adjustedA = a * chromaScale
+          let adjustedB = labB * chromaScale
+
+          if (!isOklabInSrgbGamut(lightness, adjustedA, adjustedB, linearRgbScratch)) {
+            let inGamut = 0
+            let outOfGamut = 1
+            for (let iteration = 0; iteration < 12; iteration += 1) {
+              const candidate = (inGamut + outOfGamut) / 2
+              if (isOklabInSrgbGamut(lightness, adjustedA * candidate, adjustedB * candidate, linearRgbScratch)) {
+                inGamut = candidate
+              } else {
+                outOfGamut = candidate
+              }
+            }
+            adjustedA *= inGamut
+            adjustedB *= inGamut
+          }
+
+          oklabToLinearRgb(lightness, adjustedA, adjustedB, linearRgbScratch)
+          r = clamp01(linearToSrgb(linearRgbScratch[0]))
+          g = clamp01(linearToSrgb(linearRgbScratch[1]))
+          b = clamp01(linearToSrgb(linearRgbScratch[2]))
+        }
       }
 
       if (hasHue) {
@@ -822,6 +923,7 @@ export async function renderSheet(
   processedAt?: Date,
   fillOrder: ExportFillOrder = 'columns-first',
   includeJobCard = processedAt !== undefined,
+  receivedAt: Array<number | undefined> = [],
 ): Promise<HTMLCanvasElement> {
   const preset = PRESETS[presetKey]
   const layout = buildSheetLayout(preset, sourceImages.length || 1, paperSize, offset, orientation, includeJobCard)
@@ -876,7 +978,7 @@ export async function renderSheet(
   }
 
   if (includeJobCard && processedAt) {
-    await drawExportJobCard(context, presetKey, layout, usedRows, processedAt)
+    await drawExportJobCard(context, presetKey, layout, processedAt, receivedAt)
   }
 
   return sheetCanvas

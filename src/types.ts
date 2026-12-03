@@ -5,6 +5,7 @@ export type Photo = {
   name: string
   url: string
   path: string
+  receivedAt?: number
   thumbnailUrl?: string
   width?: number
   height?: number
@@ -56,6 +57,7 @@ export type SavedProject = {
   photos: Array<{
     name: string
     path: string
+    receivedAt?: number
     cropApplied: CropApplied | null
     /** Per-photo settings. Older project files only have the top-level `settings`. */
     settings?: AdjustmentSettings

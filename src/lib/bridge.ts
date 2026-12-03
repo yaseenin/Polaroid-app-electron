@@ -14,7 +14,7 @@ export function getFolderOf(filePath: string | undefined): string | null {
   return /^[A-Za-z]:$/.test(dir) ? dir + filePath[index] : dir
 }
 
-export type PickerResult = { canceled: boolean; filePaths: string[] }
+export type PickerResult = { canceled: boolean; filePaths: string[]; fileModifiedTimes?: Array<number | null> }
 export type SaveResult = { ok: boolean; canceled?: boolean; filePath?: string; error?: string }
 export type OpenProjectResult = { canceled: boolean; project?: unknown; error?: string }
 export type PdfVectorPayload = {

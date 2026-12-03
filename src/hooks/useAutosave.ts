@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { readAutosave, writeAutosave } from '../lib/autosaveStore'
 import { getBridge, getFolderOf } from '../lib/bridge'
-import { AUTOSAVE_FILE_NAME, AUTOSAVE_INTERVAL_MS } from '../lib/editorConstants'
+import { AUTOSAVE_FILE_PATTERN, AUTOSAVE_FILE_PREFIX, AUTOSAVE_INTERVAL_MS } from '../lib/editorConstants'
+import { formatDateTimeForFilename } from '../lib/fileTimestamp'
 import type { EmbedMode, ProjectFile } from '../lib/projectTypes'
 import type { Photo } from '../types'
 
@@ -31,7 +32,8 @@ export function useAutosave(params: Params) {
     if (!dirtyRef.current || savingRef.current || photos.length === 0) return
     savingRef.current = true
     dirtyRef.current = false
-    const time = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
+    const savedAt = new Date()
+    const time = savedAt.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
 
     try {
       const bridge = getBridge()
@@ -43,14 +45,14 @@ export function useAutosave(params: Params) {
         // Only photos without a known folder (e.g. dropped from the browser) are embedded.
         const result = await bridge.autosaveProject({
           dir,
-          fileName: AUTOSAVE_FILE_NAME,
+          fileName: `${AUTOSAVE_FILE_PREFIX}${formatDateTimeForFilename(savedAt)}.json`,
           project: await buildProject('unlinked'),
         })
         if (!result?.ok) throw new Error(result?.error ?? 'Autosave failed.')
         setLastAutosave({ time, target: result.filePath ?? dir })
       } else {
         // No desktop bridge or no known folder: keep a self-contained copy in browser storage.
-        await writeAutosave({ savedAt: Date.now(), project: await buildProject('all') })
+        await writeAutosave({ savedAt: savedAt.getTime(), project: await buildProject('all') })
         setLastAutosave({ time, target: 'browser storage (photo folder unknown)' })
       }
     } catch (error) {
@@ -79,7 +81,7 @@ export function useAutosave(params: Params) {
     }
 
     if (getBridge()?.openProject) {
-      setStatus(`Choose ${AUTOSAVE_FILE_NAME} from your photo folder to recover it.`)
+      setStatus(`Choose the latest ${AUTOSAVE_FILE_PATTERN} from your photo folder to recover it.`)
       void openProject()
     } else {
       setStatus('No autosave found.')

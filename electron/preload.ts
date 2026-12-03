@@ -37,6 +37,7 @@ contextBridge.exposeInMainWorld('polaroidEngine', {
   openImagePicker: () => ipcRenderer.invoke('open-image-dialog') as Promise<{
     canceled: boolean
     filePaths: string[]
+    fileModifiedTimes?: Array<number | null>
     dataUrls?: string[]
   }>,
   openProject: () => ipcRenderer.invoke('open-project') as Promise<{
