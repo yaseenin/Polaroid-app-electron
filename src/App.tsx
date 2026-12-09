@@ -290,7 +290,7 @@ function App() {
   const [exportAutoRotate, setExportAutoRotate] = useState(true)
   const [exportFillOrder, setExportFillOrder] = useState<ExportFillOrder>('columns-first')
   const [exportJobCard, setExportJobCard] = useState(true)
-  const [fillBlur, setFillBlur] = useState(false)
+  const [fillBlur, setFillBlur] = useState(true)
   const [exportGridOffsetX, setExportGridOffsetX] = useState(0)
   const [exportGridOffsetY, setExportGridOffsetY] = useState(0)
   const [showExportDialog, setShowExportDialog] = useState(false)
@@ -904,7 +904,7 @@ function App() {
     setExportAutoRotate(project.exportAutoRotate ?? true)
     setExportFillOrder(project.exportFillOrder ?? 'columns-first')
     setExportJobCard(project.exportJobCard ?? true)
-    setFillBlur(project.fillBlur ?? false)
+    setFillBlur(project.fillBlur ?? true)
     setExportGridOffsetX(project.exportGridOffsetX ?? 0)
     setExportGridOffsetY(project.exportGridOffsetY ?? 0)
     setCropMode(false)
@@ -1314,6 +1314,20 @@ function App() {
           } else {
             const image = await loadImageResource(photo.url)
             source = getOrCreateProxy(photo, image)
+          }
+          const previewScale = Math.min(
+            1,
+            Math.max(targetWidth, targetHeight) / Math.max(source.width, source.height),
+          )
+          if (previewScale < 1) {
+            scaledSource = document.createElement('canvas')
+            scaledSource.width = Math.max(1, Math.round(source.width * previewScale))
+            scaledSource.height = Math.max(1, Math.round(source.height * previewScale))
+            const context = scaledSource.getContext('2d')
+            if (!context) throw new Error('Unable to downsample source image for preview.')
+            context.imageSmoothingQuality = 'high'
+            context.drawImage(source, 0, 0, scaledSource.width, scaledSource.height)
+            source = scaledSource
           }
         } else {
           const image = await loadImageResource(photo.url)
