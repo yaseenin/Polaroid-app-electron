@@ -328,6 +328,7 @@ function App() {
   const previewCanvasRef = useRef<HTMLCanvasElement>(null)
   const processedPreviewCanvasRef = useRef<HTMLCanvasElement | null>(null)
   const imageCacheRef = useRef<Map<string, HTMLImageElement>>(new Map())
+  const imageLoadInFlightRef = useRef<Map<string, Promise<HTMLImageElement>>>(new Map())
   const previewProxyRef = useRef<Map<number, HTMLCanvasElement>>(new Map())
   const renderRafRef = useRef<number | null>(null)
   const nextPhotoIdRef = useRef(1)
@@ -350,11 +351,15 @@ function App() {
       return Promise.resolve(cached)
     }
 
-    return new Promise<HTMLImageElement>((resolve, reject) => {
+    const inFlight = imageLoadInFlightRef.current.get(src)
+    if (inFlight) return inFlight
+
+    const loading = new Promise<HTMLImageElement>((resolve, reject) => {
       const image = new Image()
       image.crossOrigin = 'anonymous'
       image.decoding = 'async'
       image.onload = () => {
+        imageLoadInFlightRef.current.delete(src)
         imageCacheRef.current.delete(src)
         imageCacheRef.current.set(src, image)
         while (imageCacheRef.current.size > MAX_CACHED_SOURCE_IMAGES) {
@@ -364,9 +369,14 @@ function App() {
         }
         resolve(image)
       }
-      image.onerror = () => reject(new Error(`Unable to load image: ${src}`))
+      image.onerror = () => {
+        imageLoadInFlightRef.current.delete(src)
+        reject(new Error(`Unable to load image: ${src}`))
+      }
       image.src = src
     })
+    imageLoadInFlightRef.current.set(src, loading)
+    return loading
   }, [])
 
   const getOrCreateProxy = useCallback((photo: Photo, image: HTMLImageElement): HTMLCanvasElement => {
@@ -520,7 +530,7 @@ function App() {
 
   /* ---- Thumbnails / resource cleanup ---- */
   const generateThumbnails = (photoList: Photo[]) => {
-    photoList.forEach(async (photo) => {
+    const generateThumbnail = async (photo: Photo) => {
       try {
         const image = await loadImageResource(photo.url)
         const targetSize = 160
@@ -540,7 +550,18 @@ function App() {
       } catch {
         // fall back to the full-size url
       }
-    })
+    }
+
+    let nextIndex = 0
+    const workerCount = Math.min(2, photoList.length)
+    void Promise.all(
+      Array.from({ length: workerCount }, async () => {
+        while (nextIndex < photoList.length) {
+          const photo = photoList[nextIndex++]
+          await generateThumbnail(photo)
+        }
+      }),
+    )
   }
 
   /** Frees only the given photos' resources (the other photos keep their caches). */
