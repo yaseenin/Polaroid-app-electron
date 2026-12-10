@@ -189,7 +189,7 @@ export function PassportStudio({photos,onAddPhotos,onClose}:{photos:Photo[];onAd
       if(photoIndex===selectedSheetPhoto){ctx.save();ctx.strokeStyle='#4c9ffe';ctx.lineWidth=Math.max(2,1.5*scale);ctx.strokeRect(x,y,w,h);ctx.restore()}
       if(showCutMarks)cutMarks(ctx,x,y,w,h,scale)
     })
-  },[image,fw,fh,pw,ph,layout,currentPage,validSize,validQty,zoom,pan,showCutMarks,outlinedPhotos,selectedSheetPhoto])
+  },[image,fw,fh,pw,ph,layout,currentPage,validSize,validQty,zoom,pan,showCutMarks,outlinedPhotos,outlineAllCopies,selectedSheetPhoto])
 
   const onFiles=(event:ChangeEvent<HTMLInputElement>)=>{onAddPhotos(Array.from(event.target.files??[]));event.target.value=''}
   const pointerDown=(event:PointerEvent<HTMLDivElement>)=>{
