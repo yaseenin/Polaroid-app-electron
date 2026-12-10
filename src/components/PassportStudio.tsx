@@ -157,6 +157,10 @@ export function PassportStudio({photos,onAddPhotos,onClose}:{photos:Photo[];onAd
   const [autoSpacing,setAutoSpacing]=useState(true)
   const [manualGap,setManualGap]=useState('3')
   const [selectedSheetPhoto,setSelectedSheetPhoto]=useState(0)
+  const [selectedSheetPhotos,setSelectedSheetPhotos]=useState<Set<number>>(new Set([0]))
+  const [customSheetPositions,setCustomSheetPositions]=useState<Record<number,{x:number;y:number}>>({})
+  const [arrangeDirection,setArrangeDirection]=useState<'rows'|'columns'>('rows')
+  const [arrangeGap,setArrangeGap]=useState('3')
   const [outlinedPhotos,setOutlinedPhotos]=useState<Set<number>>(new Set())
   const [outlineAllCopies,setOutlineAllCopies]=useState(false)
   const photo=photos.find(p=>p.id===photoId)
@@ -187,6 +191,7 @@ export function PassportStudio({photos,onAddPhotos,onClose}:{photos:Photo[];onAd
   const edgeToEdge=showCutMarks&&cutMarkStyle==='edge'
   const layout=useMemo(()=>layoutFor(pw,ph,validSize?fw:35,validSize?fh:45,totalCopies,marginX,marginY,autoSpacing,validGap?requestedGap:GAP,edgeToEdge),[pw,ph,fw,fh,totalCopies,validSize,validQty,marginX,marginY,autoSpacing,validGap,requestedGap,edgeToEdge])
   const currentPage=Math.max(0,Math.min(page,layout.pages-1))
+  const positionsForPage=(pageIndex:number)=>(layout.positions[pageIndex]??[]).map((pos,index)=>customSheetPositions[pageIndex*layout.capacity+index]??pos)
   const ratio=validSize?fw/fh:35/45
   const visibleCrop=image?cropRect(image.naturalWidth,image.naturalHeight,ratio,zoom,pan):null
 
@@ -195,6 +200,7 @@ export function PassportStudio({photos,onAddPhotos,onClose}:{photos:Photo[];onAd
     const pageStart=currentPage*layout.capacity
     const pageEnd=Math.min(totalCopies,pageStart+layout.capacity)
     if(selectedSheetPhoto<pageStart||selectedSheetPhoto>=pageEnd)setSelectedSheetPhoto(pageStart)
+    setSelectedSheetPhotos(current=>new Set(Array.from(current).filter(index=>index>=pageStart&&index<pageEnd)))
   },[currentPage,layout.capacity,totalCopies,selectedSheetPhoto])
 
   useEffect(()=>{
@@ -255,18 +261,18 @@ export function PassportStudio({photos,onAddPhotos,onClose}:{photos:Photo[];onAd
     canvas.width=Math.round(pw*scale);canvas.height=Math.round(ph*scale)
     const ctx=canvas.getContext('2d');if(!ctx)return
     ctx.fillStyle='#fff';ctx.fillRect(0,0,canvas.width,canvas.height)
-    const pageItems=(layout.positions[currentPage]??[]).map((pos,index)=>({pos,copy:flatCopies[currentPage*layout.capacity+index],index}))
+    const pageItems=positionsForPage(currentPage).map((pos,index)=>({pos,copy:flatCopies[currentPage*layout.capacity+index],index}))
     pageItems.forEach(({pos,copy,index})=>{
       if(!copy)return
       const x=pos.x*scale,y=pos.y*scale,w=fw*scale,h=fh*scale
       const source=copy.photoId===photoId?cropRef.current:photoCanvases.get(copy.photoId)
       if(source)ctx.drawImage(source,x,y,w,h)
       if(outlineAllCopies||outlinedPhotos.has(currentPage*layout.capacity+index)){ctx.save();ctx.strokeStyle='#222';ctx.lineWidth=Math.max(1,.18*scale);ctx.strokeRect(x,y,w,h);ctx.restore()}
-      if(currentPage*layout.capacity+index===selectedSheetPhoto){ctx.save();ctx.strokeStyle='#4c9ffe';ctx.lineWidth=Math.max(2,1.5*scale);ctx.strokeRect(x,y,w,h);ctx.restore()}
+      if(selectedSheetPhotos.has(currentPage*layout.capacity+index)){ctx.save();ctx.strokeStyle=currentPage*layout.capacity+index===selectedSheetPhoto?'#4c9ffe':'#e5a34b';ctx.lineWidth=Math.max(2,1.5*scale);ctx.strokeRect(x,y,w,h);ctx.restore()}
       if(showCutMarks&&cutMarkStyle==='corner')cutMarks(ctx,x,y,w,h,scale)
     })
-    if(showCutMarks&&cutMarkStyle==='edge')edgeToEdgeCutMarks(ctx,layout.positions[currentPage]??[],fw,fh,scale)
-  },[image,photoId,photoCanvases,flatCopies,fw,fh,pw,ph,layout,currentPage,validSize,validQty,zoom,pan,showCutMarks,cutMarkStyle,outlinedPhotos,outlineAllCopies,selectedSheetPhoto])
+    if(showCutMarks&&cutMarkStyle==='edge')edgeToEdgeCutMarks(ctx,positionsForPage(currentPage),fw,fh,scale)
+  },[image,photoId,photoCanvases,flatCopies,fw,fh,pw,ph,layout,currentPage,validSize,validQty,zoom,pan,showCutMarks,cutMarkStyle,outlinedPhotos,outlineAllCopies,selectedSheetPhoto,selectedSheetPhotos,customSheetPositions])
 
   const applyPupilDistance=(points:PupilCenters,targetMm:number)=>{
     if(!image||!validSize||!photoId)return
@@ -345,13 +351,39 @@ export function PassportStudio({photos,onAddPhotos,onClose}:{photos:Photo[];onAd
     const x=(event.clientX-bounds.left)*canvas.width/Math.max(1,bounds.width)
     const y=(event.clientY-bounds.top)*canvas.height/Math.max(1,bounds.height)
     const scale=900/Math.max(pw,ph)
-    const index=(layout.positions[currentPage]??[]).findIndex(pos=>x>=pos.x*scale&&x<=(pos.x+fw)*scale&&y>=pos.y*scale&&y<=(pos.y+fh)*scale)
+    const index=positionsForPage(currentPage).findIndex(pos=>x>=pos.x*scale&&x<=(pos.x+fw)*scale&&y>=pos.y*scale&&y<=(pos.y+fh)*scale)
     if(index>=0){
       const placementIndex=currentPage*layout.capacity+index
       setSelectedSheetPhoto(placementIndex)
+      setSelectedSheetPhotos(current=>{
+        if(event.ctrlKey||event.metaKey){const next=new Set(current);if(next.has(placementIndex))next.delete(placementIndex);else next.add(placementIndex);return next}
+        return new Set([placementIndex])
+      })
       const copy=flatCopies[placementIndex]
       if(copy)setPhotoId(copy.photoId)
     }
+  }
+
+  const alignSelectedPhotos=(alignment:'top'|'vertical-center'|'bottom'|'left'|'horizontal-center'|'right'|'center')=>{
+    const pageStart=currentPage*layout.capacity
+    const items=Array.from(selectedSheetPhotos).filter(index=>index>=pageStart&&index<pageStart+layout.capacity).map(index=>({index,pos:positionsForPage(currentPage)[index-pageStart]})).filter(item=>item.pos)
+    if(items.length<2){setStatus('Select at least two photos on this sheet. Hold Ctrl while clicking to select multiple photos.');return}
+    const minX=Math.min(...items.map(item=>item.pos.x)),maxX=Math.max(...items.map(item=>item.pos.x+fw))
+    const minY=Math.min(...items.map(item=>item.pos.y)),maxY=Math.max(...items.map(item=>item.pos.y+fh))
+    setCustomSheetPositions(current=>{const next={...current};items.forEach(({index,pos})=>{next[index]={x:alignment==='left'?minX:alignment==='right'?maxX-fw:alignment==='horizontal-center'||alignment==='center'?(minX+maxX)/2-fw/2:pos.x,y:alignment==='top'?minY:alignment==='bottom'?maxY-fh:alignment==='vertical-center'||alignment==='center'?(minY+maxY)/2-fh/2:pos.y}});return next})
+    setStatus('Aligned '+items.length+' selected photos.')
+  }
+
+  const arrangeSelectedPhotos=()=>{
+    const pageStart=currentPage*layout.capacity
+    const items=Array.from(selectedSheetPhotos).filter(index=>index>=pageStart&&index<pageStart+layout.capacity).sort((a,b)=>a-b)
+    const gap=Number(arrangeGap)
+    if(items.length<2){setStatus('Select at least two photos on this sheet. Hold Ctrl while clicking to select multiple photos.');return}
+    if(!Number.isFinite(gap)||gap<0||gap>20){setStatus('Arrangement spacing must be between 0 and 20 mm.');return}
+    const positions=positionsForPage(currentPage)
+    const startX=Math.min(...items.map(index=>positions[index-pageStart].x)),startY=Math.min(...items.map(index=>positions[index-pageStart].y))
+    setCustomSheetPositions(current=>{const next={...current};items.forEach((index,i)=>{next[index]=arrangeDirection==='rows'?{x:startX+i*(fw+gap),y:startY}:{x:startX,y:startY+i*(fh+gap)}});return next})
+    setStatus('Arranged '+items.length+' selected photos in '+arrangeDirection+'.')
   }
 
   const buildPages=async():Promise<SheetPagePayload[]>=>{
@@ -366,7 +398,8 @@ export function PassportStudio({photos,onAddPhotos,onClose}:{photos:Photo[];onAd
       if(!blob)throw new Error('Unable to encode '+p.name)
       buffers.set(p.id,await blob.arrayBuffer())
     }
-    return layout.positions.map((positions,pageIndex)=>{
+    return layout.positions.map((_,pageIndex)=>{
+      const positions=positionsForPage(pageIndex)
       const scale=DPI/25.4
       const images=positions.map((pos,index)=>{
         const copy=flatCopies[pageIndex*layout.capacity+index]
@@ -403,7 +436,7 @@ export function PassportStudio({photos,onAddPhotos,onClose}:{photos:Photo[];onAd
       for(const p of photos)if(p.id===photoId&&cropRef.current)canvases.set(p.id,cropRef.current)
       const buffers:ArrayBuffer[]=[]
       for(let pageIndex=0;pageIndex<layout.positions.length;pageIndex++){
-        const positions=layout.positions[pageIndex]
+        const positions=positionsForPage(pageIndex)
         const canvas=document.createElement('canvas');canvas.width=px(pw);canvas.height=px(ph)
         const ctx=canvas.getContext('2d');if(!ctx)throw new Error('Unable to create the print sheet.')
         ctx.fillStyle='#fff';ctx.fillRect(0,0,canvas.width,canvas.height)
@@ -511,9 +544,19 @@ export function PassportStudio({photos,onAddPhotos,onClose}:{photos:Photo[];onAd
           <label><input type="checkbox" checked={outlineAllCopies} onChange={e=>setOutlineAllCopies(e.target.checked)}/> Outline all copies</label>
           <label><input type="checkbox" checked={outlinedPhotos.has(selectedSheetPhoto)} disabled={selectedSheetPhoto>=totalCopies||!layout.capacity} onChange={e=>setOutlinedPhotos(current=>{const next=new Set(current);if(e.target.checked)next.add(selectedSheetPhoto);else next.delete(selectedSheetPhoto);return next})}/> Outline selected photo {Math.min(selectedSheetPhoto+1,Math.max(1,totalCopies))}</label>
         </div>
-        <p className="passport-help">Click a photo in the sheet preview to select it, then switch its outline on or off.</p>
+        <p className="passport-help">Click to select one photo. Hold Ctrl and click to add or remove photos from the selection. Selected: {selectedSheetPhotos.size}</p>
         {paperId==='4x6'&&<p className="passport-help">4×6 safe margins: 42 px left/right · 55 px top/bottom at 300 DPI.</p>}
         <div className="passport-sheet-preview">{photos.length>0&&validSize&&validQty&&layout.capacity>0?<canvas ref={sheetRef} onClick={selectSheetPhoto} style={{cursor:'pointer'}}/>:<span>{layout.capacity===0?'This photo size does not fit on the selected paper.':'Import photos and set valid copy quantities.'}</span>}</div>
+        <div className="passport-align-toolbar" aria-label="Align selected photos">
+          <button type="button" title="Align top edges" aria-label="Align top edges" disabled={selectedSheetPhotos.size<2} onClick={()=>alignSelectedPhotos('top')}><span>↥</span></button>
+          <button type="button" title="Align vertical centers" aria-label="Align vertical centers" disabled={selectedSheetPhotos.size<2} onClick={()=>alignSelectedPhotos('vertical-center')}><span>↕</span></button>
+          <button type="button" title="Align bottom edges" aria-label="Align bottom edges" disabled={selectedSheetPhotos.size<2} onClick={()=>alignSelectedPhotos('bottom')}><span>↧</span></button>
+          <button type="button" title="Align left edges" aria-label="Align left edges" disabled={selectedSheetPhotos.size<2} onClick={()=>alignSelectedPhotos('left')}><span>↤</span></button>
+          <button type="button" title="Align horizontal centers" aria-label="Align horizontal centers" disabled={selectedSheetPhotos.size<2} onClick={()=>alignSelectedPhotos('horizontal-center')}><span>↔</span></button>
+          <button type="button" title="Align right edges" aria-label="Align right edges" disabled={selectedSheetPhotos.size<2} onClick={()=>alignSelectedPhotos('right')}><span>↦</span></button>
+          <button type="button" title="Align centers on both axes" aria-label="Align centers on both axes" disabled={selectedSheetPhotos.size<2} onClick={()=>alignSelectedPhotos('center')}><span>⊙</span></button>
+        </div>
+        <div className="passport-arrange-controls"><label>Arrange<select value={arrangeDirection} onChange={e=>setArrangeDirection(e.target.value as 'rows'|'columns')}><option value="rows">Rows</option><option value="columns">Columns</option></select></label><label>Spacing (mm)<input type="number" min="0" max="20" step=".1" value={arrangeGap} onChange={e=>setArrangeGap(e.target.value)}/></label><button className="passport-secondary" disabled={selectedSheetPhotos.size<2} onClick={arrangeSelectedPhotos}>Arrange selected</button></div>
         <div className="passport-stats"><div><span>Photos per sheet</span><strong>{layout.capacity||'—'}</strong></div><div><span>Total copies / pages</span><strong>{totalCopies||'—'} / {layout.pages||'—'}</strong></div></div>
         {layout.pages>1&&<div className="passport-page-nav"><button disabled={currentPage===0} onClick={()=>setPage(p=>Math.max(0,p-1))}>‹</button><span>Page {currentPage+1} of {layout.pages}</span><button disabled={currentPage>=layout.pages-1} onClick={()=>setPage(p=>Math.min(layout.pages-1,p+1))}>›</button></div>}
         <div className="passport-actions"><button className="passport-secondary" disabled={!image||!validSize||!validQty||!layout.capacity||busy} onClick={()=>void savePdf()}>Save PDF</button><button className="passport-secondary" disabled={!image||!validSize||!validQty||!layout.capacity||busy} onClick={()=>void savePng()}>Save PNG</button><button className="passport-primary" disabled={!image||!validSize||!validQty||!layout.capacity||busy} onClick={()=>void print()}>{busy?'Preparing…':'Print sheet'}</button></div>
