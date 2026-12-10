@@ -4,9 +4,9 @@ import { getBridge, type SheetPagePayload } from '../lib/bridge'
 import './PassportStudio.css'
 
 const PRESETS = [
-  { id: 'india', label: 'India Passport · 35 × 45 mm', country: 'India', width: 35, height: 45, note: 'Plain white background; frontal view with full face visible.', source: 'https://passportindia.gov.in/AppOnlineProject/pdf/ApplicationformInstructionBooklet-V3.0.pdf' },
+  { id: 'india', label: 'India Passport · 35 × 45 mm', country: 'India', width: 35, height: 45, note: 'Physical-photo size for centres that request an attached photo. Passport Seva Kendra / POPSK applications generally capture the photo at the centre.', source: 'https://passportindia.gov.in/AppOnlineProject/pdf/ApplicationformInstructionBooklet-V3.0.pdf' },
   { id: 'uk', label: 'UK Passport · 35 × 45 mm', country: 'United Kingdom', width: 35, height: 45, note: 'Head height: 29–34 mm, crown to chin; plain light-coloured background.', source: 'https://www.gov.uk/photos-for-passports/photo-requirements' },
-  { id: 'us', label: 'US Visa · 51 × 51 mm', country: 'United States', width: 51, height: 51, note: 'Head height: 25–35 mm; plain white or off-white background.', source: 'https://travel.state.gov/content/travel/en/us-visas/visa-information-resources/photos.html' },
+  { id: 'us', label: 'US Visa (printed) · 51 × 51 mm', country: 'United States', width: 51, height: 51, note: 'For visa categories / interview cases requesting a printed photo. Head height: 25–35 mm; white or off-white background.', source: 'https://travel.state.gov/content/travel/en/us-visas/visa-information-resources/photos.html' },
 ]
 const PAPERS = [
   { id: '4x6', label: '4 × 6 inch', w: 101.6, h: 152.4 },
@@ -161,6 +161,33 @@ export function PassportStudio({photos,onAddPhotos,onClose}:{photos:Photo[];onAd
     })
   }
 
+  const savePng=async()=>{
+    if(!image||!photo||busy||!validSize||!validQty||!layout.capacity)return
+    setBusy(true);setStatus('Rendering print-ready PNG sheet(s)…')
+    try{
+      const source=cropRef.current
+      if(!source)throw new Error('The prepared photo is unavailable.')
+      const buffers:ArrayBuffer[]=[]
+      for(const positions of layout.positions){
+        const canvas=document.createElement('canvas');canvas.width=px(pw);canvas.height=px(ph)
+        const ctx=canvas.getContext('2d');if(!ctx)throw new Error('Unable to create the print sheet.')
+        ctx.fillStyle='#fff';ctx.fillRect(0,0,canvas.width,canvas.height)
+        const scale=DPI/25.4
+        positions.forEach(pos=>{const x=pos.x*scale,y=pos.y*scale,w=fw*scale,h=fh*scale;ctx.drawImage(source,x,y,w,h);cutMarks(ctx,x,y,w,h,scale)})
+        const blob=await new Promise<Blob|null>(resolve=>canvas.toBlob(resolve,'image/png'))
+        canvas.width=0;canvas.height=0
+        if(!blob)throw new Error('Unable to encode a PNG sheet.')
+        buffers.push(await blob.arrayBuffer())
+      }
+      const result=await getBridge()?.saveExport?.({buffers,mime:'image/png',defaultName:(photo.name.replace(/\\.[^.]+$/,'')||'passport')+'-photo-sheet.png',format:'png',dpi:DPI})
+      if(!result)throw new Error('Image export service is unavailable.')
+      if(result.canceled)setStatus('PNG export canceled.')
+      else if(!result.ok)throw new Error(result.error??'Unable to save PNG sheets.')
+      else setStatus('PNG sheet(s) saved: '+(result.filePath??'complete'))
+    }catch(error){setStatus(error instanceof Error?error.message:'Unable to save PNG sheets.')}
+    finally{setBusy(false)}
+  }
+
   const savePdf=async()=>{
     if(!image||!photo||busy)return
     setBusy(true);setStatus('Preparing print-ready PDF…')
@@ -225,7 +252,7 @@ export function PassportStudio({photos,onAddPhotos,onClose}:{photos:Photo[];onAd
         <div className="passport-sheet-preview">{image&&validSize&&validQty&&layout.capacity>0?<canvas ref={sheetRef}/>:<span>{layout.capacity===0?'This photo size does not fit on the selected paper.':'Select a photo and valid print settings.'}</span>}</div>
         <div className="passport-stats"><div><span>Fits per sheet</span><strong>{layout.capacity||'—'}</strong></div><div><span>Pages required</span><strong>{layout.pages||'—'}</strong></div></div>
         {layout.pages>1&&<div className="passport-page-nav"><button disabled={currentPage===0} onClick={()=>setPage(p=>Math.max(0,p-1))}>‹</button><span>Page {currentPage+1} of {layout.pages}</span><button disabled={currentPage>=layout.pages-1} onClick={()=>setPage(p=>Math.min(layout.pages-1,p+1))}>›</button></div>}
-        <div className="passport-actions"><button className="passport-secondary" disabled={!image||!validSize||!validQty||!layout.capacity||busy} onClick={()=>void savePdf()}>Save PDF</button><button className="passport-primary" disabled={!image||!validSize||!validQty||!layout.capacity||busy} onClick={()=>void print()}>{busy?'Preparing…':'Print sheet'}</button></div>
+        <div className="passport-actions"><button className="passport-secondary" disabled={!image||!validSize||!validQty||!layout.capacity||busy} onClick={()=>void savePdf()}>Save PDF</button><button className="passport-secondary" disabled={!image||!validSize||!validQty||!layout.capacity||busy} onClick={()=>void savePng()}>Save PNG</button><button className="passport-primary" disabled={!image||!validSize||!validQty||!layout.capacity||busy} onClick={()=>void print()}>{busy?'Preparing…':'Print sheet'}</button></div>
         <p className="passport-help">Cut marks included. Extra copies continue onto additional pages automatically.</p>
       </aside>
     </div>
