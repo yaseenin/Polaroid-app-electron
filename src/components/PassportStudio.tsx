@@ -196,6 +196,10 @@ export function PassportStudio({photos,onAddPhotos,onClose}:{photos:Photo[];onAd
   const visibleCrop=image?cropRect(image.naturalWidth,image.naturalHeight,ratio,zoom,pan):null
 
   useEffect(()=>{
+    setCustomSheetPositions({})
+  },[flatCopies,pw,ph,fw,fh,layout.capacity])
+
+  useEffect(()=>{
     if(!layout.capacity||!totalCopies)return
     const pageStart=currentPage*layout.capacity
     const pageEnd=Math.min(totalCopies,pageStart+layout.capacity)
