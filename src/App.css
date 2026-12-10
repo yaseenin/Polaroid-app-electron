@@ -359,6 +359,32 @@ button {
   color: var(--text-primary);
 }
 
+.customer-phone-field {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  flex: 0 0 auto;
+  color: var(--text-secondary);
+  white-space: nowrap;
+  font-size: 11px;
+}
+
+.customer-phone-field input {
+  width: 170px;
+  height: 28px;
+  padding: 0 8px;
+  border: 1px solid var(--input-border);
+  border-radius: 5px;
+  outline: none;
+  background: var(--input-bg);
+  color: var(--text-primary);
+  font-size: 12px;
+}
+
+.customer-phone-field input:focus {
+  border-color: var(--accent);
+}
+
 .stage-actions {
   display: flex;
   align-items: center;
