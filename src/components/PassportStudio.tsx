@@ -97,6 +97,13 @@ export function PassportStudio({photos,onAddPhotos,onClose}:{photos:Photo[];onAd
   const ratio=validSize?fw/fh:35/45
 
   useEffect(()=>{
+    if(!layout.capacity||!qty)return
+    const pageStart=currentPage*layout.capacity
+    const pageEnd=Math.min(qty,pageStart+layout.capacity)
+    if(selectedSheetPhoto<pageStart||selectedSheetPhoto>=pageEnd)setSelectedSheetPhoto(pageStart)
+  },[currentPage,layout.capacity,qty,selectedSheetPhoto])
+
+  useEffect(()=>{
     if(photoId===null&&photos.length)setPhotoId(photos[0].id)
     else if(photoId!==null&&!photos.some(p=>p.id===photoId))setPhotoId(photos[0]?.id??null)
   },[photos,photoId])
