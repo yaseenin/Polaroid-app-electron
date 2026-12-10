@@ -31,7 +31,7 @@ function cropRect(iw: number, ih: number, ratio: number, zoom: number, pan: {x:n
   return { x: Math.max(0, Math.min(iw-w, cx-w/2)), y: Math.max(0, Math.min(ih-h, cy-h/2)), w, h }
 }
 
-function layoutFor(pw:number, ph:number, fw:number, fh:number, count:number, marginX:number, marginY:number, autoSpacing:boolean, requestedGap:number) {
+function layoutFor(pw:number, ph:number, fw:number, fh:number, count:number, marginX:number, marginY:number, autoSpacing:boolean, requestedGap:number, edgeToEdge:boolean) {
   const usableW = pw - 2*marginX
   const usableH = ph - 2*marginY
   let cols = 0
@@ -59,11 +59,13 @@ function layoutFor(pw:number, ph:number, fw:number, fh:number, count:number, mar
         }
       }
     }
-    gapX = cols>1 ? Math.max(0,(usableW-cols*fw)/(cols-1)) : 0
-    gapY = rows>1 ? Math.max(0,(usableH-rows*fh)/(rows-1)) : 0
+    gapX = edgeToEdge ? 0 : cols>1 ? Math.max(0,(usableW-cols*fw)/(cols-1)) : 0
+    gapY = edgeToEdge ? 0 : rows>1 ? Math.max(0,(usableH-rows*fh)/(rows-1)) : 0
   } else {
-    cols = Math.floor((usableW + requestedGap) / (fw + requestedGap))
-    rows = Math.floor((usableH + requestedGap) / (fh + requestedGap))
+    const effectiveGap = edgeToEdge ? 0 : requestedGap
+    cols = Math.floor((usableW + effectiveGap) / (fw + effectiveGap))
+    rows = Math.floor((usableH + effectiveGap) / (fh + effectiveGap))
+    if(edgeToEdge){gapX=0;gapY=0}
   }
 
   const capacity = Math.max(0, cols) * Math.max(0, rows)
@@ -108,13 +110,13 @@ function cutMarks(ctx:CanvasRenderingContext2D,x:number,y:number,w:number,h:numb
   ctx.stroke();ctx.restore()
 }
 
-function edgeToEdgeCutMarks(ctx:CanvasRenderingContext2D,positions:Array<{x:number;y:number}>,fw:number,fh:number,pw:number,ph:number,s:number) {
-  const vertical=new Set<number>()
-  const horizontal=new Set<number>()
-  positions.forEach(pos=>{vertical.add(pos.x);vertical.add(pos.x+fw);horizontal.add(pos.y);horizontal.add(pos.y+fh)})
+function edgeToEdgeCutMarks(ctx:CanvasRenderingContext2D,positions:Array<{x:number;y:number}>,fw:number,fh:number,s:number) {
+  const hasPhotoAt=(x:number,y:number)=>positions.some(pos=>Math.abs(pos.x-x)<.001&&Math.abs(pos.y-y)<.001)
   ctx.save();ctx.strokeStyle='#555';ctx.lineWidth=Math.max(1,.18*s);ctx.beginPath()
-  vertical.forEach(x=>{ctx.moveTo(x*s,0);ctx.lineTo(x*s,ph*s)})
-  horizontal.forEach(y=>{ctx.moveTo(0,y*s);ctx.lineTo(pw*s,y*s)})
+  positions.forEach(pos=>{
+    if(hasPhotoAt(pos.x+fw,pos.y)){ctx.moveTo((pos.x+fw)*s,pos.y*s);ctx.lineTo((pos.x+fw)*s,(pos.y+fh)*s)}
+    if(hasPhotoAt(pos.x,pos.y+fh)){ctx.moveTo(pos.x*s,(pos.y+fh)*s);ctx.lineTo((pos.x+fw)*s,(pos.y+fh)*s)}
+  })
   ctx.stroke();ctx.restore()
 }
 
@@ -162,14 +164,11 @@ export function PassportStudio({photos,onAddPhotos,onClose}:{photos:Photo[];onAd
   const totalCopies=validQty?copyCounts.reduce((sum,n)=>sum+n,0):0
   const flatCopies=useMemo(()=>{
     if(!validQty)return []
-    const remaining=copyCounts.slice()
     const copies:Array<{photoId:number;photoIndex:number;copyIndex:number}>=[]
     let copyIndex=0
-    while(remaining.some(n=>n>0)){
-      photos.forEach((p,photoIndex)=>{
-        if(remaining[photoIndex]>0){copies.push({photoId:p.id,photoIndex,copyIndex:copyIndex++});remaining[photoIndex]--}
-      })
-    }
+    photos.forEach((p,photoIndex)=>{
+      for(let copy=0;copy<copyCounts[photoIndex];copy++)copies.push({photoId:p.id,photoIndex,copyIndex:copyIndex++})
+    })
     return copies
   },[photos,quantityMode,qty,individualCounts,validQty])
   const selectedPaper=PAPERS.find(p=>p.id===paperId)??PAPERS[0]
@@ -179,7 +178,8 @@ export function PassportStudio({photos,onAddPhotos,onClose}:{photos:Photo[];onAd
   const marginY=paperId==='4x6'?SAFE_MARGIN_Y_4X6:MARGIN
   const requestedGap=Number(manualGap)
   const validGap=Number.isFinite(requestedGap)&&requestedGap>=0&&requestedGap<=20
-  const layout=useMemo(()=>layoutFor(pw,ph,validSize?fw:35,validSize?fh:45,totalCopies,marginX,marginY,autoSpacing,validGap?requestedGap:GAP),[pw,ph,fw,fh,totalCopies,validSize,validQty,marginX,marginY,autoSpacing,validGap,requestedGap])
+  const edgeToEdge=cutMarkStyle==='edge'
+  const layout=useMemo(()=>layoutFor(pw,ph,validSize?fw:35,validSize?fh:45,totalCopies,marginX,marginY,autoSpacing,validGap?requestedGap:GAP,edgeToEdge),[pw,ph,fw,fh,totalCopies,validSize,validQty,marginX,marginY,autoSpacing,validGap,requestedGap,edgeToEdge])
   const currentPage=Math.max(0,Math.min(page,layout.pages-1))
   const ratio=validSize?fw/fh:35/45
 
@@ -257,7 +257,7 @@ export function PassportStudio({photos,onAddPhotos,onClose}:{photos:Photo[];onAd
       if(currentPage*layout.capacity+index===selectedSheetPhoto){ctx.save();ctx.strokeStyle='#4c9ffe';ctx.lineWidth=Math.max(2,1.5*scale);ctx.strokeRect(x,y,w,h);ctx.restore()}
       if(showCutMarks&&cutMarkStyle==='corner')cutMarks(ctx,x,y,w,h,scale)
     })
-    if(showCutMarks&&cutMarkStyle==='edge')edgeToEdgeCutMarks(ctx,layout.positions[currentPage]??[],fw,fh,pw,ph,scale)
+    if(showCutMarks&&cutMarkStyle==='edge')edgeToEdgeCutMarks(ctx,layout.positions[currentPage]??[],fw,fh,scale)
   },[image,photoId,photoCanvases,flatCopies,fw,fh,pw,ph,layout,currentPage,validSize,validQty,zoom,pan,showCutMarks,cutMarkStyle,outlinedPhotos,outlineAllCopies,selectedSheetPhoto])
 
   const onFiles=(event:ChangeEvent<HTMLInputElement>)=>{onAddPhotos(Array.from(event.target.files??[]));event.target.value=''}
@@ -319,10 +319,11 @@ export function PassportStudio({photos,onAddPhotos,onClose}:{photos:Photo[];onAd
         if(outlineAllCopies||outlinedPhotos.has(photoIndex)){add(x,y,x+w,y,.18*scale,'#222222');add(x+w,y,x+w,y+h,.18*scale,'#222222');add(x+w,y+h,x,y+h,.18*scale,'#222222');add(x,y+h,x,y,.18*scale,'#222222')}
       })
       if(showCutMarks&&cutMarkStyle==='edge'){
-        const vertical=new Set<number>(),horizontal=new Set<number>()
-        positions.forEach(pos=>{vertical.add(pos.x);vertical.add(pos.x+fw);horizontal.add(pos.y);horizontal.add(pos.y+fh)})
-        vertical.forEach(x=>lines.push({x1:x*scale,y1:0,x2:x*scale,y2:ph*scale,width:.7,color:'#555555'}))
-        horizontal.forEach(y=>lines.push({x1:0,y1:y*scale,x2:pw*scale,y2:y*scale,width:.7,color:'#555555'}))
+        const hasPhotoAt=(x:number,y:number)=>positions.some(pos=>Math.abs(pos.x-x)<.001&&Math.abs(pos.y-y)<.001)
+        positions.forEach(pos=>{
+          if(hasPhotoAt(pos.x+fw,pos.y))lines.push({x1:(pos.x+fw)*scale,y1:pos.y*scale,x2:(pos.x+fw)*scale,y2:(pos.y+fh)*scale,width:.7,color:'#555555'})
+          if(hasPhotoAt(pos.x,pos.y+fh))lines.push({x1:pos.x*scale,y1:(pos.y+fh)*scale,x2:(pos.x+fw)*scale,y2:(pos.y+fh)*scale,width:.7,color:'#555555'})
+        })
       }
       return {width:px(pw),height:px(ph),images,lines}
     })
@@ -351,7 +352,7 @@ export function PassportStudio({photos,onAddPhotos,onClose}:{photos:Photo[];onAd
           if(outlineAllCopies||outlinedPhotos.has(photoIndex)){ctx.save();ctx.strokeStyle='#222';ctx.lineWidth=Math.max(1,.18*scale);ctx.strokeRect(x,y,w,h);ctx.restore()}
           if(showCutMarks&&cutMarkStyle==='corner')cutMarks(ctx,x,y,w,h,scale)
         })
-        if(showCutMarks&&cutMarkStyle==='edge')edgeToEdgeCutMarks(ctx,positions,fw,fh,pw,ph,scale)
+        if(showCutMarks&&cutMarkStyle==='edge')edgeToEdgeCutMarks(ctx,positions,fw,fh,scale)
         const blob=await new Promise<Blob|null>(resolve=>canvas.toBlob(resolve,'image/png'))
         canvas.width=0;canvas.height=0
         if(!blob)throw new Error('Unable to encode a PNG sheet.')
@@ -446,7 +447,7 @@ export function PassportStudio({photos,onAddPhotos,onClose}:{photos:Photo[];onAd
         <div className="passport-stats"><div><span>Photos per sheet</span><strong>{layout.capacity||'—'}</strong></div><div><span>Total copies / pages</span><strong>{totalCopies||'—'} / {layout.pages||'—'}</strong></div></div>
         {layout.pages>1&&<div className="passport-page-nav"><button disabled={currentPage===0} onClick={()=>setPage(p=>Math.max(0,p-1))}>‹</button><span>Page {currentPage+1} of {layout.pages}</span><button disabled={currentPage>=layout.pages-1} onClick={()=>setPage(p=>Math.min(layout.pages-1,p+1))}>›</button></div>}
         <div className="passport-actions"><button className="passport-secondary" disabled={!image||!validSize||!validQty||!layout.capacity||busy} onClick={()=>void savePdf()}>Save PDF</button><button className="passport-secondary" disabled={!image||!validSize||!validQty||!layout.capacity||busy} onClick={()=>void savePng()}>Save PNG</button><button className="passport-primary" disabled={!image||!validSize||!validQty||!layout.capacity||busy} onClick={()=>void print()}>{busy?'Preparing…':'Print sheet'}</button></div>
-        <p className="passport-help">All imported photos are mixed in order on each sheet. Remaining copies continue onto additional pages automatically.</p>
+        <p className="passport-help">Copies are grouped by source photo (111, 222, 333). Edge-to-edge cut marks remove spacing and draw one separator cut between adjacent photos. Remaining copies continue onto additional pages automatically.</p>
       </aside>
     </div>
     <footer className="passport-status"><span>{status}</span><span>Passport &amp; Visa Studio</span></footer>
