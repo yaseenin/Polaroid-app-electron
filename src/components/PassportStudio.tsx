@@ -145,6 +145,8 @@ export function PassportStudio({photos,onAddPhotos,onClose}:{photos:Photo[];onAd
   const [pupilTargetMm,setPupilTargetMm]=useState(10)
   const [pupilPoints,setPupilPoints]=useState<{photoId:number;points:PupilCenters}|null>(null)
   const [detectingPupils,setDetectingPupils]=useState(false)
+  const [manualPupilSelection,setManualPupilSelection]=useState(false)
+  const [manualPupilPoints,setManualPupilPoints]=useState<Array<{x:number;y:number}>>([])
   const [image,setImage]=useState<HTMLImageElement|null>(null)
   const [loading,setLoading]=useState(false)
   const [busy,setBusy]=useState(false)
@@ -186,6 +188,7 @@ export function PassportStudio({photos,onAddPhotos,onClose}:{photos:Photo[];onAd
   const layout=useMemo(()=>layoutFor(pw,ph,validSize?fw:35,validSize?fh:45,totalCopies,marginX,marginY,autoSpacing,validGap?requestedGap:GAP,edgeToEdge),[pw,ph,fw,fh,totalCopies,validSize,validQty,marginX,marginY,autoSpacing,validGap,requestedGap,edgeToEdge])
   const currentPage=Math.max(0,Math.min(page,layout.pages-1))
   const ratio=validSize?fw/fh:35/45
+  const visibleCrop=image?cropRect(image.naturalWidth,image.naturalHeight,ratio,zoom,pan):null
 
   useEffect(()=>{
     if(!layout.capacity||!totalCopies)return
@@ -298,15 +301,34 @@ export function PassportStudio({photos,onAddPhotos,onClose}:{photos:Photo[];onAd
       setPupilPoints({photoId,points})
       applyPupilDistance(points,pupilTargetMm)
     }catch(error){
-      setStatus(error instanceof Error?error.message:'Unable to detect pupil centres. Please position the crop manually.')
+      setManualPupilPoints([])
+      setManualPupilSelection(true)
+      setStatus((error instanceof Error?error.message:'Automatic pupil detection failed.')+' Select the centre of the left pupil, then the right pupil on the photo.')
     }finally{
       setDetectingPupils(false)
     }
   }
 
+  const selectManualPupil=(event:MouseEvent<HTMLDivElement>)=>{
+    if(!manualPupilSelection||!image||!visibleCrop||!photoId)return
+    const bounds=event.currentTarget.getBoundingClientRect()
+    const px=Math.max(0,Math.min(1,(event.clientX-bounds.left)/Math.max(1,bounds.width)))
+    const py=Math.max(0,Math.min(1,(event.clientY-bounds.top)/Math.max(1,bounds.height)))
+    const point={x:visibleCrop.x+px*visibleCrop.w,y:visibleCrop.y+py*visibleCrop.h}
+    if(manualPupilPoints.length===0){
+      setManualPupilPoints([point])
+      setStatus('First pupil selected. Now click the centre of the other pupil.')
+      return
+    }
+    const points={left:manualPupilPoints[0],right:point}
+    setManualPupilPoints([points.left,points.right])
+    setPupilPoints({photoId,points})
+    setManualPupilSelection(false)
+    applyPupilDistance(points,pupilTargetMm)
+  }
   const onFiles=(event:ChangeEvent<HTMLInputElement>)=>{onAddPhotos(Array.from(event.target.files??[]));event.target.value=''}
   const pointerDown=(event:PointerEvent<HTMLDivElement>)=>{
-    if(!image)return
+    if(!image||manualPupilSelection)return
     event.currentTarget.setPointerCapture(event.pointerId)
     dragRef.current={id:event.pointerId,x:event.clientX,y:event.clientY,pan}
   }
@@ -456,12 +478,12 @@ export function PassportStudio({photos,onAddPhotos,onClose}:{photos:Photo[];onAd
           {presetId==='custom'?<div className="passport-dimensions"><label>Width (mm)<input type="number" min="10" max="100" step=".1" value={customW} onChange={e=>setCustomW(e.target.value)}/></label><label>Height (mm)<input type="number" min="10" max="100" step=".1" value={customH} onChange={e=>setCustomH(e.target.value)}/></label></div>:<div className="passport-spec"><strong>{fw} × {fh} mm</strong><span>{preset?.country} · {preset?.label.split('·')[0]}</span></div>}
           <div className="passport-guidance"><strong>Photo guidance</strong><p>{preset?.note??'Enter the exact dimensions required by the issuing authority.'}</p>{preset&&<a href={preset.source} target="_blank" rel="noreferrer">Official requirements ↗</a>}</div>
         </section>
-        <section><h2><span>02</span> Crop &amp; position</h2><div className="passport-pupil-tools"><div className="passport-zoom-label"><label htmlFor="passport-pupil-distance">Pupil-to-pupil distance</label><output>{pupilTargetMm.toFixed(1)} mm</output></div><input id="passport-pupil-distance" type="range" min="5" max="20" step=".5" value={pupilTargetMm} onChange={e=>{const value=Number(e.target.value);setPupilTargetMm(value);if(pupilPoints?.photoId===photoId)applyPupilDistance(pupilPoints.points,value)}}/><button className="passport-secondary" disabled={!image||detectingPupils||!validSize} onClick={()=>void autoAlignPupils()}>{detectingPupils?"Detecting eyes…":"Detect pupils & auto-align"}</button><p className="passport-help">10 mm default. Face detection locates the eyes; OpenCV estimates pupil centres. Results depend on lighting, eye visibility and glasses.</p></div><div className="passport-zoom-label"><label htmlFor="passport-zoom">Zoom</label><output>{zoom.toFixed(2)}×</output></div><input id="passport-zoom" type="range" min="1" max="3" step=".01" value={zoom} onChange={e=>setZoom(Number(e.target.value))}/><p className="passport-help">Drag the photo to reposition it. The crop keeps the selected physical aspect ratio.</p><button className="passport-link" onClick={()=>{setZoom(1);setPan({x:0,y:0})}}>Reset crop position</button></section>
+        <section><h2><span>02</span> Crop &amp; position</h2><div className="passport-pupil-tools"><div className="passport-zoom-label"><label htmlFor="passport-pupil-distance">Pupil-to-pupil distance</label><output>{pupilTargetMm.toFixed(1)} mm</output></div><input id="passport-pupil-distance" type="range" min="5" max="20" step=".5" value={pupilTargetMm} onChange={e=>{const value=Number(e.target.value);setPupilTargetMm(value);if(pupilPoints?.photoId===photoId)applyPupilDistance(pupilPoints.points,value)}}/><button className="passport-secondary" disabled={!image||detectingPupils||!validSize} onClick={()=>void autoAlignPupils()}>{detectingPupils?"Detecting eyes…":"Detect pupils & auto-align"}</button><p className="passport-help">10 mm default. Face detection locates the eyes; OpenCV estimates pupil centres. Results depend on lighting, eye visibility and glasses.</p>{manualPupilSelection&&<div className="passport-manual-prompt"><strong>Select pupils on the photo</strong><p>Click the centre of the first pupil, then the centre of the second pupil.</p><button className="passport-secondary" onClick={()=>{setManualPupilSelection(false);setManualPupilPoints([]);setStatus('Manual pupil selection canceled.')}}>Cancel manual selection</button></div>}{pupilPoints?.photoId===photoId&&<button className="passport-secondary" onClick={()=>{setPupilPoints(null);setManualPupilPoints([]);setManualPupilSelection(true);setStatus('Click the centre of the first pupil, then the second pupil.')}}>Select pupils manually / adjust points</button>}</div><div className="passport-zoom-label"><label htmlFor="passport-zoom">Zoom</label><output>{zoom.toFixed(2)}×</output></div><input id="passport-zoom" type="range" min="1" max="3" step=".01" value={zoom} onChange={e=>setZoom(Number(e.target.value))}/><p className="passport-help">Drag the photo to reposition it. The crop keeps the selected physical aspect ratio.</p><button className="passport-link" onClick={()=>{setZoom(1);setPan({x:0,y:0})}}>Reset crop position</button></section>
       </aside>
       <main className="passport-photo">
         <div className="passport-panel-title"><div><h2>Photo preparation</h2><p>Crop preview · Manual face positioning</p></div>{image&&<span className="passport-loaded">● Photo loaded</span>}</div>
         <div className="passport-crop-stage">
-          {loading?<div className="passport-empty">Loading photo…</div>:image?<div className="passport-crop-frame" style={{aspectRatio:String(fw)+' / '+String(fh)}} onPointerDown={pointerDown} onPointerMove={pointerMove} onPointerUp={pointerUp} onPointerCancel={pointerUp}><canvas ref={cropRef}/><div className="passport-guides"><i/><i/><b/><b/></div></div>:<div className="passport-empty"><strong>Choose a photo to get started</strong><p>Import a portrait or select one from your existing photo library.</p><button className="passport-primary" onClick={()=>fileRef.current?.click()}>Import photo</button></div>}
+          {loading?<div className="passport-empty">Loading photo…</div>:image?<div className="passport-crop-frame" style={{aspectRatio:String(fw)+' / '+String(fh),cursor:manualPupilSelection?'crosshair':undefined}} onPointerDown={pointerDown} onPointerMove={pointerMove} onPointerUp={pointerUp} onPointerCancel={pointerUp} onClick={selectManualPupil}><canvas ref={cropRef}/>{visibleCrop&&manualPupilPoints.map((point,index)=><span key={index} className="passport-pupil-marker" style={{left:((point.x-visibleCrop.x)/visibleCrop.w*100)+'%',top:((point.y-visibleCrop.y)/visibleCrop.h*100)+'%'}}>{index+1}</span>)}<div className="passport-guides"><i/><i/><b/><b/></div></div>:<div className="passport-empty"><strong>Choose a photo to get started</strong><p>Import a portrait or select one from your existing photo library.</p><button className="passport-primary" onClick={()=>fileRef.current?.click()}>Import photo</button></div>}
         </div>
         <div className="passport-photo-meta"><span>{photo?.name??'No photo selected'}</span><span>{validSize?fw+' × '+fh+' mm · 300 DPI output':'Enter valid dimensions'}</span></div>
         <p className="passport-disclaimer">Automatic pupil alignment is an estimate, not a document-authority certification. Review the crop before printing.</p>
