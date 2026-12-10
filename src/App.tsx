@@ -187,6 +187,7 @@ async function buildSheetPages(
   processedAt: Date,
   fillOrder: ExportFillOrder,
   includeJobCard: boolean,
+  customerPhoneNumber: string,
 ): Promise<SheetPagePayload[]> {
   const preset = PRESETS[presetKey]
   const pages: SheetPagePayload[] = []
@@ -229,7 +230,7 @@ async function buildSheetPages(
 
     let text: SheetPagePayload['text']
     if (includeJobCard) {
-      const jobCard = createExportJobCard(presetKey, layout, processedAt, pageReceivedAt)
+      const jobCard = createExportJobCard(presetKey, layout, processedAt, pageReceivedAt, customerPhoneNumber)
       const qr = await createExportJobCardQr()
       placedImages.push({
         buffer: await canvasToBytes(qr, 'image/png', 1),
@@ -291,6 +292,7 @@ function App() {
   const [exportAutoRotate, setExportAutoRotate] = useState(true)
   const [exportFillOrder, setExportFillOrder] = useState<ExportFillOrder>('columns-first')
   const [exportJobCard, setExportJobCard] = useState(true)
+  const [customerPhoneNumber, setCustomerPhoneNumber] = useState('')
   const [fillBlur, setFillBlur] = useState(false)
   const [exportGridOffsetX, setExportGridOffsetX] = useState(0)
   const [exportGridOffsetY, setExportGridOffsetY] = useState(0)
@@ -1445,6 +1447,7 @@ function App() {
               processedAt,
               exportFillOrder,
               exportJobCard,
+              customerPhoneNumber,
             ))
           } finally {
             releaseCanvases(pageImages)
@@ -1488,6 +1491,7 @@ function App() {
             exportFillOrder,
             exportJobCard,
             photos.slice(startIndex, startIndex + maxImagesPerPage).map((photo) => photo.receivedAt),
+            customerPhoneNumber,
           )
           buffers.push(await canvasToBytes(sheet, mime, 0.95))
         } finally {
@@ -1572,6 +1576,7 @@ function App() {
             processedAt,
             exportFillOrder,
             exportJobCard,
+            customerPhoneNumber,
           ))
         } finally {
           releaseCanvases(pageImages)
@@ -1933,6 +1938,10 @@ function App() {
           <main className="main-stage">
             <div className="stage-toolbar">
               <div className="stage-label">{stageLabel}</div>
+              <label className="customer-phone-field">
+                Customer phone number
+                <input type="tel" inputMode="tel" maxLength={30} placeholder="Optional" aria-label="Customer phone number for job card" value={customerPhoneNumber} onChange={(event) => setCustomerPhoneNumber(event.target.value)} />
+              </label>
               {cropMode ? (
                 <div className="crop-toolbar">
                   <div className="crop-aspect-list" aria-label="Crop aspect ratio">
@@ -2372,6 +2381,7 @@ function App() {
           onFillOrderChange={setExportFillOrder}
           includeJobCard={exportJobCard}
           onIncludeJobCardChange={setExportJobCard}
+          customerPhoneNumber={customerPhoneNumber}
           fillBlur={fillBlur}
           onFillBlurChange={setFillBlur}
           gridOffsetX={exportGridOffsetX}
