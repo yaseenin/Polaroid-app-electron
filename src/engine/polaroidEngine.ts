@@ -194,7 +194,7 @@ export function createExportJobCard(
       { text: 'Instagram: @bmsprints', x: textX, y: y + 190, fontSize: 22, bold: false },
       { text: 'Phone: 8015701204', x: textX, y: y + 226, fontSize: 22, bold: false },
       { text: 'Phone: 9790886917', x: textX, y: y + 262, fontSize: 22, bold: false },
-      ...(customerPhoneNumber.trim() ? [{ text: `Customer phone: ${customerPhoneNumber.trim()}`, x: textX, y: y + 288, fontSize: 18, bold: false }] : []),
+      ...(customerPhoneNumber.trim() ? [{ text: `Customer phone: ${customerPhoneNumber.trim()}`, x: textX, y: y + 286, fontSize: 16, bold: false }] : []),
     ],
   }
 }
