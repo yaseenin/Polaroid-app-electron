@@ -161,6 +161,7 @@ export function PassportStudio({photos,onAddPhotos,onClose}:{photos:Photo[];onAd
   const validQty=photos.length>0&&copyCounts.every(n=>Number.isInteger(n)&&n>=1&&n<=500)&&copyCounts.reduce((sum,n)=>sum+n,0)<=10000
   const totalCopies=validQty?copyCounts.reduce((sum,n)=>sum+n,0):0
   const flatCopies=useMemo(()=>{
+    if(!validQty)return []
     const remaining=copyCounts.slice()
     const copies:Array<{photoId:number;photoIndex:number;copyIndex:number}>=[]
     let copyIndex=0
@@ -170,7 +171,7 @@ export function PassportStudio({photos,onAddPhotos,onClose}:{photos:Photo[];onAd
       })
     }
     return copies
-  },[photos,quantityMode,qty,individualCounts])
+  },[photos,quantityMode,qty,individualCounts,validQty])
   const selectedPaper=PAPERS.find(p=>p.id===paperId)??PAPERS[0]
   const pw=orientation==='portrait'?selectedPaper.w:selectedPaper.h
   const ph=orientation==='portrait'?selectedPaper.h:selectedPaper.w
