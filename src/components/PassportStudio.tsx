@@ -370,7 +370,7 @@ export function PassportStudio({photos,onAddPhotos,onClose}:{photos:Photo[];onAd
 
   const alignSelectedPhotos=(alignment:'top'|'vertical-center'|'bottom'|'left'|'horizontal-center'|'right'|'center')=>{
     const pageStart=currentPage*layout.capacity
-    const items=Array.from(selectedSheetPhotos).filter(index=>index>=pageStart&&index<pageStart+layout.capacity).map(index=>({index,pos:positionsForPage(currentPage)[index-pageStart]})).filter(item=>item.pos)
+    const items=Array.from(selectedSheetPhotos).filter(index=>index>=pageStart&&index<pageStart+layout.capacity).map(index=>({index,pos:positionsForPage(currentPage)[index-pageStart]})).filter((item):item is {index:number;pos:{x:number;y:number}}=>!!item.pos)
     if(items.length<2){setStatus('Select at least two photos on this sheet. Hold Ctrl while clicking to select multiple photos.');return}
     const minX=Math.min(...items.map(item=>item.pos.x)),maxX=Math.max(...items.map(item=>item.pos.x+fw))
     const minY=Math.min(...items.map(item=>item.pos.y)),maxY=Math.max(...items.map(item=>item.pos.y+fh))
