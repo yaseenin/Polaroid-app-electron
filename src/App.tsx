@@ -38,6 +38,7 @@ import { isSuperseded, renderProcessedImageAsync } from './engine/renderProcesse
 import { CollageEditor } from './components/CollageEditor'
 import { ExportDialog } from './components/ExportDialog'
 import { ImpositionBuilder } from './components/ImpositionBuilder'
+import { PassportStudio } from './components/PassportStudio'
 import { SliderControl } from './components/SliderControl'
 
 import { useAutosave } from './hooks/useAutosave'
@@ -298,6 +299,7 @@ function App() {
   const [impositionDocument, setImpositionDocument] = useState<ImpositionDocument | null>(null)
   const [showImpositionBuilder, setShowImpositionBuilder] = useState(false)
   const [showCollageEditor, setShowCollageEditor] = useState(false)
+  const [showPassportStudio, setShowPassportStudio] = useState(false)
 
   /* ---- Editor UI state ---- */
   const [showOriginalPreview, setShowOriginalPreview] = useState(false)
@@ -1840,7 +1842,9 @@ function App() {
   const operationSummary = buildAdjustmentOperations(activeSettings)
   const stageLabel = activePhoto ? `${photos.length} photo${photos.length === 1 ? '' : 's'} | ${activePhoto.name}` : ''
 
-  return showCollageEditor ? (
+  return showPassportStudio ? (
+    <PassportStudio photos={photos} onAddPhotos={appendFiles} onClose={() => setShowPassportStudio(false)} />
+  ) : showCollageEditor ? (
     <CollageBoundary onClose={handleCloseCollageEditor}>
       <CollageEditor
         photos={photos}
@@ -1907,6 +1911,9 @@ function App() {
               <div className="tool-separator"></div>
               <button title="Polaroid Builder" className="tool-button" aria-label="Polaroid Builder" onClick={openExportDialog}>
                 <img className="tool-icon" src={polaroidIcon} alt="" />
+              </button>
+              <button title="Passport & Visa Studio" className="tool-button" aria-label="Passport & Visa Studio" onClick={() => setShowPassportStudio(true)}>
+                <span className="passport-tool-glyph">ID</span>
               </button>
               <button title="Imposition Builder" className="tool-button" aria-label="Imposition Builder" onClick={handleImpositionBuilder}>
                 <img className="tool-icon" src={imposeIcon} alt="" />
