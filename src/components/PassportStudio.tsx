@@ -80,7 +80,7 @@ function layoutFor(pw:number, ph:number, fw:number, fh:number, count:number, mar
   return {cols, rows, capacity, pages, positions, gapX, gapY}
 }
 
-function createPhotoCanvas(photo:Photo,fw:number,fh:number):Promise<HTMLCanvasElement> {
+function createPhotoCanvas(photo:Photo,fw:number,fh:number,zoom=1,pan={x:0,y:0}):Promise<HTMLCanvasElement> {
   return new Promise((resolve,reject)=>{
     const img=new Image();img.decoding='async'
     img.onload=()=>{
@@ -88,7 +88,7 @@ function createPhotoCanvas(photo:Photo,fw:number,fh:number):Promise<HTMLCanvasEl
       const ctx=canvas.getContext('2d')
       if(!ctx){reject(new Error('Unable to prepare photo '+photo.name));return}
       ctx.fillStyle='#fff';ctx.fillRect(0,0,canvas.width,canvas.height)
-      const rect=cropRect(img.naturalWidth,img.naturalHeight,fw/fh,1,{x:0,y:0})
+      const rect=cropRect(img.naturalWidth,img.naturalHeight,fw/fh,zoom,pan)
       ctx.imageSmoothingEnabled=true;ctx.imageSmoothingQuality='high'
       ctx.drawImage(img,rect.x,rect.y,rect.w,rect.h,0,0,canvas.width,canvas.height)
       resolve(canvas)
@@ -135,6 +135,8 @@ export function PassportStudio({photos,onAddPhotos,onClose}:{photos:Photo[];onAd
   const [quantityMode,setQuantityMode]=useState<'global'|'individual'>('global')
   const [individualCounts,setIndividualCounts]=useState<Record<number,string>>({})
   const [photoCanvases,setPhotoCanvases]=useState<Map<number,HTMLCanvasElement>>(new Map())
+  const [cropSettings,setCropSettings]=useState<Record<number,{zoom:number;pan:{x:number;y:number}}>>({})
+  const previousPhotoIdRef=useRef<number|null>(photos[0]?.id??null)
   const [zoom,setZoom]=useState(1)
   const [pan,setPan]=useState({x:0,y:0})
   const [image,setImage]=useState<HTMLImageElement|null>(null)
@@ -171,7 +173,7 @@ export function PassportStudio({photos,onAddPhotos,onClose}:{photos:Photo[];onAd
   const ratio=validSize?fw/fh:35/45
 
   useEffect(()=>{
-    if(!layout.capacity||!qty)return
+    if(!layout.capacity||!totalCopies)return
     const pageStart=currentPage*layout.capacity
     const pageEnd=Math.min(totalCopies,pageStart+layout.capacity)
     if(selectedSheetPhoto<pageStart||selectedSheetPhoto>=pageEnd)setSelectedSheetPhoto(pageStart)
@@ -183,12 +185,21 @@ export function PassportStudio({photos,onAddPhotos,onClose}:{photos:Photo[];onAd
   },[photos,photoId])
 
   useEffect(()=>{
+    if(photoId!==previousPhotoIdRef.current){
+      if(previousPhotoIdRef.current!==null)setCropSettings(current=>({...current,[previousPhotoIdRef.current as number]:{zoom,pan}}))
+      previousPhotoIdRef.current=photoId
+      const saved=photoId===null?undefined:cropSettings[photoId]
+      setZoom(saved?.zoom??1);setPan(saved?.pan??{x:0,y:0})
+    }
+  },[photoId])
+
+  useEffect(()=>{
     if(photos.length>previousPhotoCountRef.current&&photos.length>0)setPhotoId(photos[photos.length-1].id)
     previousPhotoCountRef.current=photos.length
   },[photos])
 
   useEffect(()=>{
-    setImage(null);setPan({x:0,y:0});setZoom(1)
+    setImage(null)
     if(!photo)return
     let cancelled=false
     const img=new Image();img.decoding='async'
@@ -199,12 +210,13 @@ export function PassportStudio({photos,onAddPhotos,onClose}:{photos:Photo[];onAd
   },[photo?.id,photo?.url])
 
   useEffect(()=>{
+    if(!validSize)return
     let cancelled=false
-    Promise.all(photos.map(async p=>[p.id,await createPhotoCanvas(p,fw,fh)] as const))
+    Promise.all(photos.map(async p=>[p.id,await createPhotoCanvas(p,fw,fh,cropSettings[p.id]?.zoom??1,cropSettings[p.id]?.pan??{x:0,y:0})] as const))
       .then(entries=>{if(!cancelled)setPhotoCanvases(new Map(entries))})
       .catch(error=>{if(!cancelled)setStatus(error instanceof Error?error.message:'Unable to prepare imported photos.')})
     return()=>{cancelled=true}
-  },[photos,fw,fh,validSize])
+  },[photos,fw,fh,validSize,cropSettings])
 
   useEffect(()=>{
     const canvas=cropRef.current
