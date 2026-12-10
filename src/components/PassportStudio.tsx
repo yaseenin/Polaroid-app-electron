@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState, type ChangeEvent, type MouseEvent, type PointerEvent } from 'react'
 import type { Photo } from '../types'
 import { getBridge, type SheetPagePayload } from '../lib/bridge'
+import { detectPupilCenters, type PupilCenters } from '../lib/passportFaceDetection'
 import './PassportStudio.css'
 
 const PRESETS = [
@@ -141,6 +142,9 @@ export function PassportStudio({photos,onAddPhotos,onClose}:{photos:Photo[];onAd
   const previousPhotoIdRef=useRef<number|null>(photos[0]?.id??null)
   const [zoom,setZoom]=useState(1)
   const [pan,setPan]=useState({x:0,y:0})
+  const [pupilTargetMm,setPupilTargetMm]=useState(10)
+  const [pupilPoints,setPupilPoints]=useState<{photoId:number;points:PupilCenters}|null>(null)
+  const [detectingPupils,setDetectingPupils]=useState(false)
   const [image,setImage]=useState<HTMLImageElement|null>(null)
   const [loading,setLoading]=useState(false)
   const [busy,setBusy]=useState(false)
@@ -210,6 +214,7 @@ export function PassportStudio({photos,onAddPhotos,onClose}:{photos:Photo[];onAd
   },[photos])
 
   useEffect(()=>{
+    setPupilPoints(null)
     setImage(null)
     if(!photo)return
     let cancelled=false
@@ -259,6 +264,45 @@ export function PassportStudio({photos,onAddPhotos,onClose}:{photos:Photo[];onAd
     })
     if(showCutMarks&&cutMarkStyle==='edge')edgeToEdgeCutMarks(ctx,layout.positions[currentPage]??[],fw,fh,scale)
   },[image,photoId,photoCanvases,flatCopies,fw,fh,pw,ph,layout,currentPage,validSize,validQty,zoom,pan,showCutMarks,cutMarkStyle,outlinedPhotos,outlineAllCopies,selectedSheetPhoto])
+
+  const applyPupilDistance=(points:PupilCenters,targetMm:number)=>{
+    if(!image||!validSize||!photoId)return
+    const distance=Math.hypot(points.right.x-points.left.x,points.right.y-points.left.y)
+    if(!Number.isFinite(distance)||distance<1){setStatus('Unable to calculate the pupil distance.');return}
+    const baseW=image.naturalWidth/image.naturalHeight>ratio?image.naturalHeight*ratio:image.naturalWidth
+    const nextZoom=targetMm*baseW/(distance*fw)
+    if(nextZoom<1||nextZoom>3){
+      setStatus('The selected photo cannot achieve '+targetMm+' mm pupil spacing within the current 1×–3× crop range. Adjust the photo size or use manual crop.')
+      return
+    }
+    const midpoint={x:(points.left.x+points.right.x)/2,y:(points.left.y+points.right.y)/2}
+    const cropW=baseW/nextZoom
+    const baseH=image.naturalWidth/image.naturalHeight>ratio?image.naturalHeight:image.naturalWidth/ratio
+    const cropH=baseH/nextZoom
+    const nextPan={
+      x:Math.max(-1,Math.min(1,2*(midpoint.x-image.naturalWidth/2)/(image.naturalWidth-cropW||1))),
+      y:Math.max(-1,Math.min(1,2*(midpoint.y-image.naturalHeight/2)/(image.naturalHeight-cropH||1))),
+    }
+    setZoom(nextZoom)
+    setPan(nextPan)
+    setCropSettings(current=>({...current,[photoId]:{zoom:nextZoom,pan:nextPan}}))
+    setStatus('Pupil centres aligned to '+targetMm.toFixed(1)+' mm. You can still fine-tune the crop manually.')
+  }
+
+  const autoAlignPupils=async()=>{
+    if(!image||!photoId||detectingPupils)return
+    setDetectingPupils(true)
+    setStatus('Detecting face and estimating pupil centres…')
+    try{
+      const points=await detectPupilCenters(image)
+      setPupilPoints({photoId,points})
+      applyPupilDistance(points,pupilTargetMm)
+    }catch(error){
+      setStatus(error instanceof Error?error.message:'Unable to detect pupil centres. Please position the crop manually.')
+    }finally{
+      setDetectingPupils(false)
+    }
+  }
 
   const onFiles=(event:ChangeEvent<HTMLInputElement>)=>{onAddPhotos(Array.from(event.target.files??[]));event.target.value=''}
   const pointerDown=(event:PointerEvent<HTMLDivElement>)=>{
@@ -412,7 +456,7 @@ export function PassportStudio({photos,onAddPhotos,onClose}:{photos:Photo[];onAd
           {presetId==='custom'?<div className="passport-dimensions"><label>Width (mm)<input type="number" min="10" max="100" step=".1" value={customW} onChange={e=>setCustomW(e.target.value)}/></label><label>Height (mm)<input type="number" min="10" max="100" step=".1" value={customH} onChange={e=>setCustomH(e.target.value)}/></label></div>:<div className="passport-spec"><strong>{fw} × {fh} mm</strong><span>{preset?.country} · {preset?.label.split('·')[0]}</span></div>}
           <div className="passport-guidance"><strong>Photo guidance</strong><p>{preset?.note??'Enter the exact dimensions required by the issuing authority.'}</p>{preset&&<a href={preset.source} target="_blank" rel="noreferrer">Official requirements ↗</a>}</div>
         </section>
-        <section><h2><span>02</span> Crop &amp; position</h2><div className="passport-zoom-label"><label htmlFor="passport-zoom">Zoom</label><output>{zoom.toFixed(2)}×</output></div><input id="passport-zoom" type="range" min="1" max="3" step=".01" value={zoom} onChange={e=>setZoom(Number(e.target.value))}/><p className="passport-help">Drag the photo to reposition it. The crop keeps the selected physical aspect ratio.</p><button className="passport-link" onClick={()=>{setZoom(1);setPan({x:0,y:0})}}>Reset crop position</button></section>
+        <section><h2><span>02</span> Crop &amp; position</h2><div className="passport-pupil-tools"><div className="passport-zoom-label"><label htmlFor="passport-pupil-distance">Pupil-to-pupil distance</label><output>{pupilTargetMm.toFixed(1)} mm</output></div><input id="passport-pupil-distance" type="range" min="5" max="20" step=".5" value={pupilTargetMm} onChange={e=>{const value=Number(e.target.value);setPupilTargetMm(value);if(pupilPoints?.photoId===photoId)applyPupilDistance(pupilPoints.points,value)}}/><button className="passport-secondary" disabled={!image||detectingPupils||!validSize} onClick={()=>void autoAlignPupils()}>{detectingPupils?"Detecting eyes…":"Detect pupils & auto-align"}</button><p className="passport-help">10 mm default. Face detection locates the eyes; OpenCV estimates pupil centres. Results depend on lighting, eye visibility and glasses.</p></div><div className="passport-zoom-label"><label htmlFor="passport-zoom">Zoom</label><output>{zoom.toFixed(2)}×</output></div><input id="passport-zoom" type="range" min="1" max="3" step=".01" value={zoom} onChange={e=>setZoom(Number(e.target.value))}/><p className="passport-help">Drag the photo to reposition it. The crop keeps the selected physical aspect ratio.</p><button className="passport-link" onClick={()=>{setZoom(1);setPan({x:0,y:0})}}>Reset crop position</button></section>
       </aside>
       <main className="passport-photo">
         <div className="passport-panel-title"><div><h2>Photo preparation</h2><p>Crop preview · Manual face positioning</p></div>{image&&<span className="passport-loaded">● Photo loaded</span>}</div>
@@ -420,7 +464,7 @@ export function PassportStudio({photos,onAddPhotos,onClose}:{photos:Photo[];onAd
           {loading?<div className="passport-empty">Loading photo…</div>:image?<div className="passport-crop-frame" style={{aspectRatio:String(fw)+' / '+String(fh)}} onPointerDown={pointerDown} onPointerMove={pointerMove} onPointerUp={pointerUp} onPointerCancel={pointerUp}><canvas ref={cropRef}/><div className="passport-guides"><i/><i/><b/><b/></div></div>:<div className="passport-empty"><strong>Choose a photo to get started</strong><p>Import a portrait or select one from your existing photo library.</p><button className="passport-primary" onClick={()=>fileRef.current?.click()}>Import photo</button></div>}
         </div>
         <div className="passport-photo-meta"><span>{photo?.name??'No photo selected'}</span><span>{validSize?fw+' × '+fh+' mm · 300 DPI output':'Enter valid dimensions'}</span></div>
-        <p className="passport-disclaimer">Guides assist manual positioning; they do not automatically detect faces or certify acceptance.</p>
+        <p className="passport-disclaimer">Automatic pupil alignment is an estimate, not a document-authority certification. Review the crop before printing.</p>
       </main>
       <aside className="passport-sheet">
         <div className="passport-panel-title"><div><h2>Print sheet</h2><p>Arrange and preview copies</p></div></div>
