@@ -178,7 +178,7 @@ export function PassportStudio({photos,onAddPhotos,onClose}:{photos:Photo[];onAd
   const marginY=paperId==='4x6'?SAFE_MARGIN_Y_4X6:MARGIN
   const requestedGap=Number(manualGap)
   const validGap=Number.isFinite(requestedGap)&&requestedGap>=0&&requestedGap<=20
-  const edgeToEdge=cutMarkStyle==='edge'
+  const edgeToEdge=showCutMarks&&cutMarkStyle==='edge'
   const layout=useMemo(()=>layoutFor(pw,ph,validSize?fw:35,validSize?fh:45,totalCopies,marginX,marginY,autoSpacing,validGap?requestedGap:GAP,edgeToEdge),[pw,ph,fw,fh,totalCopies,validSize,validQty,marginX,marginY,autoSpacing,validGap,requestedGap,edgeToEdge])
   const currentPage=Math.max(0,Math.min(page,layout.pages-1))
   const ratio=validSize?fw/fh:35/45
