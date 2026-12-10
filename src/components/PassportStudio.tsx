@@ -31,19 +31,53 @@ function cropRect(iw: number, ih: number, ratio: number, zoom: number, pan: {x:n
   return { x: Math.max(0, Math.min(iw-w, cx-w/2)), y: Math.max(0, Math.min(ih-h, cy-h/2)), w, h }
 }
 
-function layoutFor(pw:number, ph:number, fw:number, fh:number, count:number, marginX:number, marginY:number) {
-  const cols = Math.floor((pw - 2*marginX + GAP) / (fw + GAP))
-  const rows = Math.floor((ph - 2*marginY + GAP) / (fh + GAP))
+function layoutFor(pw:number, ph:number, fw:number, fh:number, count:number, marginX:number, marginY:number, autoSpacing:boolean, requestedGap:number) {
+  const usableW = pw - 2*marginX
+  const usableH = ph - 2*marginY
+  let cols = 0
+  let rows = 0
+  let gapX = requestedGap
+  let gapY = requestedGap
+
+  if (autoSpacing) {
+    const maxCols = Math.floor(usableW / fw)
+    const maxRows = Math.floor(usableH / fh)
+    const target = Math.min(count, maxCols * maxRows)
+    let bestExtra = Number.POSITIVE_INFINITY
+    let bestRatioDifference = Number.POSITIVE_INFINITY
+    const targetRatio = (usableW / usableH) / (fw / fh)
+    for (let candidateCols=1; candidateCols<=maxCols; candidateCols++) {
+      for (let candidateRows=1; candidateRows<=maxRows; candidateRows++) {
+        const capacity = candidateCols * candidateRows
+        if (capacity < target) continue
+        const ratioDifference = Math.abs(candidateCols / candidateRows - targetRatio)
+        if (capacity-target < bestExtra || (capacity-target === bestExtra && ratioDifference < bestRatioDifference)) {
+          cols = candidateCols
+          rows = candidateRows
+          bestExtra = capacity-target
+          bestRatioDifference = ratioDifference
+        }
+      }
+    }
+    gapX = cols>1 ? Math.max(0,(usableW-cols*fw)/(cols-1)) : 0
+    gapY = rows>1 ? Math.max(0,(usableH-rows*fh)/(rows-1)) : 0
+  } else {
+    cols = Math.floor((usableW + requestedGap) / (fw + requestedGap))
+    rows = Math.floor((usableH + requestedGap) / (fh + requestedGap))
+  }
+
   const capacity = Math.max(0, cols) * Math.max(0, rows)
   const pages = capacity ? Math.ceil(count / capacity) : 0
+  const offsetX = cols===1 ? marginX+(usableW-fw)/2 : marginX
+  const offsetY = rows===1 ? marginY+(usableH-fh)/2 : marginY
   const positions: Array<Array<{x:number;y:number}>> = []
   for (let page=0; page<pages; page++) {
     const list = []
     const pageCount = Math.min(capacity, count - page*capacity)
-    for (let i=0; i<pageCount; i++) list.push({x:marginX+(i%cols)*(fw+GAP), y:marginY+Math.floor(i/cols)*(fh+GAP)})
+    for (let i=0; i<pageCount; i++) list.push({x:offsetX+(i%cols)*(fw+gapX), y:offsetY+Math.floor(i/cols)*(fh+gapY)})
     positions.push(list)
   }
-  return {cols, rows, capacity, pages, positions}
+  return {cols, rows, capacity, pages, positions, gapX, gapY}
 }
 
 function cutMarks(ctx:CanvasRenderingContext2D,x:number,y:number,w:number,h:number,s:number) {
@@ -78,6 +112,8 @@ export function PassportStudio({photos,onAddPhotos,onClose}:{photos:Photo[];onAd
   const [status,setStatus]=useState('Choose a photo to begin.')
   const [page,setPage]=useState(0)
   const [showCutMarks,setShowCutMarks]=useState(true)
+  const [autoSpacing,setAutoSpacing]=useState(true)
+  const [manualGap,setManualGap]=useState('3')
   const [selectedSheetPhoto,setSelectedSheetPhoto]=useState(0)
   const [outlinedPhotos,setOutlinedPhotos]=useState<Set<number>>(new Set())
   const photo=photos.find(p=>p.id===photoId)
@@ -92,7 +128,9 @@ export function PassportStudio({photos,onAddPhotos,onClose}:{photos:Photo[];onAd
   const ph=orientation==='portrait'?selectedPaper.h:selectedPaper.w
   const marginX=paperId==='4x6'?SAFE_MARGIN_X_4X6:MARGIN
   const marginY=paperId==='4x6'?SAFE_MARGIN_Y_4X6:MARGIN
-  const layout=useMemo(()=>layoutFor(pw,ph,validSize?fw:35,validSize?fh:45,validQty?qty:0,marginX,marginY),[pw,ph,fw,fh,qty,validSize,validQty,marginX,marginY])
+  const requestedGap=Number(manualGap)
+  const validGap=Number.isFinite(requestedGap)&&requestedGap>=0&&requestedGap<=20
+  const layout=useMemo(()=>layoutFor(pw,ph,validSize?fw:35,validSize?fh:45,validQty?qty:0,marginX,marginY,autoSpacing,validGap?requestedGap:GAP),[pw,ph,fw,fh,qty,validSize,validQty,marginX,marginY,autoSpacing,validGap,requestedGap])
   const currentPage=Math.max(0,Math.min(page,layout.pages-1))
   const ratio=validSize?fw/fh:35/45
 
@@ -294,6 +332,8 @@ export function PassportStudio({photos,onAddPhotos,onClose}:{photos:Photo[];onAd
         <label>Orientation<select value={orientation} onChange={e=>{setOrientation(e.target.value as 'portrait'|'landscape');setPage(0)}}><option value="portrait">Portrait</option><option value="landscape">Landscape</option></select></label>
         <label>Number of photos<select value={count} onChange={e=>{setCount(e.target.value);setPage(0)}}>{[1,2,4,6,8,10,12,16,20,24].map(n=><option key={n} value={n}>{n} photos</option>)}<option value="custom">Custom number…</option></select></label>
         {count==='custom'&&<label>Custom count (1–500)<input type="number" min="1" max="500" value={customCount} onChange={e=>{setCustomCount(e.target.value);setPage(0)}}/></label>}
+        <div className="passport-sheet-options"><label><input type="checkbox" checked={autoSpacing} onChange={e=>setAutoSpacing(e.target.checked)}/> Auto spacing (fit photos to sheet)</label></div>
+        {!autoSpacing&&<label>Photo spacing (mm)<input type="number" min="0" max="20" step=".1" value={manualGap} onChange={e=>setManualGap(e.target.value)}/></label>}
         <div className="passport-sheet-options">
           <label><input type="checkbox" checked={showCutMarks} onChange={e=>setShowCutMarks(e.target.checked)}/> Cut marks</label>
           <label><input type="checkbox" checked={outlinedPhotos.has(selectedSheetPhoto)} disabled={selectedSheetPhoto>=qty||!layout.capacity} onChange={e=>setOutlinedPhotos(current=>{const next=new Set(current);if(e.target.checked)next.add(selectedSheetPhoto);else next.delete(selectedSheetPhoto);return next})}/> Outline photo {Math.min(selectedSheetPhoto+1,Math.max(1,qty))}</label>
