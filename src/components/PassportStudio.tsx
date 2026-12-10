@@ -137,7 +137,7 @@ export function PassportStudio({photos,onAddPhotos,onClose}:{photos:Photo[];onAd
     ;(layout.positions[currentPage]??[]).forEach(pos=>{
       const x=pos.x*scale,y=pos.y*scale,w=fw*scale,h=fh*scale
       ctx.drawImage(photoCanvas,x,y,w,h)
-      if(showPhotoOutline){ctx.save();ctx.strokeStyle='#222';ctx.lineWidth=Math.max(1,.6*scale);ctx.strokeRect(x,y,w,h);ctx.restore()}
+      if(showPhotoOutline){ctx.save();ctx.strokeStyle='#222';ctx.lineWidth=Math.max(1,.18*scale);ctx.strokeRect(x,y,w,h);ctx.restore()}
       if(showCutMarks)cutMarks(ctx,x,y,w,h,scale)
     })
   },[image,fw,fh,pw,ph,layout,currentPage,validSize,validQty,zoom,pan,showCutMarks,showPhotoOutline])
@@ -172,7 +172,7 @@ export function PassportStudio({photos,onAddPhotos,onClose}:{photos:Photo[];onAd
           add(x-o-l,y,x-o,y);add(x,y-o-l,x,y-o);add(x+w+o,y,x+w+o+l,y);add(x+w,y-o-l,x+w,y-o)
           add(x-o-l,y+h,x-o,y+h);add(x,y+h+o,x,y+h+o+l);add(x+w+o,y+h,x+w+o+l,y+h);add(x+w,y+h+o,x+w,y+h+o+l)
         }
-        if(showPhotoOutline){add(x,y,x+w,y,.6,'#222222');add(x+w,y,x+w,y+h,.6,'#222222');add(x+w,y+h,x,y+h,.6,'#222222');add(x,y+h,x,y,.6,'#222222')}
+        if(showPhotoOutline){add(x,y,x+w,y,.18*scale,'#222222');add(x+w,y,x+w,y+h,.18*scale,'#222222');add(x+w,y+h,x,y+h,.18*scale,'#222222');add(x,y+h,x,y,.18*scale,'#222222')}
       })
       return {width:px(pw),height:px(ph),images,lines}
     })
@@ -193,7 +193,7 @@ export function PassportStudio({photos,onAddPhotos,onClose}:{photos:Photo[];onAd
         positions.forEach(pos=>{
           const x=pos.x*scale,y=pos.y*scale,w=fw*scale,h=fh*scale
           ctx.drawImage(source,x,y,w,h)
-          if(showPhotoOutline){ctx.save();ctx.strokeStyle='#222';ctx.lineWidth=Math.max(1,.6*scale);ctx.strokeRect(x,y,w,h);ctx.restore()}
+          if(showPhotoOutline){ctx.save();ctx.strokeStyle='#222';ctx.lineWidth=Math.max(1,.18*scale);ctx.strokeRect(x,y,w,h);ctx.restore()}
           if(showCutMarks)cutMarks(ctx,x,y,w,h,scale)
         })
         const blob=await new Promise<Blob|null>(resolve=>canvas.toBlob(resolve,'image/png'))
