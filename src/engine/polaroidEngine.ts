@@ -168,6 +168,7 @@ export function createExportJobCard(
   layout: { sheetW: number; sheetH: number },
   processedAt: Date,
   receivedAt: Array<number | undefined> = [],
+  customerPhoneNumber = '',
 ): ExportJobCard {
   const x = layout.sheetW - JOB_CARD_EDGE_MARGIN - JOB_CARD_WIDTH
   const y = layout.sheetH - JOB_CARD_EDGE_MARGIN - JOB_CARD_HEIGHT
@@ -193,6 +194,7 @@ export function createExportJobCard(
       { text: 'Instagram: @bmsprints', x: textX, y: y + 190, fontSize: 22, bold: false },
       { text: 'Phone: 8015701204', x: textX, y: y + 226, fontSize: 22, bold: false },
       { text: 'Phone: 9790886917', x: textX, y: y + 262, fontSize: 22, bold: false },
+      ...(customerPhoneNumber.trim() ? [{ text: `Customer phone: ${customerPhoneNumber.trim()}`, x: textX, y: y + 288, fontSize: 18, bold: false }] : []),
     ],
   }
 }
@@ -213,8 +215,9 @@ export async function drawExportJobCard(
   layout: { sheetW: number; sheetH: number },
   processedAt: Date,
   receivedAt: Array<number | undefined> = [],
+  customerPhoneNumber = '',
 ): Promise<void> {
-  const card = createExportJobCard(presetKey, layout, processedAt, receivedAt)
+  const card = createExportJobCard(presetKey, layout, processedAt, receivedAt, customerPhoneNumber)
   const qr = await createExportJobCardQr()
   context.save()
   context.fillStyle = '#ffffff'
@@ -1086,6 +1089,7 @@ export async function renderSheet(
   fillOrder: ExportFillOrder = 'columns-first',
   includeJobCard = processedAt !== undefined,
   receivedAt: Array<number | undefined> = [],
+  customerPhoneNumber = '',
 ): Promise<HTMLCanvasElement> {
   const preset = PRESETS[presetKey]
   const layout = buildSheetLayout(preset, sourceImages.length || 1, paperSize, offset, orientation, includeJobCard)
@@ -1140,7 +1144,7 @@ export async function renderSheet(
   }
 
   if (includeJobCard && processedAt) {
-    await drawExportJobCard(context, presetKey, layout, processedAt, receivedAt)
+    await drawExportJobCard(context, presetKey, layout, processedAt, receivedAt, customerPhoneNumber)
   }
 
   return sheetCanvas
