@@ -30,6 +30,7 @@ type ExportDialogProps = {
   onFillOrderChange: (value: ExportFillOrder) => void
   includeJobCard: boolean
   onIncludeJobCardChange: (value: boolean) => void
+  customerPhoneNumber: string
   fillBlur: boolean
   onFillBlurChange: (value: boolean) => void
   gridOffsetX: number
@@ -63,6 +64,7 @@ export function ExportDialog({
   onFillOrderChange,
   includeJobCard,
   onIncludeJobCardChange,
+  customerPhoneNumber,
   fillBlur,
   onFillBlurChange,
   gridOffsetX,
@@ -183,6 +185,7 @@ export function ExportDialog({
             fillOrder,
             includeJobCard,
             pageReceivedAt,
+            customerPhoneNumber,
           )
           if (cancelled) return
           canvas.width = sheet.width
@@ -237,7 +240,7 @@ export function ExportDialog({
           context.stroke()
         }
         if (includeJobCard) {
-          await drawExportJobCard(context, preset, layout, processedAt, pageReceivedAt)
+          await drawExportJobCard(context, preset, layout, processedAt, pageReceivedAt, customerPhoneNumber)
         }
         setSheetSize({ width: canvas.width, height: canvas.height })
       } catch (error) {
@@ -278,6 +281,7 @@ export function ExportDialog({
     processedAt,
     fillOrder,
     includeJobCard,
+    customerPhoneNumber,
   ])
 
   return (
