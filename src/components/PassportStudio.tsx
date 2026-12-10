@@ -160,7 +160,17 @@ export function PassportStudio({photos,onAddPhotos,onClose}:{photos:Photo[];onAd
   const copyCounts=photos.map(p=>quantityMode==='global'?qty:Number(individualCounts[p.id]??'1'))
   const validQty=photos.length>0&&copyCounts.every(n=>Number.isInteger(n)&&n>=1&&n<=500)&&copyCounts.reduce((sum,n)=>sum+n,0)<=10000
   const totalCopies=validQty?copyCounts.reduce((sum,n)=>sum+n,0):0
-  const flatCopies=useMemo(()=>photos.flatMap((p,photoIndex)=>Array.from({length:Math.max(0,copyCounts[photoIndex]||0)},(_,copyIndex)=>({photoId:p.id,photoIndex,copyIndex}))),[photos,quantityMode,qty,individualCounts])
+  const flatCopies=useMemo(()=>{
+    const remaining=copyCounts.slice()
+    const copies:Array<{photoId:number;photoIndex:number;copyIndex:number}>=[]
+    let copyIndex=0
+    while(remaining.some(n=>n>0)){
+      photos.forEach((p,photoIndex)=>{
+        if(remaining[photoIndex]>0){copies.push({photoId:p.id,photoIndex,copyIndex:copyIndex++});remaining[photoIndex]--}
+      })
+    }
+    return copies
+  },[photos,quantityMode,qty,individualCounts])
   const selectedPaper=PAPERS.find(p=>p.id===paperId)??PAPERS[0]
   const pw=orientation==='portrait'?selectedPaper.w:selectedPaper.h
   const ph=orientation==='portrait'?selectedPaper.h:selectedPaper.w
