@@ -429,7 +429,7 @@ export function PassportStudio({photos,onAddPhotos,onClose}:{photos:Photo[];onAd
         {quantityMode==='global'?<>
           <label>Copies per photo<select value={count} onChange={e=>{setCount(e.target.value);setPage(0)}}>{[1,2,4,6,8,10,12,16,20,24].map(n=><option key={n} value={n}>{n} copies each</option>)}<option value="custom">Custom number…</option></select></label>
           {count==='custom'&&<label>Custom copies per photo (1–500)<input type="number" min="1" max="500" value={customCount} onChange={e=>{setCustomCount(e.target.value);setPage(0)}}/></label>}
-        </>:<div className="passport-photo-quantities"><strong>Copies for each imported photo</strong>{photos.map(p=><label key={p.id}>{p.name}<input type="number" min="1" max="500" value={individualCounts[p.id]??'1'} onChange={e=>{setIndividualCounts(current=>({...current,[p.id]:e.target.value}));setPage(0)}}/></label>)}</div>}}
+        </>:<div className="passport-photo-quantities"><strong>Copies for each imported photo</strong>{photos.map(p=><label key={p.id}>{p.name}<input type="number" min="1" max="500" value={individualCounts[p.id]??'1'} onChange={e=>{setIndividualCounts(current=>({...current,[p.id]:e.target.value}));setPage(0)}}/></label>)}</div>}
         <div className="passport-sheet-options"><label><input type="checkbox" checked={autoSpacing} onChange={e=>setAutoSpacing(e.target.checked)}/> Auto spacing (fit photos to sheet)</label></div>
         {!autoSpacing&&<label>Photo spacing (mm)<input type="number" min="0" max="20" step=".1" value={manualGap} onChange={e=>setManualGap(e.target.value)}/></label>}
         <div className="passport-sheet-options">
