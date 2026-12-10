@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState, type ChangeEvent, type PointerEvent } from 'react'
+import { useEffect, useMemo, useRef, useState, type ChangeEvent, type MouseEvent, type PointerEvent } from 'react'
 import type { Photo } from '../types'
 import { getBridge, type SheetPagePayload } from '../lib/bridge'
 import './PassportStudio.css'
@@ -78,7 +78,8 @@ export function PassportStudio({photos,onAddPhotos,onClose}:{photos:Photo[];onAd
   const [status,setStatus]=useState('Choose a photo to begin.')
   const [page,setPage]=useState(0)
   const [showCutMarks,setShowCutMarks]=useState(true)
-  const [showPhotoOutline,setShowPhotoOutline]=useState(false)
+  const [selectedSheetPhoto,setSelectedSheetPhoto]=useState(0)
+  const [outlinedPhotos,setOutlinedPhotos]=useState<Set<number>>(new Set())
   const photo=photos.find(p=>p.id===photoId)
   const preset=PRESETS.find(p=>p.id===presetId)
   const fw=presetId==='custom'?Number(customW):(preset?.width??35)
@@ -134,13 +135,15 @@ export function PassportStudio({photos,onAddPhotos,onClose}:{photos:Photo[];onAd
     canvas.width=Math.round(pw*scale);canvas.height=Math.round(ph*scale)
     const ctx=canvas.getContext('2d');if(!ctx)return
     ctx.fillStyle='#fff';ctx.fillRect(0,0,canvas.width,canvas.height)
-    ;(layout.positions[currentPage]??[]).forEach(pos=>{
+    ;(layout.positions[currentPage]??[]).forEach((pos,index)=>{
       const x=pos.x*scale,y=pos.y*scale,w=fw*scale,h=fh*scale
+      const photoIndex=currentPage*layout.capacity+index
       ctx.drawImage(photoCanvas,x,y,w,h)
-      if(showPhotoOutline){ctx.save();ctx.strokeStyle='#222';ctx.lineWidth=Math.max(1,.18*scale);ctx.strokeRect(x,y,w,h);ctx.restore()}
+      if(outlinedPhotos.has(photoIndex)){ctx.save();ctx.strokeStyle='#222';ctx.lineWidth=Math.max(1,.18*scale);ctx.strokeRect(x,y,w,h);ctx.restore()}
+      if(photoIndex===selectedSheetPhoto){ctx.save();ctx.strokeStyle='#4c9ffe';ctx.lineWidth=Math.max(2,1.5*scale);ctx.strokeRect(x,y,w,h);ctx.restore()}
       if(showCutMarks)cutMarks(ctx,x,y,w,h,scale)
     })
-  },[image,fw,fh,pw,ph,layout,currentPage,validSize,validQty,zoom,pan,showCutMarks,showPhotoOutline])
+  },[image,fw,fh,pw,ph,layout,currentPage,validSize,validQty,zoom,pan,showCutMarks,outlinedPhotos,selectedSheetPhoto])
 
   const onFiles=(event:ChangeEvent<HTMLInputElement>)=>{onAddPhotos(Array.from(event.target.files??[]));event.target.value=''}
   const pointerDown=(event:PointerEvent<HTMLDivElement>)=>{
@@ -154,6 +157,16 @@ export function PassportStudio({photos,onAddPhotos,onClose}:{photos:Photo[];onAd
     setPan({x:Math.max(-1,Math.min(1,d.pan.x-(event.clientX-d.x)/Math.max(1,b.width)*2)),y:Math.max(-1,Math.min(1,d.pan.y-(event.clientY-d.y)/Math.max(1,b.height)*2))})
   }
   const pointerUp=(event:PointerEvent<HTMLDivElement>)=>{if(dragRef.current?.id===event.pointerId)dragRef.current=null}
+  const selectSheetPhoto=(event:MouseEvent<HTMLCanvasElement>)=>{
+    const canvas=sheetRef.current
+    if(!canvas||!layout.capacity)return
+    const bounds=canvas.getBoundingClientRect()
+    const x=(event.clientX-bounds.left)*canvas.width/Math.max(1,bounds.width)
+    const y=(event.clientY-bounds.top)*canvas.height/Math.max(1,bounds.height)
+    const scale=900/Math.max(pw,ph)
+    const index=(layout.positions[currentPage]??[]).findIndex(pos=>x>=pos.x*scale&&x<=(pos.x+fw)*scale&&y>=pos.y*scale&&y<=(pos.y+fh)*scale)
+    if(index>=0)setSelectedSheetPhoto(currentPage*layout.capacity+index)
+  }
 
   const buildPages=async():Promise<SheetPagePayload[]>=>{
     const canvas=cropRef.current
@@ -161,18 +174,19 @@ export function PassportStudio({photos,onAddPhotos,onClose}:{photos:Photo[];onAd
     const blob=await new Promise<Blob|null>(resolve=>canvas.toBlob(resolve,'image/jpeg',.96))
     if(!blob)throw new Error('Unable to encode the prepared photo.')
     const buffer=await blob.arrayBuffer()
-    return layout.positions.map(positions=>{
+    return layout.positions.map((positions,pageIndex)=>{
       const scale=DPI/25.4
       const images=positions.map(pos=>({buffer,x:px(pos.x),y:px(pos.y),width:px(fw),height:px(fh)}))
       const lines:SheetPagePayload['lines']=[]
-      positions.forEach(pos=>{
+      positions.forEach((pos,index)=>{
+        const photoIndex=pageIndex*layout.capacity+index
         const x=pos.x*scale,y=pos.y*scale,w=fw*scale,h=fh*scale,o=.8*scale,l=2*scale
         const add=(x1:number,y1:number,x2:number,y2:number,width=.7,color='#555555')=>lines.push({x1,y1,x2,y2,width,color})
         if(showCutMarks){
           add(x-o-l,y,x-o,y);add(x,y-o-l,x,y-o);add(x+w+o,y,x+w+o+l,y);add(x+w,y-o-l,x+w,y-o)
           add(x-o-l,y+h,x-o,y+h);add(x,y+h+o,x,y+h+o+l);add(x+w+o,y+h,x+w+o+l,y+h);add(x+w,y+h+o,x+w,y+h+o+l)
         }
-        if(showPhotoOutline){add(x,y,x+w,y,.18*scale,'#222222');add(x+w,y,x+w,y+h,.18*scale,'#222222');add(x+w,y+h,x,y+h,.18*scale,'#222222');add(x,y+h,x,y,.18*scale,'#222222')}
+        if(outlinedPhotos.has(photoIndex)){add(x,y,x+w,y,.18*scale,'#222222');add(x+w,y,x+w,y+h,.18*scale,'#222222');add(x+w,y+h,x,y+h,.18*scale,'#222222');add(x,y+h,x,y,.18*scale,'#222222')}
       })
       return {width:px(pw),height:px(ph),images,lines}
     })
@@ -185,15 +199,17 @@ export function PassportStudio({photos,onAddPhotos,onClose}:{photos:Photo[];onAd
       const source=cropRef.current
       if(!source)throw new Error('The prepared photo is unavailable.')
       const buffers:ArrayBuffer[]=[]
-      for(const positions of layout.positions){
+      for(let pageIndex=0;pageIndex<layout.positions.length;pageIndex++){
+        const positions=layout.positions[pageIndex]
         const canvas=document.createElement('canvas');canvas.width=px(pw);canvas.height=px(ph)
         const ctx=canvas.getContext('2d');if(!ctx)throw new Error('Unable to create the print sheet.')
         ctx.fillStyle='#fff';ctx.fillRect(0,0,canvas.width,canvas.height)
         const scale=DPI/25.4
-        positions.forEach(pos=>{
+        positions.forEach((pos,index)=>{
           const x=pos.x*scale,y=pos.y*scale,w=fw*scale,h=fh*scale
+          const photoIndex=pageIndex*layout.capacity+index
           ctx.drawImage(source,x,y,w,h)
-          if(showPhotoOutline){ctx.save();ctx.strokeStyle='#222';ctx.lineWidth=Math.max(1,.18*scale);ctx.strokeRect(x,y,w,h);ctx.restore()}
+          if(outlinedPhotos.has(photoIndex)){ctx.save();ctx.strokeStyle='#222';ctx.lineWidth=Math.max(1,.18*scale);ctx.strokeRect(x,y,w,h);ctx.restore()}
           if(showCutMarks)cutMarks(ctx,x,y,w,h,scale)
         })
         const blob=await new Promise<Blob|null>(resolve=>canvas.toBlob(resolve,'image/png'))
@@ -273,10 +289,11 @@ export function PassportStudio({photos,onAddPhotos,onClose}:{photos:Photo[];onAd
         {count==='custom'&&<label>Custom count (1–500)<input type="number" min="1" max="500" value={customCount} onChange={e=>{setCustomCount(e.target.value);setPage(0)}}/></label>}
         <div className="passport-sheet-options">
           <label><input type="checkbox" checked={showCutMarks} onChange={e=>setShowCutMarks(e.target.checked)}/> Cut marks</label>
-          <label><input type="checkbox" checked={showPhotoOutline} onChange={e=>setShowPhotoOutline(e.target.checked)}/> Photo outline</label>
+          <label><input type="checkbox" checked={outlinedPhotos.has(selectedSheetPhoto)} disabled={selectedSheetPhoto>=qty||!layout.capacity} onChange={e=>setOutlinedPhotos(current=>{const next=new Set(current);if(e.target.checked)next.add(selectedSheetPhoto);else next.delete(selectedSheetPhoto);return next})}/> Outline photo {Math.min(selectedSheetPhoto+1,Math.max(1,qty))}</label>
         </div>
+        <p className="passport-help">Click a photo in the sheet preview to select it, then switch its outline on or off.</p>
         {paperId==='4x6'&&<p className="passport-help">4×6 safe margins: 42 px left/right · 55 px top/bottom at 300 DPI.</p>}
-        <div className="passport-sheet-preview">{image&&validSize&&validQty&&layout.capacity>0?<canvas ref={sheetRef}/>:<span>{layout.capacity===0?'This photo size does not fit on the selected paper.':'Select a photo and valid print settings.'}</span>}</div>
+        <div className="passport-sheet-preview">{image&&validSize&&validQty&&layout.capacity>0?<canvas ref={sheetRef} onClick={selectSheetPhoto} style={{cursor:'pointer'}}/>:<span>{layout.capacity===0?'This photo size does not fit on the selected paper.':'Select a photo and valid print settings.'}</span>}</div>
         <div className="passport-stats"><div><span>Fits per sheet</span><strong>{layout.capacity||'—'}</strong></div><div><span>Pages required</span><strong>{layout.pages||'—'}</strong></div></div>
         {layout.pages>1&&<div className="passport-page-nav"><button disabled={currentPage===0} onClick={()=>setPage(p=>Math.max(0,p-1))}>‹</button><span>Page {currentPage+1} of {layout.pages}</span><button disabled={currentPage>=layout.pages-1} onClick={()=>setPage(p=>Math.min(layout.pages-1,p+1))}>›</button></div>}
         <div className="passport-actions"><button className="passport-secondary" disabled={!image||!validSize||!validQty||!layout.capacity||busy} onClick={()=>void savePdf()}>Save PDF</button><button className="passport-secondary" disabled={!image||!validSize||!validQty||!layout.capacity||busy} onClick={()=>void savePng()}>Save PNG</button><button className="passport-primary" disabled={!image||!validSize||!validQty||!layout.capacity||busy} onClick={()=>void print()}>{busy?'Preparing…':'Print sheet'}</button></div>
