@@ -1,0 +1,234 @@
+import { useEffect, useMemo, useRef, useState, type ChangeEvent, type PointerEvent } from 'react'
+import type { Photo } from '../types'
+import { getBridge, type SheetPagePayload } from '../lib/bridge'
+import './PassportStudio.css'
+
+const PRESETS = [
+  { id: 'india', label: 'India Passport · 35 × 45 mm', country: 'India', width: 35, height: 45, note: 'Plain white background; frontal view with full face visible.', source: 'https://passportindia.gov.in/AppOnlineProject/pdf/ApplicationformInstructionBooklet-V3.0.pdf' },
+  { id: 'uk', label: 'UK Passport · 35 × 45 mm', country: 'United Kingdom', width: 35, height: 45, note: 'Head height: 29–34 mm, crown to chin; plain light-coloured background.', source: 'https://www.gov.uk/photos-for-passports/photo-requirements' },
+  { id: 'us', label: 'US Visa · 51 × 51 mm', country: 'United States', width: 51, height: 51, note: 'Head height: 25–35 mm; plain white or off-white background.', source: 'https://travel.state.gov/content/travel/en/us-visas/visa-information-resources/photos.html' },
+]
+const PAPERS = [
+  { id: '4x6', label: '4 × 6 inch', w: 101.6, h: 152.4 },
+  { id: '5x7', label: '5 × 7 inch', w: 127, h: 177.8 },
+  { id: 'a4', label: 'A4', w: 210, h: 297 },
+]
+const DPI = 300
+const MARGIN = 5
+const GAP = 3
+
+function px(mm: number) { return Math.round(mm / 25.4 * DPI) }
+
+function cropRect(iw: number, ih: number, ratio: number, zoom: number, pan: {x:number;y:number}) {
+  const baseW = iw / ih > ratio ? ih * ratio : iw
+  const baseH = iw / ih > ratio ? ih : iw / ratio
+  const w = baseW / zoom
+  const h = baseH / zoom
+  const cx = iw / 2 + pan.x * (iw - w) / 2
+  const cy = ih / 2 + pan.y * (ih - h) / 2
+  return { x: Math.max(0, Math.min(iw-w, cx-w/2)), y: Math.max(0, Math.min(ih-h, cy-h/2)), w, h }
+}
+
+function layoutFor(pw:number, ph:number, fw:number, fh:number, count:number) {
+  const cols = Math.floor((pw - 2*MARGIN + GAP) / (fw + GAP))
+  const rows = Math.floor((ph - 2*MARGIN + GAP) / (fh + GAP))
+  const capacity = Math.max(0, cols) * Math.max(0, rows)
+  const pages = capacity ? Math.ceil(count / capacity) : 0
+  const positions: Array<Array<{x:number;y:number}>> = []
+  for (let page=0; page<pages; page++) {
+    const list = []
+    const pageCount = Math.min(capacity, count - page*capacity)
+    for (let i=0; i<pageCount; i++) list.push({x:MARGIN+(i%cols)*(fw+GAP), y:MARGIN+Math.floor(i/cols)*(fh+GAP)})
+    positions.push(list)
+  }
+  return {cols, rows, capacity, pages, positions}
+}
+
+function cutMarks(ctx:CanvasRenderingContext2D,x:number,y:number,w:number,h:number,s:number) {
+  const o=.8*s, l=2*s
+  ctx.save(); ctx.strokeStyle='#555'; ctx.lineWidth=Math.max(1,.18*s); ctx.beginPath()
+  ctx.moveTo(x-o-l,y);ctx.lineTo(x-o,y);ctx.moveTo(x,y-o-l);ctx.lineTo(x,y-o)
+  ctx.moveTo(x+w+o,y);ctx.lineTo(x+w+o+l,y);ctx.moveTo(x+w,y-o-l);ctx.lineTo(x+w,y-o)
+  ctx.moveTo(x-o-l,y+h);ctx.lineTo(x-o,y+h);ctx.moveTo(x,y+h+o);ctx.lineTo(x,y+h+o+l)
+  ctx.moveTo(x+w+o,y+h);ctx.lineTo(x+w+o+l,y+h);ctx.moveTo(x+w,y+h+o);ctx.lineTo(x+w,y+h+o+l)
+  ctx.stroke();ctx.restore()
+}
+
+export function PassportStudio({photos,onAddPhotos,onClose}:{photos:Photo[];onAddPhotos:(files:File[])=>void;onClose:()=>void}) {
+  const fileRef=useRef<HTMLInputElement>(null)
+  const cropRef=useRef<HTMLCanvasElement>(null)
+  const sheetRef=useRef<HTMLCanvasElement>(null)
+  const dragRef=useRef<{id:number;x:number;y:number;pan:{x:number;y:number}}|null>(null)
+  const [photoId,setPhotoId]=useState<number|null>(photos[0]?.id??null)
+  const [presetId,setPresetId]=useState('india')
+  const [customW,setCustomW]=useState('35')
+  const [customH,setCustomH]=useState('45')
+  const [paperId,setPaperId]=useState('4x6')
+  const [orientation,setOrientation]=useState<'portrait'|'landscape'>('portrait')
+  const [count,setCount]=useState('8')
+  const [customCount,setCustomCount]=useState('8')
+  const [zoom,setZoom]=useState(1)
+  const [pan,setPan]=useState({x:0,y:0})
+  const [image,setImage]=useState<HTMLImageElement|null>(null)
+  const [loading,setLoading]=useState(false)
+  const [busy,setBusy]=useState(false)
+  const [status,setStatus]=useState('Choose a photo to begin.')
+  const [page,setPage]=useState(0)
+  const photo=photos.find(p=>p.id===photoId)
+  const preset=PRESETS.find(p=>p.id===presetId)
+  const fw=presetId==='custom'?Number(customW):(preset?.width??35)
+  const fh=presetId==='custom'?Number(customH):(preset?.height??45)
+  const validSize=Number.isFinite(fw)&&Number.isFinite(fh)&&fw>=10&&fh>=10&&fw<=100&&fh<=100
+  const qty=count==='custom'?Number(customCount):Number(count)
+  const validQty=Number.isInteger(qty)&&qty>=1&&qty<=500
+  const selectedPaper=PAPERS.find(p=>p.id===paperId)??PAPERS[0]
+  const pw=orientation==='portrait'?selectedPaper.w:selectedPaper.h
+  const ph=orientation==='portrait'?selectedPaper.h:selectedPaper.w
+  const layout=useMemo(()=>layoutFor(pw,ph,validSize?fw:35,validSize?fh:45,validQty?qty:0),[pw,ph,fw,fh,qty,validSize,validQty])
+  const currentPage=Math.max(0,Math.min(page,layout.pages-1))
+  const ratio=validSize?fw/fh:35/45
+
+  useEffect(()=>{
+    if(photoId===null&&photos.length)setPhotoId(photos[0].id)
+    else if(photoId!==null&&!photos.some(p=>p.id===photoId))setPhotoId(photos[0]?.id??null)
+  },[photos,photoId])
+
+  useEffect(()=>{
+    setImage(null);setPan({x:0,y:0});setZoom(1)
+    if(!photo)return
+    let cancelled=false
+    const img=new Image();img.decoding='async'
+    img.onload=()=>{if(!cancelled){setImage(img);setLoading(false);setStatus('Photo loaded. Drag to reposition and adjust zoom.')}}
+    img.onerror=()=>{if(!cancelled){setLoading(false);setStatus('Unable to load this photo.')}}
+    setLoading(true);img.src=photo.url
+    return()=>{cancelled=true}
+  },[photo?.id,photo?.url])
+
+  useEffect(()=>{
+    const canvas=cropRef.current
+    if(!canvas||!image||!validSize)return
+    canvas.width=px(fw);canvas.height=px(fh)
+    const ctx=canvas.getContext('2d');if(!ctx)return
+    ctx.fillStyle='#fff';ctx.fillRect(0,0,canvas.width,canvas.height)
+    const r=cropRect(image.naturalWidth,image.naturalHeight,ratio,zoom,pan)
+    ctx.imageSmoothingEnabled=true;ctx.imageSmoothingQuality='high'
+    ctx.drawImage(image,r.x,r.y,r.w,r.h,0,0,canvas.width,canvas.height)
+  },[image,fw,fh,ratio,zoom,pan,validSize])
+
+  useEffect(()=>{
+    const canvas=sheetRef.current,photoCanvas=cropRef.current
+    if(!canvas||!photoCanvas||!validSize||!validQty||!layout.capacity)return
+    const scale=900/Math.max(pw,ph)
+    canvas.width=Math.round(pw*scale);canvas.height=Math.round(ph*scale)
+    const ctx=canvas.getContext('2d');if(!ctx)return
+    ctx.fillStyle='#fff';ctx.fillRect(0,0,canvas.width,canvas.height)
+    ;(layout.positions[currentPage]??[]).forEach(pos=>{
+      const x=pos.x*scale,y=pos.y*scale,w=fw*scale,h=fh*scale
+      ctx.drawImage(photoCanvas,x,y,w,h);cutMarks(ctx,x,y,w,h,scale)
+    })
+  },[image,fw,fh,pw,ph,layout,currentPage,validSize,validQty,zoom,pan])
+
+  const onFiles=(event:ChangeEvent<HTMLInputElement>)=>{onAddPhotos(Array.from(event.target.files??[]));event.target.value=''}
+  const pointerDown=(event:PointerEvent<HTMLDivElement>)=>{
+    if(!image)return
+    event.currentTarget.setPointerCapture(event.pointerId)
+    dragRef.current={id:event.pointerId,x:event.clientX,y:event.clientY,pan}
+  }
+  const pointerMove=(event:PointerEvent<HTMLDivElement>)=>{
+    const d=dragRef.current;if(!d||d.id!==event.pointerId)return
+    const b=event.currentTarget.getBoundingClientRect()
+    setPan({x:Math.max(-1,Math.min(1,d.pan.x-(event.clientX-d.x)/Math.max(1,b.width)*2)),y:Math.max(-1,Math.min(1,d.pan.y-(event.clientY-d.y)/Math.max(1,b.height)*2))})
+  }
+  const pointerUp=(event:PointerEvent<HTMLDivElement>)=>{if(dragRef.current?.id===event.pointerId)dragRef.current=null}
+
+  const buildPages=async():Promise<SheetPagePayload[]>=>{
+    const canvas=cropRef.current
+    if(!canvas||!validSize||!validQty||!layout.capacity)throw new Error('The photo dimensions or sheet layout are invalid.')
+    const blob=await new Promise<Blob|null>(resolve=>canvas.toBlob(resolve,'image/jpeg',.96))
+    if(!blob)throw new Error('Unable to encode the prepared photo.')
+    const buffer=await blob.arrayBuffer()
+    return layout.positions.map(positions=>{
+      const scale=DPI/25.4
+      const images=positions.map(pos=>({buffer,x:px(pos.x),y:px(pos.y),width:px(fw),height:px(fh)}))
+      const lines:SheetPagePayload['lines']=[]
+      positions.forEach(pos=>{
+        const x=pos.x*scale,y=pos.y*scale,w=fw*scale,h=fh*scale,o=.8*scale,l=2*scale
+        const add=(x1:number,y1:number,x2:number,y2:number)=>lines.push({x1,y1,x2,y2,width:.7,color:'#555555'})
+        add(x-o-l,y,x-o,y);add(x,y-o-l,x,y-o);add(x+w+o,y,x+w+o+l,y);add(x+w,y-o-l,x+w,y-o)
+        add(x-o-l,y+h,x-o,y+h);add(x,y+h+o,x,y+h+o+l);add(x+w+o,y+h,x+w+o+l,y+h);add(x+w,y+h+o,x+w,y+h+o+l)
+      })
+      return {width:px(pw),height:px(ph),images,lines}
+    })
+  }
+
+  const savePdf=async()=>{
+    if(!image||!photo||busy)return
+    setBusy(true);setStatus('Preparing print-ready PDF…')
+    try{
+      const pages=await buildPages()
+      const result=await getBridge()?.saveExport?.({mime:'image/jpeg',defaultName:(photo.name.replace(/\\.[^.]+$/,'')||'passport')+'-photo-sheet.pdf',format:'pdf',dpi:DPI,pdfPages:pages})
+      if(!result)throw new Error('PDF export service is unavailable.')
+      if(result.canceled)setStatus('PDF export canceled.')
+      else if(!result.ok)throw new Error(result.error??'Unable to save PDF.')
+      else setStatus('PDF saved: '+(result.filePath??'complete'))
+    }catch(error){setStatus(error instanceof Error?error.message:'Unable to save PDF.')}
+    finally{setBusy(false)}
+  }
+  const print=async()=>{
+    if(!image||!photo||busy)return
+    setBusy(true);setStatus('Preparing print preview…')
+    try{
+      const pages=await buildPages()
+      const result=await getBridge()?.openPrintPreview?.({pages,dpi:DPI})
+      if(!result)throw new Error('Print preview service is unavailable.')
+      if(!result.ok)throw new Error(result.error??'Unable to open print preview.')
+      setStatus('Print preview opened.')
+    }catch(error){setStatus(error instanceof Error?error.message:'Unable to open print preview.')}
+    finally{setBusy(false)}
+  }
+  const changePreset=(id:string)=>{
+    setPresetId(id);setPage(0);setPan({x:0,y:0});setZoom(1)
+    const p=PRESETS.find(item=>item.id===id)
+    if(p){setCustomW(String(p.width));setCustomH(String(p.height))}
+  }
+
+  return <div className="passport-studio">
+    <input ref={fileRef} type="file" accept="image/jpeg,image/png,image/webp,image/heic,image/heif,.heic,.heif" multiple hidden onChange={onFiles}/>
+    <header className="passport-header">
+      <div className="passport-title"><button onClick={onClose} aria-label="Back">←</button><div><small>PHOTO PRODUCTION</small><h1>Passport &amp; Visa Studio</h1><p>Prepare ID photos and print multiple copies on one sheet.</p></div></div>
+      <div className="passport-header-actions"><button className="passport-secondary" onClick={()=>fileRef.current?.click()}>+ Add photos</button><button className="passport-secondary" onClick={onClose}>Close studio</button></div>
+    </header>
+    <div className="passport-workspace">
+      <aside className="passport-settings">
+        <section><h2><span>01</span> Photo &amp; format</h2>
+          <label>Source photo<select value={photoId??''} disabled={!photos.length} onChange={e=>setPhotoId(Number(e.target.value))}>{photos.length?photos.map(p=><option key={p.id} value={p.id}>{p.name}</option>):<option value="">No photos loaded</option>}</select></label>
+          <label>Country / document preset<select value={presetId} onChange={e=>changePreset(e.target.value)}><optgroup label="Verified common presets">{PRESETS.map(p=><option key={p.id} value={p.id}>{p.label}</option>)}</optgroup><option value="custom">Custom dimensions</option></select></label>
+          {presetId==='custom'?<div className="passport-dimensions"><label>Width (mm)<input type="number" min="10" max="100" step=".1" value={customW} onChange={e=>setCustomW(e.target.value)}/></label><label>Height (mm)<input type="number" min="10" max="100" step=".1" value={customH} onChange={e=>setCustomH(e.target.value)}/></label></div>:<div className="passport-spec"><strong>{fw} × {fh} mm</strong><span>{preset?.country} · {preset?.label.split('·')[0]}</span></div>}
+          <div className="passport-guidance"><strong>Photo guidance</strong><p>{preset?.note??'Enter the exact dimensions required by the issuing authority.'}</p>{preset&&<a href={preset.source} target="_blank" rel="noreferrer">Official requirements ↗</a>}</div>
+        </section>
+        <section><h2><span>02</span> Crop &amp; position</h2><div className="passport-zoom-label"><label htmlFor="passport-zoom">Zoom</label><output>{zoom.toFixed(2)}×</output></div><input id="passport-zoom" type="range" min="1" max="3" step=".01" value={zoom} onChange={e=>setZoom(Number(e.target.value))}/><p className="passport-help">Drag the photo to reposition it. The crop keeps the selected physical aspect ratio.</p><button className="passport-link" onClick={()=>{setZoom(1);setPan({x:0,y:0})}}>Reset crop position</button></section>
+      </aside>
+      <main className="passport-photo">
+        <div className="passport-panel-title"><div><h2>Photo preparation</h2><p>Crop preview · Manual face positioning</p></div>{image&&<span className="passport-loaded">● Photo loaded</span>}</div>
+        <div className="passport-crop-stage">
+          {loading?<div className="passport-empty">Loading photo…</div>:image?<div className="passport-crop-frame" style={{aspectRatio:String(fw)+' / '+String(fh)}} onPointerDown={pointerDown} onPointerMove={pointerMove} onPointerUp={pointerUp} onPointerCancel={pointerUp}><canvas ref={cropRef}/><div className="passport-guides"><i/><i/><b/><b/></div></div>:<div className="passport-empty"><strong>Choose a photo to get started</strong><p>Import a portrait or select one from your existing photo library.</p><button className="passport-primary" onClick={()=>fileRef.current?.click()}>Import photo</button></div>}
+        </div>
+        <div className="passport-photo-meta"><span>{photo?.name??'No photo selected'}</span><span>{validSize?fw+' × '+fh+' mm · 300 DPI output':'Enter valid dimensions'}</span></div>
+        <p className="passport-disclaimer">Guides assist manual positioning; they do not automatically detect faces or certify acceptance.</p>
+      </main>
+      <aside className="passport-sheet">
+        <div className="passport-panel-title"><div><h2>Print sheet</h2><p>Arrange and preview copies</p></div></div>
+        <label>Paper size<select value={paperId} onChange={e=>{setPaperId(e.target.value);setPage(0)}}>{PAPERS.map(p=><option key={p.id} value={p.id}>{p.label}</option>)}</select></label>
+        <label>Orientation<select value={orientation} onChange={e=>{setOrientation(e.target.value as 'portrait'|'landscape');setPage(0)}}><option value="portrait">Portrait</option><option value="landscape">Landscape</option></select></label>
+        <label>Number of photos<select value={count} onChange={e=>{setCount(e.target.value);setPage(0)}}>{[1,2,4,6,8,10,12,16,20,24].map(n=><option key={n} value={n}>{n} photos</option>)}<option value="custom">Custom number…</option></select></label>
+        {count==='custom'&&<label>Custom count (1–500)<input type="number" min="1" max="500" value={customCount} onChange={e=>{setCustomCount(e.target.value);setPage(0)}}/></label>}
+        <div className="passport-sheet-preview">{image&&validSize&&validQty&&layout.capacity>0?<canvas ref={sheetRef}/>:<span>{layout.capacity===0?'This photo size does not fit on the selected paper.':'Select a photo and valid print settings.'}</span>}</div>
+        <div className="passport-stats"><div><span>Fits per sheet</span><strong>{layout.capacity||'—'}</strong></div><div><span>Pages required</span><strong>{layout.pages||'—'}</strong></div></div>
+        {layout.pages>1&&<div className="passport-page-nav"><button disabled={currentPage===0} onClick={()=>setPage(p=>Math.max(0,p-1))}>‹</button><span>Page {currentPage+1} of {layout.pages}</span><button disabled={currentPage>=layout.pages-1} onClick={()=>setPage(p=>Math.min(layout.pages-1,p+1))}>›</button></div>}
+        <div className="passport-actions"><button className="passport-secondary" disabled={!image||!validSize||!validQty||!layout.capacity||busy} onClick={()=>void savePdf()}>Save PDF</button><button className="passport-primary" disabled={!image||!validSize||!validQty||!layout.capacity||busy} onClick={()=>void print()}>{busy?'Preparing…':'Print sheet'}</button></div>
+        <p className="passport-help">Cut marks included. Extra copies continue onto additional pages automatically.</p>
+      </aside>
+    </div>
+    <footer className="passport-status"><span>{status}</span><span>Passport &amp; Visa Studio</span></footer>
+  </div>
+}
