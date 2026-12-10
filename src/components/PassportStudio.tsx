@@ -438,7 +438,7 @@ export function PassportStudio({photos,onAddPhotos,onClose}:{photos:Photo[];onAd
         {showCutMarks&&<label>Cut mark style<select value={cutMarkStyle} onChange={e=>setCutMarkStyle(e.target.value as 'corner'|'edge')}><option value="corner">Corner marks</option><option value="edge">Edge-to-edge (imposition)</option></select></label>}
         <div className="passport-sheet-options">
           <label><input type="checkbox" checked={outlineAllCopies} onChange={e=>setOutlineAllCopies(e.target.checked)}/> Outline all copies</label>
-          <label><input type="checkbox" checked={outlinedPhotos.has(selectedSheetPhoto)} disabled={selectedSheetPhoto>=qty||!layout.capacity} onChange={e=>setOutlinedPhotos(current=>{const next=new Set(current);if(e.target.checked)next.add(selectedSheetPhoto);else next.delete(selectedSheetPhoto);return next})}/> Outline selected photo {Math.min(selectedSheetPhoto+1,Math.max(1,qty))}</label>
+          <label><input type="checkbox" checked={outlinedPhotos.has(selectedSheetPhoto)} disabled={selectedSheetPhoto>=totalCopies||!layout.capacity} onChange={e=>setOutlinedPhotos(current=>{const next=new Set(current);if(e.target.checked)next.add(selectedSheetPhoto);else next.delete(selectedSheetPhoto);return next})}/> Outline selected photo {Math.min(selectedSheetPhoto+1,Math.max(1,totalCopies))}</label>
         </div>
         <p className="passport-help">Click a photo in the sheet preview to select it, then switch its outline on or off.</p>
         {paperId==='4x6'&&<p className="passport-help">4×6 safe margins: 42 px left/right · 55 px top/bottom at 300 DPI.</p>}
