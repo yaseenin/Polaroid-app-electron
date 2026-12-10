@@ -116,6 +116,7 @@ export function PassportStudio({photos,onAddPhotos,onClose}:{photos:Photo[];onAd
   const [manualGap,setManualGap]=useState('3')
   const [selectedSheetPhoto,setSelectedSheetPhoto]=useState(0)
   const [outlinedPhotos,setOutlinedPhotos]=useState<Set<number>>(new Set())
+  const [outlineAllCopies,setOutlineAllCopies]=useState(false)
   const photo=photos.find(p=>p.id===photoId)
   const preset=PRESETS.find(p=>p.id===presetId)
   const fw=presetId==='custom'?Number(customW):(preset?.width??35)
@@ -184,7 +185,7 @@ export function PassportStudio({photos,onAddPhotos,onClose}:{photos:Photo[];onAd
       const x=pos.x*scale,y=pos.y*scale,w=fw*scale,h=fh*scale
       const photoIndex=currentPage*layout.capacity+index
       ctx.drawImage(photoCanvas,x,y,w,h)
-      if(outlinedPhotos.has(photoIndex)){ctx.save();ctx.strokeStyle='#222';ctx.lineWidth=Math.max(1,.18*scale);ctx.strokeRect(x,y,w,h);ctx.restore()}
+      if(outlineAllCopies||outlinedPhotos.has(photoIndex)){ctx.save();ctx.strokeStyle='#222';ctx.lineWidth=Math.max(1,.18*scale);ctx.strokeRect(x,y,w,h);ctx.restore()}
       if(photoIndex===selectedSheetPhoto){ctx.save();ctx.strokeStyle='#4c9ffe';ctx.lineWidth=Math.max(2,1.5*scale);ctx.strokeRect(x,y,w,h);ctx.restore()}
       if(showCutMarks)cutMarks(ctx,x,y,w,h,scale)
     })
@@ -231,7 +232,7 @@ export function PassportStudio({photos,onAddPhotos,onClose}:{photos:Photo[];onAd
           add(x-o-l,y,x-o,y);add(x,y-o-l,x,y-o);add(x+w+o,y,x+w+o+l,y);add(x+w,y-o-l,x+w,y-o)
           add(x-o-l,y+h,x-o,y+h);add(x,y+h+o,x,y+h+o+l);add(x+w+o,y+h,x+w+o+l,y+h);add(x+w,y+h+o,x+w,y+h+o+l)
         }
-        if(outlinedPhotos.has(photoIndex)){add(x,y,x+w,y,.18*scale,'#222222');add(x+w,y,x+w,y+h,.18*scale,'#222222');add(x+w,y+h,x,y+h,.18*scale,'#222222');add(x,y+h,x,y,.18*scale,'#222222')}
+        if(outlineAllCopies||outlinedPhotos.has(photoIndex)){add(x,y,x+w,y,.18*scale,'#222222');add(x+w,y,x+w,y+h,.18*scale,'#222222');add(x+w,y+h,x,y+h,.18*scale,'#222222');add(x,y+h,x,y,.18*scale,'#222222')}
       })
       return {width:px(pw),height:px(ph),images,lines}
     })
@@ -254,7 +255,7 @@ export function PassportStudio({photos,onAddPhotos,onClose}:{photos:Photo[];onAd
           const x=pos.x*scale,y=pos.y*scale,w=fw*scale,h=fh*scale
           const photoIndex=pageIndex*layout.capacity+index
           ctx.drawImage(source,x,y,w,h)
-          if(outlinedPhotos.has(photoIndex)){ctx.save();ctx.strokeStyle='#222';ctx.lineWidth=Math.max(1,.18*scale);ctx.strokeRect(x,y,w,h);ctx.restore()}
+          if(outlineAllCopies||outlinedPhotos.has(photoIndex)){ctx.save();ctx.strokeStyle='#222';ctx.lineWidth=Math.max(1,.18*scale);ctx.strokeRect(x,y,w,h);ctx.restore()}
           if(showCutMarks)cutMarks(ctx,x,y,w,h,scale)
         })
         const blob=await new Promise<Blob|null>(resolve=>canvas.toBlob(resolve,'image/png'))
@@ -336,7 +337,8 @@ export function PassportStudio({photos,onAddPhotos,onClose}:{photos:Photo[];onAd
         {!autoSpacing&&<label>Photo spacing (mm)<input type="number" min="0" max="20" step=".1" value={manualGap} onChange={e=>setManualGap(e.target.value)}/></label>}
         <div className="passport-sheet-options">
           <label><input type="checkbox" checked={showCutMarks} onChange={e=>setShowCutMarks(e.target.checked)}/> Cut marks</label>
-          <label><input type="checkbox" checked={outlinedPhotos.has(selectedSheetPhoto)} disabled={selectedSheetPhoto>=qty||!layout.capacity} onChange={e=>setOutlinedPhotos(current=>{const next=new Set(current);if(e.target.checked)next.add(selectedSheetPhoto);else next.delete(selectedSheetPhoto);return next})}/> Outline photo {Math.min(selectedSheetPhoto+1,Math.max(1,qty))}</label>
+          <label><input type="checkbox" checked={outlineAllCopies} onChange={e=>setOutlineAllCopies(e.target.checked)}/> Outline all copies</label>
+          <label><input type="checkbox" checked={outlinedPhotos.has(selectedSheetPhoto)} disabled={selectedSheetPhoto>=qty||!layout.capacity} onChange={e=>setOutlinedPhotos(current=>{const next=new Set(current);if(e.target.checked)next.add(selectedSheetPhoto);else next.delete(selectedSheetPhoto);return next})}/> Outline selected photo {Math.min(selectedSheetPhoto+1,Math.max(1,qty))}</label>
         </div>
         <p className="passport-help">Click a photo in the sheet preview to select it, then switch its outline on or off.</p>
         {paperId==='4x6'&&<p className="passport-help">4×6 safe margins: 42 px left/right · 55 px top/bottom at 300 DPI.</p>}
