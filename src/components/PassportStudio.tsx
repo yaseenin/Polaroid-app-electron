@@ -200,7 +200,7 @@ export function PassportStudio({photos,onAddPhotos,onClose}:{photos:Photo[];onAd
     const pageStart=currentPage*layout.capacity
     const pageEnd=Math.min(totalCopies,pageStart+layout.capacity)
     if(selectedSheetPhoto<pageStart||selectedSheetPhoto>=pageEnd)setSelectedSheetPhoto(pageStart)
-    setSelectedSheetPhotos(current=>new Set(Array.from(current).filter(index=>index>=pageStart&&index<pageEnd)))
+    setSelectedSheetPhotos(current=>{const next=new Set(Array.from(current).filter(index=>index>=pageStart&&index<pageEnd));return next.size?next:new Set([pageStart])})
   },[currentPage,layout.capacity,totalCopies,selectedSheetPhoto])
 
   useEffect(()=>{
@@ -383,6 +383,7 @@ export function PassportStudio({photos,onAddPhotos,onClose}:{photos:Photo[];onAd
     const positions=positionsForPage(currentPage)
     const maxCols=Math.max(1,Math.floor((pw-2*marginX+gap)/(fw+gap)))
     const maxRows=Math.max(1,Math.floor((ph-2*marginY+gap)/(fh+gap)))
+    if(maxCols*maxRows<items.length){setStatus('The selected spacing is too large to fit all selected photos on this sheet. Reduce spacing or select fewer photos.');return}
     const columns=arrangeDirection==='rows'?Math.min(maxCols,items.length):Math.ceil(items.length/Math.min(maxRows,items.length))
     const rows=arrangeDirection==='rows'?Math.ceil(items.length/columns):Math.min(maxRows,items.length)
     const gridW=columns*fw+(columns-1)*gap,gridH=rows*fh+(rows-1)*gap
