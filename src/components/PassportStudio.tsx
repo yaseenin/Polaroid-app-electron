@@ -59,6 +59,7 @@ export function PassportStudio({photos,onAddPhotos,onClose}:{photos:Photo[];onAd
   const cropRef=useRef<HTMLCanvasElement>(null)
   const sheetRef=useRef<HTMLCanvasElement>(null)
   const dragRef=useRef<{id:number;x:number;y:number;pan:{x:number;y:number}}|null>(null)
+  const previousPhotoCountRef=useRef(photos.length)
   const [photoId,setPhotoId]=useState<number|null>(photos[0]?.id??null)
   const [presetId,setPresetId]=useState('india')
   const [customW,setCustomW]=useState('35')
@@ -92,6 +93,11 @@ export function PassportStudio({photos,onAddPhotos,onClose}:{photos:Photo[];onAd
     if(photoId===null&&photos.length)setPhotoId(photos[0].id)
     else if(photoId!==null&&!photos.some(p=>p.id===photoId))setPhotoId(photos[0]?.id??null)
   },[photos,photoId])
+
+  useEffect(()=>{
+    if(photos.length>previousPhotoCountRef.current&&photos.length>0)setPhotoId(photos[photos.length-1].id)
+    previousPhotoCountRef.current=photos.length
+  },[photos])
 
   useEffect(()=>{
     setImage(null);setPan({x:0,y:0});setZoom(1)
@@ -179,7 +185,7 @@ export function PassportStudio({photos,onAddPhotos,onClose}:{photos:Photo[];onAd
         if(!blob)throw new Error('Unable to encode a PNG sheet.')
         buffers.push(await blob.arrayBuffer())
       }
-      const result=await getBridge()?.saveExport?.({buffers,mime:'image/png',defaultName:(photo.name.replace(/\\.[^.]+$/,'')||'passport')+'-photo-sheet.png',format:'png',dpi:DPI})
+      const result=await getBridge()?.saveExport?.({buffers,mime:'image/png',defaultName:(photo.name.replace(/\.[^.]+$/,'')||'passport')+'-photo-sheet.png',format:'png',dpi:DPI})
       if(!result)throw new Error('Image export service is unavailable.')
       if(result.canceled)setStatus('PNG export canceled.')
       else if(!result.ok)throw new Error(result.error??'Unable to save PNG sheets.')
@@ -193,7 +199,7 @@ export function PassportStudio({photos,onAddPhotos,onClose}:{photos:Photo[];onAd
     setBusy(true);setStatus('Preparing print-ready PDF…')
     try{
       const pages=await buildPages()
-      const result=await getBridge()?.saveExport?.({mime:'image/jpeg',defaultName:(photo.name.replace(/\\.[^.]+$/,'')||'passport')+'-photo-sheet.pdf',format:'pdf',dpi:DPI,pdfPages:pages})
+      const result=await getBridge()?.saveExport?.({mime:'image/jpeg',defaultName:(photo.name.replace(/\.[^.]+$/,'')||'passport')+'-photo-sheet.pdf',format:'pdf',dpi:DPI,pdfPages:pages})
       if(!result)throw new Error('PDF export service is unavailable.')
       if(result.canceled)setStatus('PDF export canceled.')
       else if(!result.ok)throw new Error(result.error??'Unable to save PDF.')
