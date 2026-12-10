@@ -381,8 +381,14 @@ export function PassportStudio({photos,onAddPhotos,onClose}:{photos:Photo[];onAd
     if(items.length<2){setStatus('Select at least two photos on this sheet. Hold Ctrl while clicking to select multiple photos.');return}
     if(!Number.isFinite(gap)||gap<0||gap>20){setStatus('Arrangement spacing must be between 0 and 20 mm.');return}
     const positions=positionsForPage(currentPage)
-    const startX=Math.min(...items.map(index=>positions[index-pageStart].x)),startY=Math.min(...items.map(index=>positions[index-pageStart].y))
-    setCustomSheetPositions(current=>{const next={...current};items.forEach((index,i)=>{next[index]=arrangeDirection==='rows'?{x:startX+i*(fw+gap),y:startY}:{x:startX,y:startY+i*(fh+gap)}});return next})
+    const maxCols=Math.max(1,Math.floor((pw-2*marginX+gap)/(fw+gap)))
+    const maxRows=Math.max(1,Math.floor((ph-2*marginY+gap)/(fh+gap)))
+    const columns=arrangeDirection==='rows'?Math.min(maxCols,items.length):Math.ceil(items.length/Math.min(maxRows,items.length))
+    const rows=arrangeDirection==='rows'?Math.ceil(items.length/columns):Math.min(maxRows,items.length)
+    const gridW=columns*fw+(columns-1)*gap,gridH=rows*fh+(rows-1)*gap
+    const minX=Math.min(...items.map(index=>positions[index-pageStart].x)),minY=Math.min(...items.map(index=>positions[index-pageStart].y))
+    const startX=Math.max(marginX,Math.min(pw-marginX-gridW,minX)),startY=Math.max(marginY,Math.min(ph-marginY-gridH,minY))
+    setCustomSheetPositions(current=>{const next={...current};items.forEach((index,i)=>{const col=arrangeDirection==='rows'?i%columns:Math.floor(i/rows),row=arrangeDirection==='rows'?Math.floor(i/columns):i%rows;next[index]={x:startX+col*(fw+gap),y:startY+row*(fh+gap)}});return next})
     setStatus('Arranged '+items.length+' selected photos in '+arrangeDirection+'.')
   }
 
