@@ -181,6 +181,7 @@ export function PassportStudio({photos,onAddPhotos,onClose}:{photos:Photo[];onAd
     })
     return copies
   },[photos,quantityMode,qty,individualCounts,validQty])
+  const copyLayoutKey=flatCopies.map(copy=>copy.photoId).join(',')
   const selectedPaper=PAPERS.find(p=>p.id===paperId)??PAPERS[0]
   const pw=orientation==='portrait'?selectedPaper.w:selectedPaper.h
   const ph=orientation==='portrait'?selectedPaper.h:selectedPaper.w
@@ -197,7 +198,7 @@ export function PassportStudio({photos,onAddPhotos,onClose}:{photos:Photo[];onAd
 
   useEffect(()=>{
     setCustomSheetPositions({})
-  },[flatCopies,pw,ph,fw,fh,layout.capacity])
+  },[copyLayoutKey,pw,ph,fw,fh,layout.capacity])
 
   useEffect(()=>{
     if(!layout.capacity||!totalCopies)return
@@ -216,6 +217,9 @@ export function PassportStudio({photos,onAddPhotos,onClose}:{photos:Photo[];onAd
     if(photoId!==previousPhotoIdRef.current){
       if(previousPhotoIdRef.current!==null)setCropSettings(current=>({...current,[previousPhotoIdRef.current as number]:{zoom,pan}}))
       previousPhotoIdRef.current=photoId
+      dragRef.current=null
+      setManualPupilSelection(false)
+      setManualPupilPoints([])
       const saved=photoId===null?undefined:cropSettings[photoId]
       setZoom(saved?.zoom??1);setPan(saved?.pan??{x:0,y:0})
     }
@@ -278,6 +282,12 @@ export function PassportStudio({photos,onAddPhotos,onClose}:{photos:Photo[];onAd
     if(showCutMarks&&cutMarkStyle==='edge')edgeToEdgeCutMarks(ctx,positionsForPage(currentPage),fw,fh,scale)
   },[image,photoId,photoCanvases,flatCopies,fw,fh,pw,ph,layout,currentPage,validSize,validQty,zoom,pan,showCutMarks,cutMarkStyle,outlinedPhotos,outlineAllCopies,selectedSheetPhoto,selectedSheetPhotos,customSheetPositions])
 
+  const updateActiveCrop=(nextZoom:number,nextPan:{x:number;y:number})=>{
+    setZoom(nextZoom)
+    setPan(nextPan)
+    if(photoId!==null)setCropSettings(current=>({...current,[photoId]:{zoom:nextZoom,pan:nextPan}}))
+  }
+
   const applyPupilDistance=(points:PupilCenters,targetMm:number)=>{
     if(!image||!validSize||!photoId)return
     const distance=Math.hypot(points.right.x-points.left.x,points.right.y-points.left.y)
@@ -296,9 +306,7 @@ export function PassportStudio({photos,onAddPhotos,onClose}:{photos:Photo[];onAd
       x:Math.max(-1,Math.min(1,2*(midpoint.x-image.naturalWidth/2)/(image.naturalWidth-cropW||1))),
       y:Math.max(-1,Math.min(1,2*(midpoint.y-image.naturalHeight/2)/(image.naturalHeight-cropH||1))),
     }
-    setZoom(nextZoom)
-    setPan(nextPan)
-    setCropSettings(current=>({...current,[photoId]:{zoom:nextZoom,pan:nextPan}}))
+    updateActiveCrop(nextZoom,nextPan)
     setStatus('Pupil centres aligned to '+targetMm.toFixed(1)+' mm. You can still fine-tune the crop manually.')
   }
 
@@ -347,7 +355,9 @@ export function PassportStudio({photos,onAddPhotos,onClose}:{photos:Photo[];onAd
     const b=event.currentTarget.getBoundingClientRect()
     setPan({x:Math.max(-1,Math.min(1,d.pan.x-(event.clientX-d.x)/Math.max(1,b.width)*2)),y:Math.max(-1,Math.min(1,d.pan.y-(event.clientY-d.y)/Math.max(1,b.height)*2))})
   }
-  const pointerUp=(event:PointerEvent<HTMLDivElement>)=>{if(dragRef.current?.id===event.pointerId)dragRef.current=null}
+  const pointerUp=(event:PointerEvent<HTMLDivElement>)=>{
+    if(dragRef.current?.id===event.pointerId){dragRef.current=null;if(photoId!==null)setCropSettings(current=>({...current,[photoId]:{zoom,pan}}))}
+  }
   const selectSheetPhoto=(event:MouseEvent<HTMLCanvasElement>)=>{
     const canvas=sheetRef.current
     if(!canvas||!layout.capacity)return
@@ -503,7 +513,7 @@ export function PassportStudio({photos,onAddPhotos,onClose}:{photos:Photo[];onAd
     finally{setBusy(false)}
   }
   const changePreset=(id:string)=>{
-    setPresetId(id);setPage(0);setPan({x:0,y:0});setZoom(1)
+    setPresetId(id);setPage(0);updateActiveCrop(1,{x:0,y:0})
     const p=PRESETS.find(item=>item.id===id)
     if(p){setCustomW(String(p.width));setCustomH(String(p.height))}
   }
@@ -522,7 +532,7 @@ export function PassportStudio({photos,onAddPhotos,onClose}:{photos:Photo[];onAd
           {presetId==='custom'?<div className="passport-dimensions"><label>Width (mm)<input type="number" min="10" max="100" step=".1" value={customW} onChange={e=>setCustomW(e.target.value)}/></label><label>Height (mm)<input type="number" min="10" max="100" step=".1" value={customH} onChange={e=>setCustomH(e.target.value)}/></label></div>:<div className="passport-spec"><strong>{fw} × {fh} mm</strong><span>{preset?.country} · {preset?.label.split('·')[0]}</span></div>}
           <div className="passport-guidance"><strong>Photo guidance</strong><p>{preset?.note??'Enter the exact dimensions required by the issuing authority.'}</p>{preset&&<a href={preset.source} target="_blank" rel="noreferrer">Official requirements ↗</a>}</div>
         </section>
-        <section><h2><span>02</span> Crop &amp; position</h2><div className="passport-pupil-tools"><div className="passport-zoom-label"><label htmlFor="passport-pupil-distance">Pupil-to-pupil distance</label><output>{pupilTargetMm.toFixed(1)} mm</output></div><input id="passport-pupil-distance" type="range" min="5" max="20" step=".5" value={pupilTargetMm} onChange={e=>{const value=Number(e.target.value);setPupilTargetMm(value);if(pupilPoints?.photoId===photoId)applyPupilDistance(pupilPoints.points,value)}}/><button className="passport-secondary" disabled={!image||detectingPupils||!validSize} onClick={()=>void autoAlignPupils()}>{detectingPupils?"Detecting eyes…":"Detect pupils & auto-align"}</button><p className="passport-help">10 mm default. Face detection locates the eyes; OpenCV estimates pupil centres. Results depend on lighting, eye visibility and glasses.</p>{manualPupilSelection&&<div className="passport-manual-prompt"><strong>Select pupils on the photo</strong><p>Click the centre of the first pupil, then the centre of the second pupil.</p><button className="passport-secondary" onClick={()=>{setManualPupilSelection(false);setManualPupilPoints([]);setStatus('Manual pupil selection canceled.')}}>Cancel manual selection</button></div>}{pupilPoints?.photoId===photoId&&<button className="passport-secondary" onClick={()=>{setPupilPoints(null);setManualPupilPoints([]);setManualPupilSelection(true);setStatus('Click the centre of the first pupil, then the second pupil.')}}>Select pupils manually / adjust points</button>}</div><div className="passport-zoom-label"><label htmlFor="passport-zoom">Zoom</label><output>{zoom.toFixed(2)}×</output></div><input id="passport-zoom" type="range" min="1" max="3" step=".01" value={zoom} onChange={e=>setZoom(Number(e.target.value))}/><p className="passport-help">Drag the photo to reposition it. The crop keeps the selected physical aspect ratio.</p><button className="passport-link" onClick={()=>{setZoom(1);setPan({x:0,y:0})}}>Reset crop position</button></section>
+        <section><h2><span>02</span> Crop &amp; position</h2><div className="passport-pupil-tools"><div className="passport-zoom-label"><label htmlFor="passport-pupil-distance">Pupil-to-pupil distance</label><output>{pupilTargetMm.toFixed(1)} mm</output></div><input id="passport-pupil-distance" type="range" min="5" max="20" step=".5" value={pupilTargetMm} onChange={e=>{const value=Number(e.target.value);setPupilTargetMm(value);if(pupilPoints?.photoId===photoId)applyPupilDistance(pupilPoints.points,value)}}/><button className="passport-secondary" disabled={!image||detectingPupils||!validSize} onClick={()=>void autoAlignPupils()}>{detectingPupils?"Detecting eyes…":"Detect pupils & auto-align"}</button><p className="passport-help">10 mm default. Face detection locates the eyes; OpenCV estimates pupil centres. Results depend on lighting, eye visibility and glasses.</p>{manualPupilSelection&&<div className="passport-manual-prompt"><strong>Select pupils on the photo</strong><p>Click the centre of the first pupil, then the centre of the second pupil.</p><button className="passport-secondary" onClick={()=>{setManualPupilSelection(false);setManualPupilPoints([]);setStatus('Manual pupil selection canceled.')}}>Cancel manual selection</button></div>}{pupilPoints?.photoId===photoId&&<button className="passport-secondary" onClick={()=>{setPupilPoints(null);setManualPupilPoints([]);setManualPupilSelection(true);setStatus('Click the centre of the first pupil, then the second pupil.')}}>Select pupils manually / adjust points</button>}</div><div className="passport-zoom-label"><label htmlFor="passport-zoom">Zoom</label><output>{zoom.toFixed(2)}×</output></div><input id="passport-zoom" type="range" min="1" max="3" step=".01" value={zoom} onChange={e=>updateActiveCrop(Number(e.target.value),pan)}/><p className="passport-help">Drag the photo to reposition it. The crop keeps the selected physical aspect ratio.</p><button className="passport-link" onClick={()=>updateActiveCrop(1,{x:0,y:0})}>Reset crop position</button></section>
       </aside>
       <main className="passport-photo">
         <div className="passport-panel-title"><div><h2>Photo preparation</h2><p>Crop preview · Manual face positioning</p></div>{image&&<span className="passport-loaded">● Photo loaded</span>}</div>
