@@ -1366,7 +1366,7 @@ function App() {
           }
         }
         processed = await renderProcessedImageAsync(source, settingsByPhoto[photo.id] ?? NEUTRAL_SETTINGS, {
-          channel: 'export',
+          channel: preview ? 'preview' : 'export',
         })
         cropped = appliedCrop ? createCroppedCanvas(processed, appliedCrop) : processed
 
