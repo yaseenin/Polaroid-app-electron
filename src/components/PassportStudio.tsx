@@ -312,13 +312,17 @@ export function PassportStudio({photos,onAddPhotos,onClose}:{photos:Photo[];onAd
   }
 
   const autoAlignPupils=async()=>{
-    if(!image||!photoId||detectingPupils)return
+    if(!image||photoId===null||detectingPupils)return
+    const sourcePhotoId=photoId
+    const sourceImage=image
+    const targetMm=pupilTargetMm
     setDetectingPupils(true)
     setStatus('Detecting face and estimating pupil centres…')
     try{
-      const points=await detectPupilCenters(image)
-      setPupilPointsByPhoto(current=>({...current,[photoId]:points}))
-      applyPupilDistance(points,pupilTargetMm)
+      const points=await detectPupilCenters(sourceImage)
+      if(previousPhotoIdRef.current!==sourcePhotoId)return
+      setPupilPointsByPhoto(current=>({...current,[sourcePhotoId]:points}))
+      applyPupilDistance(points,targetMm)
     }catch(error){
       setManualPupilPoints([])
       setManualPupilSelection(true)
