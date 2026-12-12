@@ -422,7 +422,7 @@ export function PassportStudio({photos,settingsByPhoto,onAddPhotos,onClose}:{pho
 
   const arrangeSelectedPhotos=(direction: 'rows'|'columns'=arrangeDirection)=>{
     const pageStart=currentPage*layout.capacity
-    const items=Array.from(selectedSheetPhotos).filter(index=>index>=pageStart&&index<pageStart+layout.capacity).sort((a,b)=>a-b)
+    const items=Array.from(selectedSheetPhotos).filter(index=>index>=pageStart&&index<pageStart+layout.capacity).sort((a,b)=>{const copyA=flatCopies[a],copyB=flatCopies[b];if(!copyA||!copyB)return a-b;return direction==='rows'?(copyA.copyIndex-copyB.copyIndex||copyA.photoIndex-copyB.photoIndex):(copyA.photoIndex-copyB.photoIndex||copyA.copyIndex-copyB.copyIndex)})
     const gap=Number(arrangeGap)
     if(items.length<2){setStatus('Select at least two photos on this sheet. Hold Ctrl while clicking to select multiple photos.');return}
     if(!Number.isFinite(gap)||gap<0||gap>20){setStatus('Arrangement spacing must be between 0 and 20 mm.');return}
