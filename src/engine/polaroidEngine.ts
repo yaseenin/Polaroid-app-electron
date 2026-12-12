@@ -191,10 +191,9 @@ export function createExportJobCard(
       { text: formatReceivedDate(receivedAt), x: textX, y: y + 82, fontSize: 24, bold: false },
       { text: `Processed: ${formatProcessedDate(processedAt)}`, x: textX, y: y + 118, fontSize: 24, bold: false },
       { text: `Polaroid type: ${PRESETS[presetKey].label}`, x: textX, y: y + 154, fontSize: 24, bold: false },
-      { text: 'Instagram: @bmsprints', x: textX, y: y + 190, fontSize: 22, bold: false },
       { text: 'Phone: 8015701204', x: textX, y: y + 226, fontSize: 22, bold: false },
       { text: 'Phone: 9790886917', x: textX, y: y + 262, fontSize: 22, bold: false },
-      ...(customerPhoneNumber.trim() ? [{ text: `Customer phone: ${customerPhoneNumber.trim()}`, x: textX, y: y + 286, fontSize: 16, bold: false }] : []),
+      ...(customerPhoneNumber.trim() ? [{ text: `Customer phone: ${customerPhoneNumber.trim()}`, x: textX, y: y + 286, fontSize: 22, bold: false }] : []),
     ],
   }
 }
@@ -1109,7 +1108,7 @@ export async function renderSheet(
   const { cols: usedCols, rows: usedRows } = getSheetGridDimensions(sourceImages.length, layout, fillOrder)
 
   for (let index = 0; index < sourceImages.length; index += 1) {
-    const { col, row } = getSheetCell(index, layout, fillOrder)
+    const { col, row } = getSheetCell(index, { cols: usedCols, rows: usedRows }, fillOrder)
     const x = layout.marginX + col * preset.frameW
     const y = layout.marginY + row * preset.frameH
     const card = await renderPolaroidCard(sourceImages[index], presetKey, settings, autoRotate)

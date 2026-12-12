@@ -201,7 +201,7 @@ async function buildSheetPages(
     const gridH = usedRows * preset.frameH
     const placedImages = await Promise.all(
       pageImages.map(async (image, index) => {
-        const { col, row } = getSheetCell(index, layout, fillOrder)
+        const { col, row } = getSheetCell(index, { cols: usedCols, rows: usedRows }, fillOrder)
         return {
           buffer: await canvasToBytes(image, 'image/jpeg', 0.95),
           x: layout.marginX + col * preset.frameW + preset.offsetX,

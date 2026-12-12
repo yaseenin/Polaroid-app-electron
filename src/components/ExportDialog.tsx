@@ -88,6 +88,11 @@ export function ExportDialog({
   const [previewLoading, setPreviewLoading] = useState(false)
   const [processedAt] = useState(() => new Date())
 
+  const previewPhotosKey = JSON.stringify(photos.map(({ id, url, receivedAt }) => [id, url, receivedAt]))
+  // Thumbnail-only photo replacements should not restart an in-progress sheet render.
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  const previewPhotos = useMemo(() => photos, [previewPhotosKey])
+
   // Keeps the latest offset values so auto-repeat intervals never read stale state.
   const offsetRef = useRef({ x: gridOffsetX, y: gridOffsetY })
   offsetRef.current = { x: gridOffsetX, y: gridOffsetY }
@@ -153,7 +158,7 @@ export function ExportDialog({
 
   useEffect(() => {
     const canvas = canvasRef.current
-    if (!canvas || photos.length === 0) return
+    if (!canvas || previewPhotos.length === 0) return
 
     let cancelled = false
     setPreviewLoading(true)
@@ -162,7 +167,7 @@ export function ExportDialog({
       const cards: HTMLCanvasElement[] = []
       try {
         const startIndex = currentPage * maxImagesPerPage
-        const pagePhotos = photos.slice(startIndex, startIndex + maxImagesPerPage)
+        const pagePhotos = previewPhotos.slice(startIndex, startIndex + maxImagesPerPage)
         const pageReceivedAt = pagePhotos.map((photo) => photo.receivedAt)
         const base = PRESETS[preset]
         for (const photo of pagePhotos) {
@@ -207,7 +212,7 @@ export function ExportDialog({
         context.fillRect(0, 0, canvas.width, canvas.height)
 
         cards.forEach((card, index) => {
-          const { col, row } = getSheetCell(index, layout, fillOrder)
+          const { col, row } = getSheetCell(index, { cols: usedCols, rows: usedRows }, fillOrder)
           context.drawImage(
             card,
             layout.marginX + col * base.frameW + base.offsetX,
@@ -265,7 +270,7 @@ export function ExportDialog({
       cancelled = true
     }
   }, [
-    photos,
+    previewPhotos,
     preset,
     paperSize,
     orientation,
