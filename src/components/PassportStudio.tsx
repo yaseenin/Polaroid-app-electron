@@ -301,7 +301,7 @@ export function PassportStudio({photos,settingsByPhoto,onAddPhotos,onClose}:{pho
       if(showCutMarks&&cutMarkStyle==='corner')cutMarks(ctx,x,y,w,h,scale)
     })
     if(showCutMarks&&cutMarkStyle==='edge')edgeToEdgeCutMarks(ctx,positionsForPage(currentPage),fw,fh,scale)
-  },[image,photoId,photoCanvases,flatCopies,fw,fh,pw,ph,layout,currentPage,validSize,validQty,zoom,pan,showCutMarks,cutMarkStyle,outlinedPhotos,outlineAllCopies,selectedSheetPhoto,selectedSheetPhotos,customSheetPositions])
+  },[image,processedImage,photoId,photoCanvases,flatCopies,fw,fh,pw,ph,layout,currentPage,validSize,validQty,zoom,pan,showCutMarks,cutMarkStyle,outlinedPhotos,outlineAllCopies,selectedSheetPhoto,selectedSheetPhotos,customSheetPositions])
 
   const updateActiveCrop=(nextZoom:number,nextPan:{x:number;y:number})=>{
     setZoom(nextZoom)
