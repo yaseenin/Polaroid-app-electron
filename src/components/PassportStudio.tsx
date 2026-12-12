@@ -1,5 +1,7 @@
 import { useEffect, useMemo, useRef, useState, type ChangeEvent, type MouseEvent, type PointerEvent } from 'react'
 import type { Photo } from '../types'
+import { NEUTRAL_SETTINGS, type AdjustmentSettings } from '../engine/polaroidEngine'
+import { renderProcessedImageAsync } from '../engine/renderProcessed'
 import { getBridge, type SheetPagePayload } from '../lib/bridge'
 import { detectPupilCenters, type PupilCenters } from '../lib/passportFaceDetection'
 import './PassportStudio.css'
@@ -83,18 +85,23 @@ function layoutFor(pw:number, ph:number, fw:number, fh:number, count:number, mar
   return {cols, rows, capacity, pages, positions, gapX, gapY}
 }
 
-function createPhotoCanvas(photo:Photo,fw:number,fh:number,zoom=1,pan={x:0,y:0}):Promise<HTMLCanvasElement> {
+function createPhotoCanvas(photo:Photo,fw:number,fh:number,settings:AdjustmentSettings,zoom=1,pan={x:0,y:0}):Promise<HTMLCanvasElement> {
   return new Promise((resolve,reject)=>{
     const img=new Image();img.decoding='async'
-    img.onload=()=>{
-      const canvas=document.createElement('canvas');canvas.width=px(fw);canvas.height=px(fh)
-      const ctx=canvas.getContext('2d')
-      if(!ctx){reject(new Error('Unable to prepare photo '+photo.name));return}
-      ctx.fillStyle='#fff';ctx.fillRect(0,0,canvas.width,canvas.height)
-      const rect=cropRect(img.naturalWidth,img.naturalHeight,fw/fh,zoom,pan)
-      ctx.imageSmoothingEnabled=true;ctx.imageSmoothingQuality='high'
-      ctx.drawImage(img,rect.x,rect.y,rect.w,rect.h,0,0,canvas.width,canvas.height)
-      resolve(canvas)
+    img.onload=async()=>{
+      let processed:HTMLCanvasElement|null=null
+      try{
+        processed=await renderProcessedImageAsync(img,settings,{channel:'export'})
+        const canvas=document.createElement('canvas');canvas.width=px(fw);canvas.height=px(fh)
+        const ctx=canvas.getContext('2d')
+        if(!ctx){reject(new Error('Unable to prepare photo '+photo.name));return}
+        ctx.fillStyle='#fff';ctx.fillRect(0,0,canvas.width,canvas.height)
+        const rect=cropRect(img.naturalWidth,img.naturalHeight,fw/fh,zoom,pan)
+        ctx.imageSmoothingEnabled=true;ctx.imageSmoothingQuality='high'
+        ctx.drawImage(processed,rect.x,rect.y,rect.w,rect.h,0,0,canvas.width,canvas.height)
+        resolve(canvas)
+      }catch(error){reject(error instanceof Error?error:new Error('Unable to process photo '+photo.name))}
+      finally{if(processed){processed.width=0;processed.height=0}}
     }
     img.onerror=()=>reject(new Error('Unable to load photo '+photo.name))
     img.src=photo.url
@@ -121,7 +128,7 @@ function edgeToEdgeCutMarks(ctx:CanvasRenderingContext2D,positions:Array<{x:numb
   ctx.stroke();ctx.restore()
 }
 
-export function PassportStudio({photos,onAddPhotos,onClose}:{photos:Photo[];onAddPhotos:(files:File[])=>void;onClose:()=>void}) {
+export function PassportStudio({photos,settingsByPhoto,onAddPhotos,onClose}:{photos:Photo[];settingsByPhoto:Record<number,AdjustmentSettings>;onAddPhotos:(files:File[])=>void;onClose:()=>void}) {
   const fileRef=useRef<HTMLInputElement>(null)
   const cropRef=useRef<HTMLCanvasElement>(null)
   const sheetRef=useRef<HTMLCanvasElement>(null)
@@ -148,6 +155,7 @@ export function PassportStudio({photos,onAddPhotos,onClose}:{photos:Photo[];onAd
   const [manualPupilSelection,setManualPupilSelection]=useState(false)
   const [manualPupilPoints,setManualPupilPoints]=useState<Array<{x:number;y:number}>>([])
   const [image,setImage]=useState<HTMLImageElement|null>(null)
+  const [processedImage,setProcessedImage]=useState<HTMLCanvasElement|null>(null)
   const [loading,setLoading]=useState(false)
   const [busy,setBusy]=useState(false)
   const [status,setStatus]=useState('Choose a photo to begin.')
@@ -246,22 +254,33 @@ export function PassportStudio({photos,onAddPhotos,onClose}:{photos:Photo[];onAd
   useEffect(()=>{
     if(!validSize)return
     let cancelled=false
-    Promise.all(photos.map(async p=>[p.id,await createPhotoCanvas(p,fw,fh,cropSettings[p.id]?.zoom??1,cropSettings[p.id]?.pan??{x:0,y:0})] as const))
+    Promise.all(photos.map(async p=>[p.id,await createPhotoCanvas(p,fw,fh,settingsByPhoto[p.id]??NEUTRAL_SETTINGS,cropSettings[p.id]?.zoom??1,cropSettings[p.id]?.pan??{x:0,y:0})] as const))
       .then(entries=>{if(!cancelled)setPhotoCanvases(new Map(entries))})
       .catch(error=>{if(!cancelled)setStatus(error instanceof Error?error.message:'Unable to prepare imported photos.')})
     return()=>{cancelled=true}
-  },[photos,fw,fh,validSize,cropSettings])
+  },[photos,fw,fh,validSize,cropSettings,settingsByPhoto])
+
+  useEffect(()=>{
+    if(!image){setProcessedImage(null);return}
+    let cancelled=false
+    const settings=photoId===null?NEUTRAL_SETTINGS:(settingsByPhoto[photoId]??NEUTRAL_SETTINGS)
+    renderProcessedImageAsync(image,settings,{channel:'export'}).then(canvas=>{
+      if(cancelled){canvas.width=0;canvas.height=0;return}
+      setProcessedImage(canvas)
+    }).catch(error=>{if(!cancelled)setStatus(error instanceof Error?error.message:'Unable to apply editor adjustments.')})
+    return()=>{cancelled=true}
+  },[image,photoId,settingsByPhoto])
 
   useEffect(()=>{
     const canvas=cropRef.current
-    if(!canvas||!image||!validSize)return
+    if(!canvas||!image||!processedImage||!validSize)return
     canvas.width=px(fw);canvas.height=px(fh)
     const ctx=canvas.getContext('2d');if(!ctx)return
     ctx.fillStyle='#fff';ctx.fillRect(0,0,canvas.width,canvas.height)
     const r=cropRect(image.naturalWidth,image.naturalHeight,ratio,zoom,pan)
     ctx.imageSmoothingEnabled=true;ctx.imageSmoothingQuality='high'
-    ctx.drawImage(image,r.x,r.y,r.w,r.h,0,0,canvas.width,canvas.height)
-  },[image,fw,fh,ratio,zoom,pan,validSize])
+    ctx.drawImage(processedImage,r.x,r.y,r.w,r.h,0,0,canvas.width,canvas.height)
+  },[image,processedImage,fw,fh,ratio,zoom,pan,validSize])
 
   useEffect(()=>{
     const canvas=sheetRef.current,photoCanvas=cropRef.current
