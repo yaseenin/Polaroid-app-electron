@@ -400,23 +400,22 @@ export function PassportStudio({photos,onAddPhotos,onClose}:{photos:Photo[];onAd
     setStatus('Aligned '+items.length+' selected photos.')
   }
 
-  const arrangeSelectedPhotos=()=>{
+  const arrangeSelectedPhotos=(direction: 'rows'|'columns'=arrangeDirection)=>{
     const pageStart=currentPage*layout.capacity
     const items=Array.from(selectedSheetPhotos).filter(index=>index>=pageStart&&index<pageStart+layout.capacity).sort((a,b)=>a-b)
     const gap=Number(arrangeGap)
     if(items.length<2){setStatus('Select at least two photos on this sheet. Hold Ctrl while clicking to select multiple photos.');return}
     if(!Number.isFinite(gap)||gap<0||gap>20){setStatus('Arrangement spacing must be between 0 and 20 mm.');return}
-    const positions=positionsForPage(currentPage)
     const maxCols=Math.max(1,Math.floor((pw-2*marginX+gap)/(fw+gap)))
     const maxRows=Math.max(1,Math.floor((ph-2*marginY+gap)/(fh+gap)))
     if(maxCols*maxRows<items.length){setStatus('The selected spacing is too large to fit all selected photos on this sheet. Reduce spacing or select fewer photos.');return}
-    const columns=arrangeDirection==='rows'?Math.min(maxCols,items.length):Math.ceil(items.length/Math.min(maxRows,items.length))
-    const rows=arrangeDirection==='rows'?Math.ceil(items.length/columns):Math.min(maxRows,items.length)
+    const columns=direction==='rows'?Math.min(maxCols,items.length):Math.ceil(items.length/Math.min(maxRows,items.length))
+    const rows=direction==='rows'?Math.ceil(items.length/columns):Math.min(maxRows,items.length)
     const gridW=columns*fw+(columns-1)*gap,gridH=rows*fh+(rows-1)*gap
-    const minX=Math.min(...items.map(index=>positions[index-pageStart].x)),minY=Math.min(...items.map(index=>positions[index-pageStart].y))
-    const startX=Math.max(marginX,Math.min(pw-marginX-gridW,minX)),startY=Math.max(marginY,Math.min(ph-marginY-gridH,minY))
-    setCustomSheetPositions(current=>{const next={...current};items.forEach((index,i)=>{const col=arrangeDirection==='rows'?i%columns:Math.floor(i/rows),row=arrangeDirection==='rows'?Math.floor(i/columns):i%rows;next[index]={x:startX+col*(fw+gap),y:startY+row*(fh+gap)}});return next})
-    setStatus('Arranged '+items.length+' selected photos in '+arrangeDirection+'.')
+    // Centre the complete arranged grid on the physical sheet, not at the first selected photo.
+    const startX=(pw-gridW)/2,startY=(ph-gridH)/2
+    setCustomSheetPositions(current=>{const next={...current};items.forEach((index,i)=>{const col=direction==='rows'?i%columns:Math.floor(i/rows),row=direction==='rows'?Math.floor(i/columns):i%rows;next[index]={x:startX+col*(fw+gap),y:startY+row*(fh+gap)}});return next})
+    setStatus('Arranged '+items.length+' selected photos '+(direction==='rows'?'left to right, then top to bottom':'top to bottom, then left to right')+' and centred on the sheet.')
   }
 
   const buildPages=async():Promise<SheetPagePayload[]>=>{
@@ -589,7 +588,7 @@ export function PassportStudio({photos,onAddPhotos,onClose}:{photos:Photo[];onAd
           <button type="button" title="Align right edges" aria-label="Align right edges" disabled={selectedSheetPhotos.size<2} onClick={()=>alignSelectedPhotos('right')}><span>↦</span></button>
           <button type="button" title="Align centers on both axes" aria-label="Align centers on both axes" disabled={selectedSheetPhotos.size<2} onClick={()=>alignSelectedPhotos('center')}><span>⊙</span></button>
         </div>
-        <div className="passport-arrange-controls"><label>Arrange<select value={arrangeDirection} onChange={e=>setArrangeDirection(e.target.value as 'rows'|'columns')}><option value="rows">Left to right, then top to bottom</option><option value="columns">Top to bottom, then left to right</option></select></label><label>Spacing (mm)<input type="number" min="0" max="20" step=".1" value={arrangeGap} onChange={e=>setArrangeGap(e.target.value)}/></label><button className="passport-secondary" disabled={selectedSheetPhotos.size<2} onClick={arrangeSelectedPhotos}>Arrange selected</button></div>
+        <div className="passport-arrange-controls"><label>Arrange<select value={arrangeDirection} onChange={e=>{const direction=e.target.value as 'rows'|'columns';setArrangeDirection(direction);arrangeSelectedPhotos(direction)}}><option value="rows">Left to right, then top to bottom</option><option value="columns">Top to bottom, then left to right</option></select></label><label>Spacing (mm)<input type="number" min="0" max="20" step=".1" value={arrangeGap} onChange={e=>setArrangeGap(e.target.value)}/></label><button className="passport-secondary" disabled={selectedSheetPhotos.size<2} onClick={arrangeSelectedPhotos}>Arrange selected</button></div>
         <div className="passport-stats"><div><span>Photos per sheet</span><strong>{layout.capacity||'—'}</strong></div><div><span>Total copies / pages</span><strong>{totalCopies||'—'} / {layout.pages||'—'}</strong></div></div>
         {layout.pages>1&&<div className="passport-page-nav"><button disabled={currentPage===0} onClick={()=>setPage(p=>Math.max(0,p-1))}>‹</button><span>Page {currentPage+1} of {layout.pages}</span><button disabled={currentPage>=layout.pages-1} onClick={()=>setPage(p=>Math.min(layout.pages-1,p+1))}>›</button></div>}
         <div className="passport-actions"><button className="passport-secondary" disabled={!image||!validSize||!validQty||!layout.capacity||busy} onClick={()=>void savePdf()}>Save PDF</button><button className="passport-secondary" disabled={!image||!validSize||!validQty||!layout.capacity||busy} onClick={()=>void savePng()}>Save PNG</button><button className="passport-primary" disabled={!image||!validSize||!validQty||!layout.capacity||busy} onClick={()=>void print()}>{busy?'Preparing…':'Print sheet'}</button></div>
