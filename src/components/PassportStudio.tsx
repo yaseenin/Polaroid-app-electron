@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState, type ChangeEvent, type MouseEvent, type PointerEvent } from 'react'
 import type { Photo } from '../types'
-import { NEUTRAL_SETTINGS, type AdjustmentSettings } from '../engine/polaroidEngine'
+import type { AdjustmentSettings } from '../engine/polaroidEngine'
+import { NEUTRAL_SETTINGS } from '../lib/editorConstants'
 import { renderProcessedImageAsync } from '../engine/renderProcessed'
 import { getBridge, type SheetPagePayload } from '../lib/bridge'
 import { detectPupilCenters, type PupilCenters } from '../lib/passportFaceDetection'
