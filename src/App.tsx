@@ -1848,7 +1848,7 @@ function App() {
   const stageLabel = activePhoto ? `${photos.length} photo${photos.length === 1 ? '' : 's'} | ${activePhoto.name}` : ''
 
   return showPassportStudio ? (
-    <PassportStudio photos={photos} onAddPhotos={appendFiles} onClose={() => setShowPassportStudio(false)} />
+    <PassportStudio photos={photos} settingsByPhoto={settingsByPhoto} onAddPhotos={appendFiles} onClose={() => setShowPassportStudio(false)} />
   ) : showCollageEditor ? (
     <CollageBoundary onClose={handleCloseCollageEditor}>
       <CollageEditor
