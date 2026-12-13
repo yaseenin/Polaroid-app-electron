@@ -74,6 +74,7 @@ interface Window {
     }>
     openPrinterPreferences: (printerName: string) => Promise<{
       ok: boolean
+      warning?: string
       error?: string
       configuration?: {
         paperSize?: string | null
