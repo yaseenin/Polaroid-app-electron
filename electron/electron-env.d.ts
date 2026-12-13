@@ -64,6 +64,18 @@ interface Window {
       paperSizes: Array<{ name: string; width: number; height: number }>
       error?: string
     }>
+    openPrinterPreferences: (printerName: string) => Promise<{
+      ok: boolean
+      error?: string
+      configuration?: {
+        paperSize?: string | null
+        paperWidth?: number | null
+        paperHeight?: number | null
+        orientation?: 'portrait' | 'landscape' | null
+        color?: boolean | null
+        duplexMode?: 'simplex' | 'shortEdge' | 'longEdge' | null
+      }
+    }>
     printPreviewPage: (options: {
       printerName: string
       paperWidth: number
