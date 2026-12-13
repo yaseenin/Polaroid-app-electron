@@ -194,13 +194,13 @@ export function IDCardStudio({ onClose }: { onClose: () => void }) {
           for (let i = 0; i < pages.length; i += 2) {
             const mapping = csvMap.find(row => row.filename.toLowerCase() === file.name.toLowerCase()); const card = emptyCard(); card.name = mapping?.name ?? (file.name + (pages.length > 2 ? ' · ' + (Math.floor(i / 2) + 1) : '')); card.quantity = mapping?.quantity ?? 1
             card.front = { ...pages[i], zoom: 1, rotation: 0, panX: 0, panY: 0 }
-            if (pages[i + 1]) card.back = { ...pages[i + 1], zoom: 1, rotation: 0 }
+            if (pages[i + 1]) card.back = { ...pages[i + 1], zoom: 1, rotation: 0, panX: 0, panY: 0 }
             additions.push(card)
           }
         } else if (file.type.startsWith('image/')) {
           const dataUrl = await fileDataUrl(file)
           const mapping = csvMap.find(row => row.filename.toLowerCase() === file.name.toLowerCase()); const card = emptyCard(); card.name = mapping?.name ?? file.name; card.quantity = mapping?.quantity ?? 1
-          card[activeSide] = { dataUrl, name: file.name, zoom: 1, rotation: 0 }
+          card[activeSide] = { dataUrl, name: file.name, zoom: 1, rotation: 0, panX: 0, panY: 0 }
           additions.push(card)
         }
       }
@@ -217,11 +217,11 @@ export function IDCardStudio({ onClose }: { onClose: () => void }) {
     try {
       if (file.type === 'application/pdf' || file.name.toLowerCase().endsWith('.pdf')) {
         const pages = await pdfPages(file)
-        if (pages.length === 1) updateCard(selected.id, { [activeSide]: { ...pages[0], zoom: 1, rotation: 0 } } as Partial<Card>)
-        else updateCard(selected.id, { front: { ...pages[0], zoom: 1, rotation: 0 }, back: { ...pages[1], zoom: 1, rotation: 0 } })
+        if (pages.length === 1) updateCard(selected.id, { [activeSide]: { ...pages[0], zoom: 1, rotation: 0, panX: 0, panY: 0 } } as Partial<Card>)
+        else updateCard(selected.id, { front: { ...pages[0], zoom: 1, rotation: 0, panX: 0, panY: 0 }, back: { ...pages[1], zoom: 1, rotation: 0, panX: 0, panY: 0 } })
       } else {
         const dataUrl = await fileDataUrl(file)
-        updateCard(selected.id, { [activeSide]: { dataUrl, name: file.name, zoom: 1, rotation: 0 } } as Partial<Card>)
+        updateCard(selected.id, { [activeSide]: { dataUrl, name: file.name, zoom: 1, rotation: 0, panX: 0, panY: 0 } } as Partial<Card>)
       }
       setStatus('Assigned ' + file.name + ' to card ' + selected.name)
     } catch (error) { setStatus(error instanceof Error ? error.message : 'Unable to assign file.') }
