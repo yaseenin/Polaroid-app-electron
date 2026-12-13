@@ -109,7 +109,15 @@ contextBridge.exposeInMainWorld('polaroidEngine', {
   }>,
   getPrinterPaperSizes: (printerName: string) => ipcRenderer.invoke('get-printer-paper-sizes', printerName) as Promise<{
     paperSizes: Array<{ name: string; width: number; height: number }>
-    error?: string
+    configuration?: {
+        paperSize?: string | null
+        paperWidth?: number | null
+        paperHeight?: number | null
+        orientation?: 'portrait' | 'landscape' | null
+        color?: boolean | null
+        duplexMode?: 'simplex' | 'shortEdge' | 'longEdge' | null
+      }
+      error?: string
   }>,
   openPrinterPreferences: (printerName: string) => ipcRenderer.invoke('open-printer-preferences', printerName) as Promise<{
     ok: boolean
