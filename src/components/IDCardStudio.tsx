@@ -123,12 +123,15 @@ function cardPositions(paper: Paper, orientation: 'portrait' | 'landscape', coun
   const p = paperSize(paper)
   const sw = orientation === 'portrait' ? p.w : p.h
   const sh = orientation === 'portrait' ? p.h : p.w
-  const cardW = mode === 'side' ? cardWidth * 2 + gap : cardWidth
+  const sideRotated = mode === 'side' && cardWidth * 2 + gap > sw - 2 * margin && cardHeight * 2 + gap <= sw - 2 * margin && cardWidth <= sh - 2 * margin
+  const placedWidth = sideRotated ? cardHeight : cardWidth
+  const placedHeight = sideRotated ? cardWidth : cardHeight
+  const cardW = mode === 'side' ? placedWidth * 2 + gap : cardWidth
   const cols = Math.max(0, Math.floor((sw - 2 * margin + gap) / (cardW + gap)))
-  const rows = Math.max(0, Math.floor((sh - 2 * margin + gap) / (cardHeight + gap)))
+  const rows = Math.max(0, Math.floor((sh - 2 * margin + gap) / (placedHeight + gap)))
   const capacity = cols * rows
   const pages = capacity ? Math.ceil(count / capacity) : 0
-  return { sw, sh, cols, rows, capacity, pages, cardW, positions: Array.from({ length: capacity }, (_, i) => ({ x: margin + (i % cols) * (cardW + gap), y: margin + Math.floor(i / cols) * (cardHeight + gap) })) }
+  return { sw, sh, cols, rows, capacity, pages, cardW, sideRotated, placedWidth, placedHeight, positions: Array.from({ length: capacity }, (_, i) => ({ x: margin + (i % cols) * (cardW + gap), y: margin + Math.floor(i / cols) * (placedHeight + gap) })) }
 }
 
 async function canvasBuffer(canvas: HTMLCanvasElement) { const blob = await new Promise<Blob>((resolve, reject) => canvas.toBlob(b => b ? resolve(b) : reject(new Error('Unable to encode page')), 'image/png')); return blob.arrayBuffer() }
@@ -247,14 +250,17 @@ export function IDCardStudio({ onClose }: { onClose: () => void }) {
       const batch = expanded.slice(pageIndex * layout.capacity, (pageIndex + 1) * layout.capacity)
       for (let i = 0; i < batch.length; i++) {
         const card = batch[i], pos = layout.positions[i]
-        const x = mmPx(pos.x + (mode === 'back' ? profile.offsetX : 0)), y = mmPx(pos.y + (mode === 'back' ? profile.offsetY : 0)), w = mmPx(cardWidth), h = mmPx(cardHeight)
+        const x = mmPx(pos.x + (mode === 'back' ? profile.offsetX : 0)), y = mmPx(pos.y + (mode === 'back' ? profile.offsetY : 0)), w = mmPx(layout.placedWidth), h = mmPx(layout.placedHeight)
         if (mode === 'front' || mode === 'duplex' || mode === 'side') {
           const front = await makeCardCanvas(card, 'front', profile, cardWidth, cardHeight)
-          ctx.drawImage(front, x, y, w, h); front.width = 0; front.height = 0
+          if (layout.sideRotated) { ctx.save(); ctx.translate(x + w / 2, y + h / 2); ctx.rotate(Math.PI / 2); ctx.drawImage(front, -mmPx(cardWidth) / 2, -mmPx(cardHeight) / 2, mmPx(cardWidth), mmPx(cardHeight)); ctx.restore() }
+          else ctx.drawImage(front, x, y, w, h)
+          front.width = 0; front.height = 0
         }
         if (mode === 'back' || mode === 'side') {
           const back = await makeCardCanvas(card, 'back', profile, cardWidth, cardHeight)
-          if (mode === 'side') ctx.drawImage(back, x + w + mmPx(gap), y, w, h)
+          if (layout.sideRotated) { const bx = x + w + mmPx(gap); ctx.save(); ctx.translate(bx + w / 2, y + h / 2); ctx.rotate(Math.PI / 2); ctx.drawImage(back, -mmPx(cardWidth) / 2, -mmPx(cardHeight) / 2, mmPx(cardWidth), mmPx(cardHeight)); ctx.restore() }
+          else if (mode === 'side') ctx.drawImage(back, x + w + mmPx(gap), y, w, h)
           else ctx.drawImage(back, x, y, w, h)
           back.width = 0; back.height = 0
         }
