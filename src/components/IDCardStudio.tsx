@@ -26,7 +26,7 @@ const fileDataUrl = (file: File) => new Promise<string>((resolve, reject) => { c
 const clamp = (v: number, min: number, max: number) => Math.max(min, Math.min(max, v))
 
 const CODE39: Record<string, string> = {
-  "0":"nnnwwnwnn","1":"wnnwnnnnw","2":"nnwwnnnnw","3":"wnwwnnnnn","4":"nnnwwnwnn","5":"wnnwwnnnn","6":"nnwwwnnnn","7":"nnnwnnwnw","8":"wnnwnnwnn","9":"nnwwnnwnn",
+  "0":"nnnwwnwnn","1":"wnnwnnnnw","2":"nnwwnnnnw","3":"wnwwnnnnn","4":"nnnwwnnnw","5":"wnnwwnnnn","6":"nnwwwnnnn","7":"nnnwnnwnw","8":"wnnwnnwnn","9":"nnwwnnwnn",
   "A":"wnnnnwnnw","B":"nnwnnwnnw","C":"wnwnnwnnn","D":"nnnnwwnnw","E":"wnnnwwnnn","F":"nnwnwwnnn","G":"nnnnnwwnw","H":"wnnnnwwnn","I":"nnwnnwwnn","J":"nnnnwwwnn",
   "K":"wnnnnnnww","L":"nnwnnnnww","M":"wnwnnnnwn","N":"nnnnwnnww","O":"wnnnwnnwn","P":"nnwnwnnwn","Q":"nnnnnnwww","R":"wnnnnnwwn","S":"nnwnnnwwn","T":"nnnnwnwwn",
   "U":"wwnnnnnnw","V":"nwwnnnnnw","W":"wwwnnnnnn","X":"nwnnwnnnw","Y":"wwnnwnnnn","Z":"nwwnwnnnn","-":"nwnnnnwnw",".":"wwnnnnwnn"," ":"nwwnnnwnn",
@@ -143,6 +143,8 @@ async function canvasBuffer(canvas: HTMLCanvasElement) { const blob = await new 
 
 export function IDCardStudio({ onClose }: { onClose: () => void }) {
   const inputRef = useRef<HTMLInputElement>(null)
+  const sideInputRef = useRef<HTMLInputElement>(null)
+  const folderRef = useRef<HTMLInputElement>(null)
   const csvRef = useRef<HTMLInputElement>(null)
   const logoRef = useRef<HTMLInputElement>(null)
   const [cards, setCards] = useState<Card[]>([emptyCard()])
@@ -206,6 +208,23 @@ export function IDCardStudio({ onClose }: { onClose: () => void }) {
       setCards(current => current.length === 1 && !current[0].front && !current[0].back ? additions : [...current, ...additions])
       setSelectedId(additions[0].id); const missing = csvMap.filter(row => !files.some(file => file.name.toLowerCase() === row.filename.toLowerCase())); setStatus('Imported ' + additions.length + ' card record(s).' + (missing.length ? ' Missing files: ' + missing.slice(0, 5).map(row => row.filename).join(', ') : ''))
     } catch (error) { setStatus(error instanceof Error ? error.message : 'Import failed.') }
+    finally { setBusy(false) }
+  }
+
+  const assignToSelectedSide = async (file?: File) => {
+    if (!file || !selected) return
+    setBusy(true)
+    try {
+      if (file.type === 'application/pdf' || file.name.toLowerCase().endsWith('.pdf')) {
+        const pages = await pdfPages(file)
+        if (pages.length === 1) updateCard(selected.id, { [activeSide]: { ...pages[0], zoom: 1, rotation: 0 } } as Partial<Card>)
+        else updateCard(selected.id, { front: { ...pages[0], zoom: 1, rotation: 0 }, back: { ...pages[1], zoom: 1, rotation: 0 } })
+      } else {
+        const dataUrl = await fileDataUrl(file)
+        updateCard(selected.id, { [activeSide]: { dataUrl, name: file.name, zoom: 1, rotation: 0 } } as Partial<Card>)
+      }
+      setStatus('Assigned ' + file.name + ' to card ' + selected.name)
+    } catch (error) { setStatus(error instanceof Error ? error.message : 'Unable to assign file.') }
     finally { setBusy(false) }
   }
 
@@ -373,8 +392,9 @@ export function IDCardStudio({ onClose }: { onClose: () => void }) {
   return <div className="idcard-studio">
     <header className="idcard-header"><div><strong>ID Card Studio</strong><small>84 × 56 mm · Local processing · Aadhaar / PAN / custom cards</small></div><div className="idcard-head-actions"><button onClick={() => inputRef.current?.click()}>＋ Import cards</button><button className="idcard-close" onClick={onClose}>Close workspace</button></div></header>
     <input ref={inputRef} hidden multiple type="file" accept="image/jpeg,image/png,image/webp,application/pdf,.pdf" onChange={onFiles}/>
+    <input ref={sideInputRef} hidden type="file" accept="image/jpeg,image/png,image/webp,application/pdf,.pdf" onChange={event=>{void assignToSelectedSide(event.target.files?.[0]);event.target.value=''}}/>
     <input ref={logoRef} hidden type="file" accept="image/*" onChange={event => { void importLogo(event.target.files?.[0]); event.target.value = '' }}/>
-    <input ref={csvRef} hidden type="file" accept=".csv,text/csv" onChange={event => { void importCsv(event.target.files?.[0]); event.target.value = '' }}/><input ref={folderRef} hidden multiple type="file" onChange={onFiles}/><input ref={folderRef} hidden multiple type="file" onChange={onFiles}/><input ref={folderRef} hidden multiple type="file" onChange={onFiles}/>
+    <input ref={csvRef} hidden type="file" accept=".csv,text/csv" onChange={event => { void importCsv(event.target.files?.[0]); event.target.value = '' }}/><input ref={folderRef} hidden multiple type="file" onChange={onFiles}/>
     <div className="idcard-toolbar">
       <label>Card size<select value={cardPreset} onChange={event=>{const value=event.target.value as 'standard'|'cr80'|'custom';setCardPreset(value);if(value==='standard'){setCardWidth(84);setCardHeight(56)}else if(value==='cr80'){setCardWidth(85.6);setCardHeight(54)}}}><option value="standard">84 × 56 mm</option><option value="cr80">CR80 · 85.6 × 54 mm</option><option value="custom">Custom</option></select></label>{cardPreset==='custom'&&<><label>W mm<input type="number" min="20" max="200" step="0.1" value={cardWidth} onChange={event=>setCardWidth(clamp(Number(event.target.value),20,200))}/></label><label>H mm<input type="number" min="20" max="200" step="0.1" value={cardHeight} onChange={event=>setCardHeight(clamp(Number(event.target.value),20,200))}/></label></>}<label>Paper<select value={paper} onChange={event => { const next = event.target.value as Paper; setPaper(next); setProfile(current => ({ ...current, paper: next })) }}><option value="a4">A4</option><option value="4x6">4 × 6 inch</option></select></label>
       <label>Orientation<select value={orientation} onChange={event => setOrientation(event.target.value as 'portrait'|'landscape')}><option value="portrait">Portrait</option><option value="landscape">Landscape</option></select></label>
@@ -388,7 +408,7 @@ export function IDCardStudio({ onClose }: { onClose: () => void }) {
       <main className="idcard-editor">
         <div className="idcard-side-tabs"><button className={activeSide==='front'?'active':''} onClick={()=>setActiveSide('front')}>Front</button><button className={activeSide==='back'?'active':''} onClick={()=>setActiveSide('back')}>Back</button></div>
         <div className="idcard-card-preview">{selected?.[activeSide] ? <img src={selected[activeSide]!.dataUrl} style={{transform:'rotate('+selected[activeSide]!.rotation+'deg) scale('+selected[activeSide]!.zoom+')'}}/> : <div><strong>{activeSide.toUpperCase()}</strong><span>Import an image or PDF page</span></div>}</div>
-        <div className="idcard-side-controls"><button onClick={()=>inputRef.current?.click()}>Import {activeSide}</button><button disabled={!selected?.[activeSide]} onClick={()=>updateSide(activeSide,{rotation:((selected[activeSide]?.rotation??0)+90)%360})}>Rotate 90°</button><label>Zoom <input type="range" min="1" max="2.5" step="0.05" value={selected?.[activeSide]?.zoom??1} disabled={!selected?.[activeSide]} onChange={event=>updateSide(activeSide,{zoom:Number(event.target.value)})}/></label><button disabled={!selected?.[activeSide]} onClick={()=>updateCard(selected.id,{[activeSide]:null})}>Clear side</button></div>
+        <div className="idcard-side-controls"><button onClick={()=>sideInputRef.current?.click()}>Assign file to this card</button><button onClick={()=>inputRef.current?.click()}>Import {activeSide} as new cards</button><button disabled={!selected?.[activeSide]} onClick={()=>updateSide(activeSide,{rotation:((selected[activeSide]?.rotation??0)+90)%360})}>Rotate 90°</button><label>Zoom <input type="range" min="1" max="2.5" step="0.05" value={selected?.[activeSide]?.zoom??1} disabled={!selected?.[activeSide]} onChange={event=>updateSide(activeSide,{zoom:Number(event.target.value)})}/></label><button disabled={!selected?.[activeSide]} onClick={()=>updateCard(selected.id,{[activeSide]:null})}>Clear side</button></div>
         <div className="idcard-properties"><label>Card name<input value={selected?.name??''} onChange={event=>selected&&updateCard(selected.id,{name:event.target.value})}/></label><label>Copies<input type="number" min="1" max="500" value={selected?.quantity??1} onChange={event=>updateQuantity(Number(event.target.value))}/></label><label>Notes<input value={selected?.notes??''} onChange={event=>selected&&updateCard(selected.id,{notes:event.target.value})}/></label></div>
         <section className="idcard-designer"><h3>Card designer overlays</h3><div className="idcard-designer-row"><input value={designerText} onChange={event=>setDesignerText(event.target.value)} placeholder="Text / name"/><input type="number" min="2" max="15" value={designerSize} onChange={event=>setDesignerSize(Number(event.target.value))}/><input type="color" value={designerColor} onChange={event=>setDesignerColor(event.target.value)}/><button onClick={addTextLayer}>Add text</button><button onClick={()=>logoRef.current?.click()}>Add logo</button></div><div className="idcard-designer-row"><input value={selected?.qrText??''} onChange={event=>selected&&updateCard(selected.id,{qrText:event.target.value})} placeholder="QR code content"/><button onClick={()=>selected&&updateCard(selected.id,{qrText:selected.qrText.trim()})}>Apply QR</button></div><div className="idcard-designer-row"><input value={barcodeText} onChange={event=>setBarcodeText(event.target.value)} placeholder="Code 39 barcode text"/><button onClick={()=>selected&&updateCard(selected.id,{barcodeText:barcodeText.trim()})}>Apply barcode</button></div>{selected?.textLayers.map(layer=><div className="idcard-layer" key={layer.id}><span>{layer.text}</span><label>X <input type="number" value={layer.x} onChange={event=>updateCard(selected.id,{textLayers:selected.textLayers.map(item=>item.id===layer.id?{...item,x:Number(event.target.value)}:item)})}/></label><label>Y <input type="number" value={layer.y} onChange={event=>updateCard(selected.id,{textLayers:selected.textLayers.map(item=>item.id===layer.id?{...item,y:Number(event.target.value)}:item)})}/></label><button onClick={()=>updateCard(selected.id,{textLayers:selected.textLayers.filter(item=>item.id!==layer.id)})}>Remove</button></div>)}</section>
       </main>
