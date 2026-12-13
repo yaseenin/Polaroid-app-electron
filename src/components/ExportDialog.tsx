@@ -142,15 +142,15 @@ export function ExportDialog({
   }, [preset, paperSize, orientation, includeJobCard])
 
   const minimumPages = Math.max(1, Math.ceil(photos.length / maxImagesPerPage))
-  const effectivePageCount = Math.max(minimumPages, pageCount)
-  const imagesPerPage = Math.min(maxImagesPerPage, Math.ceil(photos.length / effectivePageCount))
-  const totalPages = Math.max(1, Math.ceil(photos.length / imagesPerPage))
+  const totalPages = Math.max(1, Math.min(Math.max(1, photos.length), Math.max(minimumPages, pageCount)))
   const currentPage = Math.min(previewPage, totalPages - 1)
-  const photosOnCurrentSheet = Math.min(imagesPerPage, Math.max(0, photos.length - currentPage * imagesPerPage))
+  const currentStart = Math.floor(currentPage * photos.length / totalPages)
+  const currentEnd = Math.floor((currentPage + 1) * photos.length / totalPages)
+  const photosOnCurrentSheet = currentEnd - currentStart
 
   useEffect(() => {
-    if (pageCount < minimumPages) onPageCountChange(minimumPages)
-  }, [pageCount, minimumPages, onPageCountChange])
+    if (pageCount !== totalPages) onPageCountChange(totalPages)
+  }, [pageCount, totalPages, onPageCountChange])
   const fitScale = sheetSize.width && sheetSize.height && viewportSize.width && viewportSize.height
     ? Math.min(
       Math.max(1, viewportSize.width - 32) / sheetSize.width,
@@ -173,8 +173,9 @@ export function ExportDialog({
     const render = async () => {
       const cards: HTMLCanvasElement[] = []
       try {
-        const startIndex = currentPage * imagesPerPage
-        const pagePhotos = previewPhotos.slice(startIndex, startIndex + imagesPerPage)
+        const startIndex = Math.floor(currentPage * previewPhotos.length / totalPages)
+        const endIndex = Math.floor((currentPage + 1) * previewPhotos.length / totalPages)
+        const pagePhotos = previewPhotos.slice(startIndex, endIndex)
         const pageReceivedAt = pagePhotos.map((photo) => photo.receivedAt)
         const base = PRESETS[preset]
         for (const photo of pagePhotos) {
@@ -350,9 +351,9 @@ export function ExportDialog({
                   title="Number of pages"
                   type="number"
                   min={1}
-                  max={10}
+                  max={Math.max(1, photos.length)}
                   value={pageCount}
-                  onChange={(event) => onPageCountChange(Math.min(10, Math.max(1, Number(event.target.value) || 1)))}
+                  onChange={(event) => onPageCountChange(Math.min(Math.max(1, photos.length), Math.max(1, Number(event.target.value) || 1)))}
                 />
               </div>
 
@@ -467,7 +468,7 @@ export function ExportDialog({
 
           <div className="export-preview-panel">
             <div className="export-preview-header">
-              <span className="export-preview-meta">Photos on sheet: {photosOnCurrentSheet} / {imagesPerPage}</span>
+              <span className="export-preview-meta">Photos on sheet: {photosOnCurrentSheet} / {maxImagesPerPage}</span>
               <span className="export-preview-divider">•</span>
               <span className="export-preview-meta">Pages: {totalPages}</span>
               <span className="export-preview-divider">•</span>
