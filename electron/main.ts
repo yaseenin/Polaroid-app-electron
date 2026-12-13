@@ -871,15 +871,15 @@ function createPrintPreviewHtml(payload: PrintPreviewPayload): string {
     }).join('')
     const escapeSvg = (value: string) => value.replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
     const vectors = (page.vectors ?? []).map((vector) => {
-      const fill = vector.fill ? escapeSvg(vector.fill) : 'none'
-      const stroke = vector.stroke ? escapeSvg(vector.stroke) : 'none'
+      const fill = vector.fill ? escapeSvg(/^#[\da-f]{6}$/i.test(vector.fill) ? vector.fill : '#000000') : 'none'
+      const stroke = vector.stroke ? escapeSvg(/^#[\da-f]{6}$/i.test(vector.stroke) ? vector.stroke : '#000000') : 'none'
       const dashArray = vector.dashArray?.length ? ` stroke-dasharray="${vector.dashArray.join(' ')}"` : ''
       return `<path d="${escapeSvg(vector.path)}" fill="${fill}" stroke="${stroke}" stroke-width="${vector.strokeWidth}"${dashArray}/>`
     }).join('')
     const text = (page.text ?? []).map((item) => {
       const color = /^#[\da-f]{6}$/i.test(item.color) ? item.color : '#000000'
       const transform = item.rotationDeg ? ` transform="rotate(${item.rotationDeg} ${item.centerX} ${item.centerY})"` : ''
-      return `<text x="${item.x}" y="${item.y}" font-size="${item.fontSize}" fill="${color}"${transform}>${escapeSvg(item.text)}</text>`
+      return `<text x="${item.x}" y="${item.y}" font-family="Helvetica, Arial, sans-serif" font-size="${item.fontSize}" fill="${color}"${transform}>${escapeSvg(item.text)}</text>`
     }).join('')
 
     return `<section class="page-row"><div class="paper" data-page="${pageIndex + 1}"><div class="artwork">${images}<svg viewBox="0 0 ${page.width} ${page.height}" preserveAspectRatio="none" aria-hidden="true">${lines}${vectors}${text}</svg></div></div></section>`
