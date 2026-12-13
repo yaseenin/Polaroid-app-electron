@@ -786,14 +786,24 @@ async function getDriverPaperSizes(printerName: string, printerOptions: object):
     })
     const parsed: unknown = JSON.parse(output.trim())
     const entries = Array.isArray(parsed) ? parsed : [parsed]
-    return entries
+    const sizes = new Map<string, PrinterPaperSize>()
+    entries
       .filter((entry): entry is { name: string; width: number; height: number } =>
         Boolean(entry) && typeof entry === 'object' &&
         typeof (entry as { name?: unknown }).name === 'string' &&
         typeof (entry as { width?: unknown }).width === 'number' &&
         typeof (entry as { height?: unknown }).height === 'number',
       )
-      .map((entry) => ({ name: entry.name, width: entry.width, height: entry.height }))
+      .forEach((entry) => {
+        const known = paperSizeFromName(entry.name)
+        const size = {
+          name: known?.name ?? entry.name,
+          width: entry.width,
+          height: entry.height,
+        }
+        sizes.set(`${size.width}x${size.height}`, size)
+      })
+    return [...sizes.values()].sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true }))
   }
 
   if (process.platform === 'darwin' || process.platform === 'linux') {
@@ -1266,14 +1276,14 @@ function createPrintPreviewHtml(payload: PrintPreviewPayload): string {
       if (fitMode) fitPreview()
     }
 
-    async function changePrinter(preferredPaperSize = selectedPaperSize) {
+    async function changePrinter(preferredPaperSize = selectedPaperSize, keepPreferencesDisabled = false) {
       const printerSelect = document.getElementById('printer-select')
       const paperSelect = document.getElementById('paper-size')
       const preferencesButton = document.getElementById('printer-preferences')
       const requestedPrinterName = printerSelect.value
       const requestId = ++printerRequestId
       const previousPaperSize = preferredPaperSize
-      preferencesButton.disabled = !requestedPrinterName
+      preferencesButton.disabled = !requestedPrinterName || keepPreferencesDisabled
       selectedPrinterName = requestedPrinterName
       selectedPaperSize = null
       availablePaperSizes = []
@@ -1304,6 +1314,17 @@ function createPrintPreviewHtml(payload: PrintPreviewPayload): string {
       }
     }
 
+    function canonicalPaperName(value) {
+      const normalized = String(value || '').toLowerCase().replace(/[^a-z0-9]/g, '')
+      const aliases = {
+        isoa0: 'a0', isoa1: 'a1', isoa2: 'a2', isoa3: 'a3', isoa4: 'a4', isoa5: 'a5', isoa6: 'a6',
+        isob4: 'b4', isob5: 'b5',
+        northamericaletter: 'letter', northamericanlegal: 'legal',
+        northamericanledger: 'ledger', northamericanexecutive: 'executive',
+      }
+      return aliases[normalized] || normalized
+    }
+
     function populatePaperSizes(paperSizes, preferredSize) {
       const paperSelect = document.getElementById('paper-size')
       availablePaperSizes = paperSizes
@@ -1314,15 +1335,12 @@ function createPrintPreviewHtml(payload: PrintPreviewPayload): string {
       if (availablePaperSizes.length) {
         const target = preferredSize || { width: originalWidthMm, height: originalHeightMm }
         const bestIndex = availablePaperSizes.reduce((best, paper, index) => {
-          const nameMatches = Boolean(target.name) && paper.name.toLowerCase().replace(/[^a-z0-9]/g, '') === target.name.toLowerCase().replace(/[^a-z0-9]/g, '')
-          if (nameMatches) return { index, score: -1 }
-          const direct = Number.isFinite(target.width) && Number.isFinite(target.height)
-            ? Math.abs(paper.width - target.width) + Math.abs(paper.height - target.height)
-            : Number.POSITIVE_INFINITY
-          const rotated = Number.isFinite(target.width) && Number.isFinite(target.height)
-            ? Math.abs(paper.height - target.width) + Math.abs(paper.width - target.height)
-            : Number.POSITIVE_INFINITY
-          const score = Math.min(direct, rotated)
+          const hasDimensions = Number.isFinite(target.width) && Number.isFinite(target.height) && target.width > 0 && target.height > 0
+          const nameMatches = Boolean(target.name) && canonicalPaperName(paper.name) === canonicalPaperName(target.name)
+          if (!hasDimensions && nameMatches) return { index, score: -1 }
+          const direct = hasDimensions ? Math.abs(paper.width - target.width) + Math.abs(paper.height - target.height) : Number.POSITIVE_INFINITY
+          const rotated = hasDimensions ? Math.abs(paper.height - target.width) + Math.abs(paper.width - target.height) : Number.POSITIVE_INFINITY
+          const score = Math.min(direct, rotated) + (nameMatches ? 0 : 0.001)
           return score < best.score ? { index, score } : best
         }, { index: 0, score: Number.POSITIVE_INFINITY }).index
         paperSelect.value = String(bestIndex)
@@ -1354,7 +1372,7 @@ function createPrintPreviewHtml(payload: PrintPreviewPayload): string {
           width: Number(configuration.paperWidth),
           height: Number(configuration.paperHeight),
         }
-        await changePrinter(preferredPaper)
+        await changePrinter(preferredPaper, true)
         applyOrientation()
         updatePreview()
         document.getElementById('status').textContent = 'Driver preferences synchronized with the print options.'
