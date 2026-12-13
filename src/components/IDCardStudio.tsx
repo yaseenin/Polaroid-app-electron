@@ -63,7 +63,7 @@ function cropImage(side: Side | null, canvas: HTMLCanvasElement, x: number, y: n
 }
 
 async function makeCardCanvas(card: Card, side: 'front' | 'back', profile: Profile): Promise<HTMLCanvasElement> {
-  const canvas = document.createElement('canvas'); canvas.width = mmPx(CARD_W); canvas.height = mmPx(CARD_H)
+  const canvas = document.createElement('canvas'); canvas.width = mmPx(cardWidth); canvas.height = mmPx(cardHeight)
   const ctx = canvas.getContext('2d')
   if (!ctx) throw new Error('Unable to create card canvas.')
   await cropImage(card[side], canvas, 0, 0, canvas.width, canvas.height, side === 'back' ? profile : undefined)
@@ -73,7 +73,7 @@ async function makeCardCanvas(card: Card, side: 'front' | 'back', profile: Profi
     ctx.drawImage(logo, canvas.width - width - 24, 24, width, height)
   }
   for (const layer of card.textLayers) {
-    ctx.save(); ctx.fillStyle = layer.color; ctx.font = (layer.bold ? 'bold ' : '') + Math.max(8, mmPx(layer.size) / 11) + 'px Arial'
+    ctx.save(); ctx.fillStyle = layer.color; ctx.font = (layer.bold ? 'bold ' : '') + Math.max(8, mmPx(layer.size)) + 'px Arial'
     ctx.fillText(layer.text, mmPx(layer.x), mmPx(layer.y)); ctx.restore()
   }
   if (card.barcodeText.trim()) {
@@ -85,16 +85,16 @@ async function makeCardCanvas(card: Card, side: 'front' | 'back', profile: Profi
   return canvas
 }
 
-function cardPositions(paper: Paper, orientation: 'portrait' | 'landscape', count: number, mode: Mode, gap: number, margin: number) {
+function cardPositions(paper: Paper, orientation: 'portrait' | 'landscape', count: number, mode: Mode, gap: number, margin: number, cardWidth: number, cardHeight: number) {
   const p = paperSize(paper)
   const sw = orientation === 'portrait' ? p.w : p.h
   const sh = orientation === 'portrait' ? p.h : p.w
-  const cardW = mode === 'side' ? CARD_W * 2 + gap : CARD_W
+  const cardW = mode === 'side' ? cardWidth * 2 + gap : cardWidth
   const cols = Math.max(0, Math.floor((sw - 2 * margin + gap) / (cardW + gap)))
-  const rows = Math.max(0, Math.floor((sh - 2 * margin + gap) / (CARD_H + gap)))
+  const rows = Math.max(0, Math.floor((sh - 2 * margin + gap) / (cardHeight + gap)))
   const capacity = cols * rows
   const pages = capacity ? Math.ceil(count / capacity) : 0
-  return { sw, sh, cols, rows, capacity, pages, cardW, positions: Array.from({ length: capacity }, (_, i) => ({ x: margin + (i % cols) * (cardW + gap), y: margin + Math.floor(i / cols) * (CARD_H + gap) })) }
+  return { sw, sh, cols, rows, capacity, pages, cardW, positions: Array.from({ length: capacity }, (_, i) => ({ x: margin + (i % cols) * (cardW + gap), y: margin + Math.floor(i / cols) * (cardHeight + gap) })) }
 }
 
 async function canvasBuffer(canvas: HTMLCanvasElement) { const blob = await new Promise<Blob>((resolve, reject) => canvas.toBlob(b => b ? resolve(b) : reject(new Error('Unable to encode page')), 'image/png')); return blob.arrayBuffer() }
@@ -107,6 +107,9 @@ export function IDCardStudio({ onClose }: { onClose: () => void }) {
   const [selectedId, setSelectedId] = useState(cards[0].id)
   const [activeSide, setActiveSide] = useState<'front' | 'back'>('front')
   const [paper, setPaper] = useState<Paper>('a4')
+  const [cardPreset, setCardPreset] = useState<'standard'|'cr80'|'custom'>('standard')
+  const [cardWidth, setCardWidth] = useState(84)
+  const [cardHeight, setCardHeight] = useState(56)
   const [orientation, setOrientation] = useState<'portrait' | 'landscape'>('portrait')
   const [mode, setMode] = useState<Mode>('front')
   const [gap, setGap] = useState(4)
@@ -126,8 +129,8 @@ export function IDCardStudio({ onClose }: { onClose: () => void }) {
   const selected = cards.find(card => card.id === selectedId) ?? cards[0]
   const layout = useMemo(() => {
     const total = cards.reduce((sum, card) => sum + card.quantity, 0)
-    return cardPositions(paper, orientation, total, mode, gap, margin)
-  }, [cards, paper, orientation, mode, gap, margin])
+    return cardPositions(paper, orientation, total, mode, gap, margin, cardWidth, cardHeight)
+  }, [cards, paper, orientation, mode, gap, margin, cardWidth, cardHeight])
   const updateCard = (id: string, patch: Partial<Card>) => setCards(current => current.map(card => card.id === id ? { ...card, ...patch } : card))
   const updateSide = (side: 'front' | 'back', patch: Partial<Side>) => {
     if (!selected) return
@@ -175,7 +178,7 @@ export function IDCardStudio({ onClose }: { onClose: () => void }) {
 
   const generatePages = async (): Promise<{ pages: HTMLCanvasElement[]; width: number; height: number }> => {
     const incomplete = cards.filter(card => card.quantity > 0 && (mode === 'front' ? !card.front : mode === 'back' ? !card.back : !card.front || !card.back))\n    if (incomplete.length) throw new Error('Missing required ' + (mode === 'front' ? 'front' : mode === 'back' ? 'back' : 'front or back') + ' side for: ' + incomplete.slice(0, 5).map(card => card.name).join(', '))
-    if (!layout.capacity) throw new Error('The 84 × 56 mm card does not fit this paper with the selected margins and orientation.')
+    if (!layout.capacity) throw new Error('The selected card size does not fit this paper with the selected margins and orientation.')
     if (layout.pages > 200) throw new Error('This job would create more than 200 sheets. Reduce quantities.')
     const expanded = cards.flatMap(card => Array.from({ length: card.quantity }, () => card))
     const widthMm = layout.sw, heightMm = layout.sh
@@ -190,11 +193,11 @@ export function IDCardStudio({ onClose }: { onClose: () => void }) {
         const card = batch[i], pos = layout.positions[i]
         const x = mmPx(pos.x + profile.offsetX), y = mmPx(pos.y + profile.offsetY), w = mmPx(CARD_W), h = mmPx(CARD_H)
         if (mode === 'front' || mode === 'duplex' || mode === 'side') {
-          const front = await makeCardCanvas(card, 'front', profile)
+          const front = await makeCardCanvas(card, 'front', profile, cardWidth, cardHeight)
           ctx.drawImage(front, x, y, w, h); front.width = 0; front.height = 0
         }
         if (mode === 'back' || mode === 'side') {
-          const back = await makeCardCanvas(card, 'back', profile)
+          const back = await makeCardCanvas(card, 'back', profile, cardWidth, cardHeight)
           if (mode === 'side') ctx.drawImage(back, x + w + mmPx(gap), y, w, h)
           else ctx.drawImage(back, x, y, w, h)
           back.width = 0; back.height = 0
@@ -330,7 +333,7 @@ export function IDCardStudio({ onClose }: { onClose: () => void }) {
     <input ref={logoRef} hidden type="file" accept="image/*" onChange={event => { void importLogo(event.target.files?.[0]); event.target.value = '' }}/>
     <input ref={csvRef} hidden type="file" accept=".csv,text/csv" onChange={event => { void importCsv(event.target.files?.[0]); event.target.value = '' }}/><input ref={folderRef} hidden multiple type="file" onChange={onFiles}/>
     <div className="idcard-toolbar">
-      <label>Paper<select value={paper} onChange={event => { const next = event.target.value as Paper; setPaper(next); setProfile(current => ({ ...current, paper: next })) }}><option value="a4">A4</option><option value="4x6">4 × 6 inch</option></select></label>
+      <label>Card size<select value={cardPreset} onChange={event=>{const value=event.target.value as 'standard'|'cr80'|'custom';setCardPreset(value);if(value==='standard'){setCardWidth(84);setCardHeight(56)}else if(value==='cr80'){setCardWidth(85.6);setCardHeight(54)}}}><option value="standard">84 × 56 mm</option><option value="cr80">CR80 · 85.6 × 54 mm</option><option value="custom">Custom</option></select></label>{cardPreset==='custom'&&<><label>W mm<input type="number" min="20" max="200" step="0.1" value={cardWidth} onChange={event=>setCardWidth(clamp(Number(event.target.value),20,200))}/></label><label>H mm<input type="number" min="20" max="200" step="0.1" value={cardHeight} onChange={event=>setCardHeight(clamp(Number(event.target.value),20,200))}/></label></>}<label>Paper<select value={paper} onChange={event => { const next = event.target.value as Paper; setPaper(next); setProfile(current => ({ ...current, paper: next })) }}><option value="a4">A4</option><option value="4x6">4 × 6 inch</option></select></label>
       <label>Orientation<select value={orientation} onChange={event => setOrientation(event.target.value as 'portrait'|'landscape')}><option value="portrait">Portrait</option><option value="landscape">Landscape</option></select></label>
       <label>Output<select value={mode} onChange={event => { setMode(event.target.value as Mode); setPage(0) }}><option value="front">Front only</option><option value="back">Back only</option><option value="side">Front + back side-by-side</option><option value="duplex">Duplex · separate aligned pages</option></select></label>
       <label>Gap (mm)<input type="number" min="0" max="20" value={gap} onChange={event => setGap(clamp(Number(event.target.value),0,20))}/></label>
