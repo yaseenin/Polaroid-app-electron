@@ -869,7 +869,7 @@ function createPrintPreviewHtml(payload: PrintPreviewPayload): string {
       const dashArray = line.dashArray?.length ? ` stroke-dasharray="${line.dashArray.join(' ')}"` : ''
       return `<line x1="${line.x1}" y1="${line.y1}" x2="${line.x2}" y2="${line.y2}" stroke="${stroke}" stroke-width="${line.width}"${dashArray}/>`
     }).join('')
-    const escapeSvg = (value: string) => value.replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
+    const escapeSvg = (value) => value.replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
     const vectors = (page.vectors ?? []).map((vector) => {
       const fill = vector.fill ? escapeSvg(/^#[\da-f]{6}$/i.test(vector.fill) ? vector.fill : '#000000') : 'none'
       const stroke = vector.stroke ? escapeSvg(/^#[\da-f]{6}$/i.test(vector.stroke) ? vector.stroke : '#000000') : 'none'
