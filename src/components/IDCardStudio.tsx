@@ -179,7 +179,7 @@ async function enhanceSideImage(side: Side, mode: 'enhance'|'shadows'): Promise<
     const range=Math.max(1,max-min);for(let i=0;i<pixels.length;i+=4)for(let c=0;c<3;c++)pixels[i+c]=clamp(Math.round((pixels[i+c]-min)*255/range*1.08-10),0,255)
   }
   ctx.putImageData(frame,0,0)
-  if(mode==='enhance'){const original=ctx.getImageData(0,0,canvas.width,canvas.height),sharp=ctx.createImageData(canvas.width,canvas.height);for(let y=1;y<canvas.height-1;y++)for(let x=1;x<canvas.width-1;x++)for(let c=0;c<3;c++){const i=(y*canvas.width+x)*4+c;sharp.data[i]=clamp(5*original.data[i]-original.data[i-4]-original.data[i+4]-original.data[i-canvas.width*4]-original.data[i+canvas.width*4],0,255)}for(let y=1;y<canvas.height-1;y++)for(let x=1;x<canvas.width-1;x++)sharp.data[(y*canvas.width+x)*4+3]=255;ctx.putImageData(sharp,0,0)}
+  if(mode==='enhance'){const original=ctx.getImageData(0,0,canvas.width,canvas.height),sharp=ctx.getImageData(0,0,canvas.width,canvas.height);for(let y=1;y<canvas.height-1;y++)for(let x=1;x<canvas.width-1;x++)for(let c=0;c<3;c++){const i=(y*canvas.width+x)*4+c;sharp.data[i]=clamp(5*original.data[i]-original.data[i-4]-original.data[i+4]-original.data[i-canvas.width*4]-original.data[i+canvas.width*4],0,255)}for(let y=1;y<canvas.height-1;y++)for(let x=1;x<canvas.width-1;x++)sharp.data[(y*canvas.width+x)*4+3]=255;ctx.putImageData(sharp,0,0)}
   const result=canvas.toDataURL('image/png');canvas.width=0;canvas.height=0;return result
 }
 
@@ -289,7 +289,7 @@ export function IDCardStudio({ onClose }: { onClose: () => void }) {
   const csvRef = useRef<HTMLInputElement>(null)
   const logoRef = useRef<HTMLInputElement>(null)
   const projectRef = useRef<HTMLInputElement>(null)
-  const [cards, setCards = useState<Card[]>([emptyCard()])
+  const [cards, setCards] = useState<Card[]>([emptyCard()])
   const [selectedId, setSelectedId] = useState(cards[0].id)
   const [undoStack, setUndoStack] = useState<Card[][]>([])
   const [redoStack, setRedoStack] = useState<Card[][]>([])
