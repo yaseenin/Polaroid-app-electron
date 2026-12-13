@@ -10,7 +10,8 @@ import './IDCardStudio.css'
 
 type Side = { dataUrl: string; name: string; zoom: number; rotation: number; panX: number; panY: number }
 type TextLayer = { id: string; text: string; x: number; y: number; size: number; color: string; bold: boolean }
-type Card = { id: string; name: string; front: Side | null; back: Side | null; quantity: number; notes: string; textLayers: TextLayer[]; logo: string | null; qrText: string; barcodeText: string; borderColor: string; borderWidth: number; shape: 'none' | 'rectangle' | 'ellipse'; shapeColor: string }
+type CardDesign = { textLayers: TextLayer[]; logo: string | null; qrText: string; barcodeText: string; borderColor: string; borderWidth: number; shape: 'none' | 'rectangle' | 'ellipse'; shapeColor: string }
+type Card = { id: string; name: string; front: Side | null; back: Side | null; quantity: number; notes: string; frontDesign: CardDesign; backDesign: CardDesign; textLayers: TextLayer[]; logo: string | null; qrText: string; barcodeText: string; borderColor: string; borderWidth: number; shape: 'none' | 'rectangle' | 'ellipse'; shapeColor: string }
 type Paper = 'a4' | '4x6'
 type Mode = 'front' | 'back' | 'side' | 'duplex'
 type Profile = { name: string; flip: 'longEdge' | 'shortEdge'; mirrorX: boolean; mirrorY: boolean; rotate: number; scale: number; offsetX: number; offsetY: number; paper: Paper }
@@ -19,7 +20,8 @@ const cardHeight = 56
 const DPI = 300
 const mmPx = (mm: number) => Math.round(mm / 25.4 * DPI)
 const makeId = () => crypto.randomUUID()
-const emptyCard = (): Card => ({ id: makeId(), name: 'Card', front: null, back: null, quantity: 1, notes: '', textLayers: [], logo: null, qrText: '', barcodeText: '', borderColor: '#111111', borderWidth: 0, shape: 'none', shapeColor: '#111111' })
+const emptyDesign = (): CardDesign => ({ textLayers: [], logo: null, qrText: '', barcodeText: '', borderColor: '#111111', borderWidth: 0, shape: 'none', shapeColor: '#111111' })
+const emptyCard = (): Card => ({ id: makeId(), name: 'Card', front: null, back: null, quantity: 1, notes: '', frontDesign: emptyDesign(), backDesign: emptyDesign(), textLayers: [], logo: null, qrText: '', barcodeText: '', borderColor: '#111111', borderWidth: 0, shape: 'none', shapeColor: '#111111' })
 const paperSize = (paper: Paper) => paper === 'a4' ? { w: 210, h: 297 } : { w: 101.6, h: 152.4 }
 const loadImage = (src: string) => new Promise<HTMLImageElement>((resolve, reject) => { const image = new Image(); image.onload = () => resolve(image); image.onerror = () => reject(new Error('Unable to load image')); image.src = src })
 const fileDataUrl = (file: File) => new Promise<string>((resolve, reject) => { const reader = new FileReader(); reader.onload = () => resolve(String(reader.result)); reader.onerror = () => reject(reader.error); reader.readAsDataURL(file) })
@@ -91,29 +93,30 @@ async function makeCardCanvas(card: Card, side: 'front' | 'back', profile: Profi
   const ctx = canvas.getContext('2d')
   if (!ctx) throw new Error('Unable to create card canvas.')
   await cropImage(card[side], canvas, 0, 0, canvas.width, canvas.height, side === 'back' ? profile : undefined)
-  if (card.logo) {
-    const logo = await loadImage(card.logo)
+  const design = side === 'front' ? card.frontDesign : card.backDesign
+  if (design.logo) {
+    const logo = await loadImage(design.logo)
     const width = canvas.width * .18, height = width * logo.height / logo.width
     ctx.drawImage(logo, canvas.width - width - 24, 24, width, height)
   }
-  for (const layer of card.textLayers) {
+  for (const layer of design.textLayers) {
     ctx.save(); ctx.fillStyle = layer.color; ctx.font = (layer.bold ? 'bold ' : '') + Math.max(8, mmPx(layer.size)) + 'px Arial'
     ctx.fillText(layer.text, mmPx(layer.x), mmPx(layer.y)); ctx.restore()
   }
-  if (card.barcodeText.trim()) drawCode39(ctx, card.barcodeText, canvas)
-  if (card.qrText.trim()) {
-    const qr = await QRCode.toDataURL(card.qrText, { margin: 1, width: 256 })
+  if (design.barcodeText.trim()) drawCode39(ctx, design.barcodeText, canvas)
+  if (design.qrText.trim()) {
+    const qr = await QRCode.toDataURL(design.qrText, { margin: 1, width: 256 })
     const image = await loadImage(qr); const size = mmPx(15)
     ctx.drawImage(image, canvas.width - size - 20, canvas.height - size - 20, size, size)
   }
-  if (card.shape !== 'none') {
-    ctx.save(); ctx.strokeStyle = card.shapeColor; ctx.lineWidth = mmPx(0.35)
-    if (card.shape === 'ellipse') { ctx.beginPath(); ctx.ellipse(canvas.width / 2, canvas.height / 2, canvas.width * 0.44, canvas.height * 0.42, 0, 0, Math.PI * 2); ctx.stroke() }
+  if (design.shape !== 'none') {
+    ctx.save(); ctx.strokeStyle = design.shapeColor; ctx.lineWidth = mmPx(0.35)
+    if (design.shape === 'ellipse') { ctx.beginPath(); ctx.ellipse(canvas.width / 2, canvas.height / 2, canvas.width * 0.44, canvas.height * 0.42, 0, 0, Math.PI * 2); ctx.stroke() }
     else ctx.strokeRect(canvas.width * 0.06, canvas.height * 0.06, canvas.width * 0.88, canvas.height * 0.88)
     ctx.restore()
   }
-  if (card.borderWidth > 0) {
-    ctx.strokeStyle = card.borderColor; ctx.lineWidth = mmPx(card.borderWidth)
+  if (design.borderWidth > 0) {
+    ctx.strokeStyle = design.borderColor; ctx.lineWidth = mmPx(design.borderWidth)
     ctx.strokeRect(ctx.lineWidth / 2, ctx.lineWidth / 2, canvas.width - ctx.lineWidth, canvas.height - ctx.lineWidth)
   }
   return canvas
@@ -138,6 +141,47 @@ async function canvasBuffer(canvas: HTMLCanvasElement) { const blob = await new 
 
 
 type CropPoint = { x: number; y: number }
+
+async function detectCardCorners(dataUrl: string): Promise<CropPoint[]> {
+  const imported = await import('@techstark/opencv-js')
+  const moduleValue: any = (imported as any).default ?? imported
+  const cv: any = moduleValue instanceof Promise ? await moduleValue : moduleValue.Mat ? moduleValue : await new Promise(resolve => { moduleValue.onRuntimeInitialized = () => resolve(moduleValue) })
+  const image = await loadImage(dataUrl), source = document.createElement('canvas')
+  const scale = Math.min(1, 1400 / Math.max(image.naturalWidth, image.naturalHeight))
+  source.width = Math.max(1, Math.round(image.naturalWidth * scale)); source.height = Math.max(1, Math.round(image.naturalHeight * scale))
+  const context = source.getContext('2d'); if (!context) throw new Error('Unable to prepare image for edge detection.')
+  context.drawImage(image, 0, 0, source.width, source.height)
+  const src=cv.imread(source), gray=new cv.Mat(), blurred=new cv.Mat(), edges=new cv.Mat(), contours=new cv.MatVector(), hierarchy=new cv.Mat()
+  try {
+    cv.cvtColor(src,gray,cv.COLOR_RGBA2GRAY);cv.GaussianBlur(gray,blurred,new cv.Size(5,5),0);cv.Canny(blurred,edges,45,140)
+    const kernel=cv.Mat.ones(3,3,cv.CV_8U);try{cv.dilate(edges,edges,kernel)}finally{kernel.delete()}
+    cv.findContours(edges,contours,hierarchy,cv.RETR_LIST,cv.CHAIN_APPROX_SIMPLE)
+    let best:any=null,bestArea=0
+    for(let i=0;i<contours.size();i++){const contour=contours.get(i),perimeter=cv.arcLength(contour,true),approx=new cv.Mat(),area=Math.abs(cv.contourArea(contour));cv.approxPolyDP(contour,approx,.02*perimeter,true);if(approx.rows===4&&area>source.width*source.height*.04&&area>bestArea&&cv.isContourConvex(approx)){if(best)best.delete();best=approx;bestArea=area}else approx.delete();contour.delete()}
+    if(!best)throw new Error('Could not confidently detect four card edges. Adjust the corners manually.')
+    const raw:CropPoint[]=[];for(let i=0;i<4;i++)raw.push({x:best.intAt(i,0)/source.width,y:best.intAt(i,1)/source.height});best.delete()
+    const sums=raw.map(p=>p.x+p.y),diffs=raw.map(p=>p.x-p.y)
+    return [raw[sums.indexOf(Math.min(...sums))],raw[diffs.indexOf(Math.max(...diffs))],raw[sums.indexOf(Math.max(...sums))],raw[diffs.indexOf(Math.min(...diffs))]]
+  } finally {src.delete();gray.delete();blurred.delete();edges.delete();contours.delete();hierarchy.delete();source.width=0;source.height=0}
+}
+
+async function enhanceSideImage(side: Side, mode: 'enhance'|'shadows'): Promise<string> {
+  const image=await loadImage(side.dataUrl),canvas=document.createElement('canvas');canvas.width=image.naturalWidth;canvas.height=image.naturalHeight
+  const ctx=canvas.getContext('2d',{willReadFrequently:true});if(!ctx)throw new Error('Unable to process image.')
+  ctx.drawImage(image,0,0);const frame=ctx.getImageData(0,0,canvas.width,canvas.height),pixels=frame.data
+  if(mode==='shadows'){
+    const tile=48,cols=Math.ceil(canvas.width/tile),rows=Math.ceil(canvas.height/tile),sums=new Float64Array(cols*rows),counts=new Uint32Array(cols*rows)
+    for(let y=0;y<canvas.height;y++)for(let x=0;x<canvas.width;x++){const i=(y*canvas.width+x)*4,t=Math.floor(y/tile)*cols+Math.floor(x/tile);sums[t]+=.299*pixels[i]+.587*pixels[i+1]+.114*pixels[i+2];counts[t]++}
+    const means=Array.from(sums,(sum,i)=>sum/Math.max(1,counts[i])).sort((a,b)=>a-b),target=means[Math.floor(means.length*.75)]||150
+    for(let y=0;y<canvas.height;y++)for(let x=0;x<canvas.width;x++){const i=(y*canvas.width+x)*4,t=Math.floor(y/tile)*cols+Math.floor(x/tile),gain=clamp(target/Math.max(45,sums[t]/Math.max(1,counts[t])),.78,1.42);for(let c=0;c<3;c++)pixels[i+c]=clamp(Math.round(pixels[i+c]*gain),0,255)}
+  }else{
+    let min=255,max=0;for(let i=0;i<pixels.length;i+=4){const y=.299*pixels[i]+.587*pixels[i+1]+.114*pixels[i+2];min=Math.min(min,y);max=Math.max(max,y)}
+    const range=Math.max(1,max-min);for(let i=0;i<pixels.length;i+=4)for(let c=0;c<3;c++)pixels[i+c]=clamp(Math.round((pixels[i+c]-min)*255/range*1.08-10),0,255)
+  }
+  ctx.putImageData(frame,0,0)
+  if(mode==='enhance'){const original=ctx.getImageData(0,0,canvas.width,canvas.height),sharp=ctx.createImageData(canvas.width,canvas.height);for(let y=1;y<canvas.height-1;y++)for(let x=1;x<canvas.width-1;x++)for(let c=0;c<3;c++){const i=(y*canvas.width+x)*4+c;sharp.data[i]=clamp(5*original.data[i]-original.data[i-4]-original.data[i+4]-original.data[i-canvas.width*4]-original.data[i+canvas.width*4],0,255)}for(let y=1;y<canvas.height-1;y++)for(let x=1;x<canvas.width-1;x++)sharp.data[(y*canvas.width+x)*4+3]=255;ctx.putImageData(sharp,0,0)}
+  const result=canvas.toDataURL('image/png');canvas.width=0;canvas.height=0;return result
+}
 
 function solvePerspective(points: CropPoint[], width: number, height: number) {
   const destination = [{x:0,y:0},{x:width,y:0},{x:width,y:height},{x:0,y:height}]
@@ -206,6 +250,7 @@ function PerspectiveCropDialog({ side, cardWidthMm, cardHeightMm, onCancel, onAp
   const [imageRatio, setImageRatio] = useState(1.5)
   const [working, setWorking] = useState(false)
   const [error, setError] = useState('')
+  const [detecting, setDetecting] = useState(false)
   const activePoint = useRef<number | null>(null)
   useEffect(() => { const image = new Image(); image.onload = () => setImageRatio(image.naturalWidth / image.naturalHeight); image.src = side.dataUrl }, [side.dataUrl])
   const movePoint = (event: PointerEvent<SVGSVGElement>) => {
@@ -214,6 +259,7 @@ function PerspectiveCropDialog({ side, cardWidthMm, cardHeightMm, onCancel, onAp
     const next = {x:clamp((event.clientX - rect.left) / rect.width, 0, 1),y:clamp((event.clientY - rect.top) / rect.height, 0, 1)}
     setPoints(current => current.map((point,index) => index === activePoint.current ? next : point))
   }
+  const autoDetect = async () => { setDetecting(true); setError(''); try { setPoints(await detectCardCorners(side.dataUrl)) } catch (reason) { setError(reason instanceof Error ? reason.message : 'Automatic edge detection failed.') } finally { setDetecting(false) } }
   const apply = async () => {
     setWorking(true); setError('')
     try { onApply(await perspectiveCorrect(side.dataUrl, points, cardWidthMm, cardHeightMm)) }
@@ -231,7 +277,7 @@ function PerspectiveCropDialog({ side, cardWidthMm, cardHeightMm, onCancel, onAp
         </svg>
       </div>
       {error&&<p className="idcard-crop-error">{error}</p>}
-      <footer><button onClick={()=>setPoints([{x:.04,y:.04},{x:.96,y:.04},{x:.96,y:.96},{x:.04,y:.96}])} disabled={working}>Reset corners</button><span>Drag the four blue handles independently.</span><button onClick={()=>void apply()} disabled={working}>{working?'Correcting…':'Apply perspective crop'}</button></footer>
+      <footer><button onClick={()=>void autoDetect()} disabled={working||detecting}>{detecting?'Detecting…':'Auto detect edges'}</button><button onClick={()=>setPoints([{x:.04,y:.04},{x:.96,y:.04},{x:.96,y:.96},{x:.04,y:.96}])} disabled={working||detecting}>Reset corners</button><span>Drag the four blue handles independently.</span><button onClick={()=>void apply()} disabled={working||detecting}>{working?'Correcting…':'Apply perspective crop'}</button></footer>
     </section>
   </div>
 }
