@@ -234,7 +234,7 @@ export function IDCardStudio({ onClose }: { onClose: () => void }) {
       }
       if (!additions.length) throw new Error('Choose JPG, PNG, WebP or PDF files.')
       setCards(current => current.length === 1 && !current[0].front && !current[0].back ? additions : [...current, ...additions])
-      setSelectedId(additions[0].id); const missing = csvMap.filter(row => !files.some(file => file.name.toLowerCase() === row.filename.toLowerCase())).map(row => row.filename); setMissingFiles(missing); setStatus('Imported ' + additions.length + ' card record(s).' + (missing.length ? ' Missing files: ' + missing.slice(0, 5).join(', ') : ''))
+      setSelectedId(additions[0].id); const missing = csvMap.filter(row => { const target = row.filename.toLowerCase(); const alreadyAdded = cards.some(card => [card.front?.name, card.back?.name].some(name => { const value = (name ?? '').toLowerCase(); return value === target || value.startsWith(target + ' · page') })); return !alreadyAdded && !files.some(file => file.name.toLowerCase() === target) }).map(row => row.filename); setMissingFiles(missing); setStatus('Imported ' + additions.length + ' card record(s).' + (missing.length ? ' Missing files: ' + missing.slice(0, 5).join(', ') : ''))
     } catch (error) { setStatus(error instanceof Error ? error.message : 'Import failed.') }
     finally { setBusy(false) }
   }
