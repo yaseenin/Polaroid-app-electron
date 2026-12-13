@@ -121,6 +121,7 @@ contextBridge.exposeInMainWorld('polaroidEngine', {
   }>,
   openPrinterPreferences: (printerName: string) => ipcRenderer.invoke('open-printer-preferences', printerName) as Promise<{
     ok: boolean
+    warning?: string
     error?: string
     configuration?: {
       paperSize?: string | null
