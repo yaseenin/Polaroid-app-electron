@@ -885,7 +885,12 @@ ipcMain.handle('get-printer-paper-sizes', async (event, printerName: string) => 
     const printer = printers.find((item) => item.name === printerName)
     if (!printer) return { paperSizes: [], error: 'The selected printer is no longer available.' }
     const sizes = await getDriverPaperSizes(printer.name, printer.options as Record<string, string>)
-    const configuration = await getPrinterConfiguration(printer.name)
+    let configuration: PrinterConfiguration = {}
+    try {
+      configuration = await getPrinterConfiguration(printer.name)
+    } catch {
+      // Keep the driver's available media list usable even if its defaults cannot be read.
+    }
     return sizes.length
       ? { paperSizes: sizes, configuration }
       : { paperSizes: [], configuration, error: 'This printer driver did not report supported paper sizes.' }
@@ -921,10 +926,16 @@ ipcMain.handle('open-printer-preferences', async (event, printerName: string) =>
       )
     })
 
-    const configuration = await getPrinterConfiguration(printerName)
-    return { ok: true, configuration }
+    let configuration: PrinterConfiguration = {}
+    let warning: string | undefined
+    try {
+      configuration = await getPrinterConfiguration(printerName)
+    } catch (error) {
+      warning = error instanceof Error ? error.message : 'The driver settings could not be read back.'
+    }
+    return { ok: true, configuration, warning }
   } catch (error) {
-    return { ok: false, error: error instanceof Error ? error.message : 'Unable to open or read printer driver preferences.' }
+    return { ok: false, error: error instanceof Error ? error.message : 'Unable to open printer driver preferences.' }
   }
 })
 
@@ -1384,12 +1395,16 @@ function createPrintPreviewHtml(payload: PrintPreviewPayload): string {
 
     async function openPrinterPreferences() {
       const button = document.getElementById('printer-preferences')
-      if (!selectedPrinterName || button.disabled) return
+      const printerSelect = document.getElementById('printer-select')
+      const requestedPrinterName = selectedPrinterName
+      if (!requestedPrinterName || button.disabled) return
       button.disabled = true
+      printerSelect.disabled = true
       document.getElementById('status').textContent = 'Opening printer driver preferences…'
       try {
-        const result = await window.polaroidEngine.openPrinterPreferences(selectedPrinterName)
+        const result = await window.polaroidEngine.openPrinterPreferences(requestedPrinterName)
         if (!result.ok) throw new Error(result.error || 'Unable to open printer driver preferences.')
+        if (selectedPrinterName !== requestedPrinterName) return
         const configuration = result.configuration || {}
         applyPrinterConfiguration(configuration)
         const hasDriverPaperDefault = Boolean(configuration.paperSize) ||
@@ -1399,13 +1414,17 @@ function createPrintPreviewHtml(payload: PrintPreviewPayload): string {
           width: configuration.paperWidth,
           height: configuration.paperHeight,
         } : selectedPaperSize
-        await changePrinter(preferredPaper, true, configuration)
+        const hasReadBackSettings = Object.values(configuration).some((value) => value !== null && value !== undefined)
+        await changePrinter(preferredPaper, true, hasReadBackSettings ? configuration : null)
         applyOrientation()
         updatePreview()
-        document.getElementById('status').textContent = 'Driver preferences synchronized with the print options.'
+        document.getElementById('status').textContent = result.warning || (hasReadBackSettings
+          ? 'Driver preferences synchronized with the print options.'
+          : 'Driver preferences closed. The driver settings could not be read back; paper sizes were refreshed.')
       } catch (error) {
         document.getElementById('status').textContent = error instanceof Error ? error.message : 'Unable to open printer driver preferences.'
       } finally {
+        printerSelect.disabled = false
         button.disabled = !selectedPrinterName
       }
     }
