@@ -798,8 +798,8 @@ async function getDriverPaperSizes(printerName: string, printerOptions: object):
         const known = paperSizeFromName(entry.name)
         const size = {
           name: known?.name ?? entry.name,
-          width: entry.width,
-          height: entry.height,
+          width: Math.min(entry.width, entry.height),
+          height: Math.max(entry.width, entry.height),
         }
         sizes.set(`${size.width}x${size.height}`, size)
       })
@@ -825,7 +825,10 @@ async function getDriverPaperSizes(printerName: string, printerOptions: object):
   const sizes = new Map<string, PrinterPaperSize>()
   for (const candidate of candidates) {
     const paper = paperSizeFromName(candidate)
-    if (paper) sizes.set(`${paper.width}x${paper.height}`, paper)
+    if (paper) {
+      const size = { ...paper, width: Math.min(paper.width, paper.height), height: Math.max(paper.width, paper.height) }
+      sizes.set(`${size.width}x${size.height}`, size)
+    }
   }
   return [...sizes.values()].sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true }))
 }
