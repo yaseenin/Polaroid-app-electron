@@ -77,7 +77,7 @@ export type Bridge = {
     error?: string
   }>
   saveExport?: (payload: ExportPayload) => Promise<SaveResult>
-  openPrintPreview?: (payload: { pages: SheetPagePayload[]; dpi: number }) => Promise<SaveResult>
+  openPrintPreview?: (payload: { pages: SheetPagePayload[]; dpi: number; duplexMode?: 'simplex' | 'shortEdge' | 'longEdge' }) => Promise<SaveResult>
   listPrinters?: () => Promise<{ printers: PrinterOption[]; error?: string }>
   getPrinterPaperSizes?: (printerName: string) => Promise<{ paperSizes: PrinterPaperSize[]; error?: string }>
   printPreviewPage?: (options: PrintJobOptions) => Promise<SaveResult>
