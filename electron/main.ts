@@ -994,7 +994,7 @@ function createPrintPreviewHtml(payload: PrintPreviewPayload): string {
             <button type="button" id="landscape" onclick="setOrientation('landscape')">Landscape</button>
           </div></div>
           <label class="check-row"><input id="duplex-enabled" type="checkbox" onchange="toggleDuplex()" ${payload.duplexMode && payload.duplexMode !== 'simplex' ? 'checked' : ''}> Print on both sides of paper</label>
-          <div class="radio-row" id="duplex-options" hidden>
+          <div class="radio-row" id="duplex-options" ${payload.duplexMode && payload.duplexMode !== 'simplex' ? '' : 'hidden'}>
             <label><input type="radio" name="duplex" value="longEdge" ${payload.duplexMode !== 'shortEdge' ? 'checked' : ''}> Flip on long edge</label>
             <label><input type="radio" name="duplex" value="shortEdge" ${payload.duplexMode === 'shortEdge' ? 'checked' : ''}> Flip on short edge</label>
           </div>
