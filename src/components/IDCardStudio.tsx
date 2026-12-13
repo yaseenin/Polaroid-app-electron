@@ -278,6 +278,8 @@ export function IDCardStudio({ onClose }: { onClose: () => void }) {
       output.push(canvas)
     }
     if (mode === 'duplex') {
+      const frontPages = output.slice()
+      const backPages: HTMLCanvasElement[] = []
       for (let pageIndex = 0; pageIndex < layout.pages; pageIndex++) {
         const backCanvas = document.createElement('canvas'); backCanvas.width = mmPx(widthMm); backCanvas.height = mmPx(heightMm)
         const ctx = backCanvas.getContext('2d'); if (!ctx) throw new Error('Unable to render duplex back page.')
@@ -288,9 +290,18 @@ export function IDCardStudio({ onClose }: { onClose: () => void }) {
           const x = mmPx(pos.x + profile.offsetX), y = mmPx(pos.y + profile.offsetY)
           const back = await makeCardCanvas(card, 'back', profile, cardWidth, cardHeight)
           ctx.drawImage(back, x, y, mmPx(cardWidth), mmPx(cardHeight)); back.width = 0; back.height = 0
+          if (cutMarks) {
+            const right = x + mmPx(cardWidth), bottom = y + mmPx(cardHeight)
+            ctx.strokeStyle = '#333'; ctx.lineWidth = 1
+            for (const [cx, cy, dx, dy] of [[x,y,-1,0],[x,y,0,-1],[right,y,1,0],[right,y,0,-1],[x,bottom,-1,0],[x,bottom,0,1],[right,bottom,1,0],[right,bottom,0,1]]) {
+              ctx.beginPath(); ctx.moveTo(cx + dx * mmPx(1), cy + dy * mmPx(1)); ctx.lineTo(cx + dx * mmPx(3), cy + dy * mmPx(3)); ctx.stroke()
+            }
+          }
         }
-        output.push(backCanvas)
+        backPages.push(backCanvas)
       }
+      output.length = 0
+      for (let index = 0; index < frontPages.length; index++) output.push(frontPages[index], backPages[index])
     }
     return { pages: output, width: widthMm, height: heightMm }
   }
@@ -374,20 +385,19 @@ export function IDCardStudio({ onClose }: { onClose: () => void }) {
   }, [cards, layout.capacity])
 
   const preview = async () => {
+    const popup = window.open('', '_blank', 'width=1000,height=800')
+    if (!popup) { setStatus('Allow pop-ups to view the print sheet preview.'); return }
+    popup.document.write('<title>ID Card Sheet Preview</title><body style="margin:0;background:#30343b;display:grid;place-items:center;min-height:100vh;color:#fff;font:14px Arial">Preparing preview…</body>')
     setBusy(true)
     try {
       const result = await generatePages()
       const canvas = result.pages[page]
       if (!canvas) throw new Error('No preview page available.')
       const url = canvas.toDataURL('image/png')
-      const image = await loadImage(url)
-      const popup = window.open('', '_blank', 'width=1000,height=800')
-      if (!popup) throw new Error('Allow pop-ups to view the print sheet preview.')
-      popup.document.write('<title>ID Card Sheet Preview</title><style>body{margin:0;background:#30343b;display:grid;place-items:center;min-height:100vh}img{max-width:95vw;max-height:95vh;object-fit:contain;background:white;box-shadow:0 4px 30px #0008}</style><img src="' + url + '"/>')
-      image.src = url
+      popup.document.body.innerHTML = '<img style="max-width:95vw;max-height:95vh;object-fit:contain;background:white;box-shadow:0 4px 30px #0008" src="' + url + '"/>'
       result.pages.forEach(item => { item.width = 0; item.height = 0 })
       setStatus('Preview opened in a separate window.')
-    } catch (error) { setStatus(error instanceof Error ? error.message : 'Preview failed.') }
+    } catch (error) { popup.close(); setStatus(error instanceof Error ? error.message : 'Preview failed.') }
     finally { setBusy(false) }
   }
 
