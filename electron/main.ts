@@ -861,15 +861,28 @@ function createPrintPreviewHtml(payload: PrintPreviewPayload): string {
       const top = image.y / page.height * 100
       const width = image.width / page.width * 100
       const height = image.height / page.height * 100
-      return `<img alt="" src="${source}" style="left:${left}%;top:${top}%;width:${width}%;height:${height}%">`
+      const rotation = image.rotationDeg ? ` transform:rotate(${-image.rotationDeg}deg);transform-origin:center center;` : ''
+      return `<img alt="" src="${source}" style="left:${left}%;top:${top}%;width:${width}%;height:${height}%;${rotation}">`
     }).join('')
     const lines = page.lines.map((line) => {
       const stroke = /^#[\da-f]{6}$/i.test(line.color ?? '') ? line.color : '#000000'
       const dashArray = line.dashArray?.length ? ` stroke-dasharray="${line.dashArray.join(' ')}"` : ''
       return `<line x1="${line.x1}" y1="${line.y1}" x2="${line.x2}" y2="${line.y2}" stroke="${stroke}" stroke-width="${line.width}"${dashArray}/>`
     }).join('')
+    const escapeSvg = (value: string) => value.replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
+    const vectors = (page.vectors ?? []).map((vector) => {
+      const fill = vector.fill ? escapeSvg(vector.fill) : 'none'
+      const stroke = vector.stroke ? escapeSvg(vector.stroke) : 'none'
+      const dashArray = vector.dashArray?.length ? ` stroke-dasharray="${vector.dashArray.join(' ')}"` : ''
+      return `<path d="${escapeSvg(vector.path)}" fill="${fill}" stroke="${stroke}" stroke-width="${vector.strokeWidth}"${dashArray}/>`
+    }).join('')
+    const text = (page.text ?? []).map((item) => {
+      const color = /^#[\da-f]{6}$/i.test(item.color) ? item.color : '#000000'
+      const transform = item.rotationDeg ? ` transform="rotate(${-item.rotationDeg} ${item.centerX} ${item.centerY})"` : ''
+      return `<text x="${item.x}" y="${item.y}" font-size="${item.fontSize}" fill="${color}"${transform}>${escapeSvg(item.text)}</text>`
+    }).join('')
 
-    return `<section class="page-row"><div class="paper" data-page="${pageIndex + 1}"><div class="artwork">${images}<svg viewBox="0 0 ${page.width} ${page.height}" preserveAspectRatio="none" aria-hidden="true">${lines}</svg></div></div></section>`
+    return `<section class="page-row"><div class="paper" data-page="${pageIndex + 1}"><div class="artwork">${images}<svg viewBox="0 0 ${page.width} ${page.height}" preserveAspectRatio="none" aria-hidden="true">${lines}${vectors}${text}</svg></div></div></section>`
   }).join('')
 
   return `<!doctype html>
@@ -954,7 +967,7 @@ function createPrintPreviewHtml(payload: PrintPreviewPayload): string {
       <div class="brand"><span class="brand-mark">P</span><span>Print Preview</span></div>
       <div class="top-actions">
         <button class="button" type="button" onclick="window.polaroidEngine.closePrintPreview()">Cancel</button>
-        <button class="button primary" type="button" onclick="printSheet()">Print</button>
+        <button id="print-button" class="button primary" type="button" onclick="printSheet()">Print</button>
       </div>
     </header>
     <div class="content">
@@ -1014,9 +1027,7 @@ function createPrintPreviewHtml(payload: PrintPreviewPayload): string {
           <h2 class="group-title">Page Sizing &amp; Handling</h2>
           <div class="mode-tabs">
             <button type="button" class="active" data-mode="size" onclick="setLayoutMode('size')">Size</button>
-            <button type="button" data-mode="poster" onclick="setLayoutMode('poster')">Poster</button>
             <button type="button" data-mode="multiple" onclick="setLayoutMode('multiple')">Multiple</button>
-            <button type="button" data-mode="booklet" onclick="setLayoutMode('booklet')">Booklet</button>
           </div>
           <div id="size-options" class="subgroup">
             <div class="radio-row">
@@ -1036,11 +1047,6 @@ function createPrintPreviewHtml(payload: PrintPreviewPayload): string {
             </div>
             <p class="hint">Paper size and orientation are sent with this job only. Other device-specific settings use the printer's existing defaults.</p>
           </div>
-          <div id="poster-options" class="subgroup" hidden>
-            <label class="field"><span>Tile scale</span><input id="poster-scale" type="number" min="100" max="400" value="200" step="10" onchange="updatePreview()"></label>
-            <label class="field"><span>Overlap (mm)</span><input id="poster-overlap" type="number" min="0" max="25" value="0" step="1" onchange="updatePreview()"></label>
-            <p class="hint">Enlarges each selected page across multiple sheets.</p>
-          </div>
           <div id="multiple-options" class="subgroup" hidden>
             <label class="field"><span>Pages per sheet</span><select id="pages-per-sheet" onchange="updatePreview()">
               <option value="2">2</option><option value="4" selected>4</option><option value="6">6</option><option value="9">9</option><option value="16">16</option>
@@ -1049,9 +1055,6 @@ function createPrintPreviewHtml(payload: PrintPreviewPayload): string {
               <option value="horizontal">Horizontal</option><option value="vertical">Vertical</option>
               <option value="horizontal-reverse">Horizontal, reversed</option><option value="vertical-reverse">Vertical, reversed</option>
             </select></label>
-          </div>
-          <div id="booklet-options" class="subgroup" hidden>
-            <p class="hint">Imposes selected pages for two-sided booklet printing. Enable duplex and use flip on short edge.</p>
           </div>
           <div id="status" role="status"></div>
         </section>
@@ -1071,6 +1074,10 @@ function createPrintPreviewHtml(payload: PrintPreviewPayload): string {
     let availablePaperSizes = []
     let selectedPaperSize = null
     let selectedPrinterName = ''
+    let printerRequestId = 0
+    let isPrinting = false
+    let layoutPreviewPage = 0
+    let layoutPreviewPageCount = 1
     let paperWidth = originalWidthMm
     let paperHeight = originalHeightMm
     let scale = 100
@@ -1098,15 +1105,12 @@ function createPrintPreviewHtml(payload: PrintPreviewPayload): string {
       paperWidth = selectedPaperSize.width
       paperHeight = selectedPaperSize.height
       const wantLandscape = orientationMode === 'landscape' ||
-        (orientationMode === 'auto' && layoutMode === 'booklet') ||
         (orientationMode === 'auto' && originalWidthMm > originalHeightMm)
       if ((paperWidth > paperHeight) !== wantLandscape) [paperWidth, paperHeight] = [paperHeight, paperWidth]
     }
 
     function updatePreview() {
-      const previewScale = layoutMode === 'poster'
-        ? Math.max(100, Math.min(400, Number(document.getElementById('poster-scale').value) || 200))
-        : sizeScale()
+      const previewScale = sizeScale()
       const left = center ? (paperWidth - originalWidthMm * previewScale / 100) / 2 : positionX
       const top = center ? (paperHeight - originalHeightMm * previewScale / 100) / 2 : positionY
       if (center) {
@@ -1138,12 +1142,14 @@ function createPrintPreviewHtml(payload: PrintPreviewPayload): string {
       document.getElementById('position-y').disabled = center || layoutMode !== 'size'
       document.getElementById('center-image').disabled = layoutMode !== 'size'
       document.getElementById('auto-orientation').classList.toggle('active', orientationMode === 'auto')
-      document.getElementById('auto-orientation').disabled = layoutMode === 'booklet'
-      document.getElementById('portrait').disabled = layoutMode === 'booklet'
+      document.getElementById('auto-orientation').disabled = false
+      document.getElementById('portrait').disabled = false
       document.getElementById('portrait').classList.toggle('active', paperHeight >= paperWidth)
       document.getElementById('landscape').classList.toggle('active', paperWidth > paperHeight)
       document.getElementById('zoom-value').textContent = zoom ? Math.round(zoom) + '%' : 'Fit'
-      document.getElementById('page-label').textContent = 'Page ' + (currentPage + 1) + ' of ' + pageRows.length
+      document.getElementById('page-label').textContent = layoutMode === 'multiple'
+        ? 'Sheet ' + (layoutPreviewPage + 1) + ' of ' + layoutPreviewPageCount
+        : 'Page ' + (currentPage + 1) + ' of ' + pageRows.length
       document.getElementById('print-page-style').textContent =
         '@page { size: ' + paperWidth + 'mm ' + paperHeight + 'mm; margin: 0; }'
       refreshLayoutPreview()
@@ -1166,7 +1172,11 @@ function createPrintPreviewHtml(payload: PrintPreviewPayload): string {
     }
 
     function showPage(index) {
-      currentPage = Math.max(0, Math.min(pageRows.length - 1, index))
+      if (layoutMode === 'multiple') {
+        layoutPreviewPage = Math.max(0, Math.min(layoutPreviewPageCount - 1, index))
+      } else {
+        currentPage = Math.max(0, Math.min(pageRows.length - 1, index))
+      }
       updatePreview()
       if (fitMode) fitPreview()
     }
@@ -1184,32 +1194,40 @@ function createPrintPreviewHtml(payload: PrintPreviewPayload): string {
     async function changePrinter() {
       const printerSelect = document.getElementById('printer-select')
       const paperSelect = document.getElementById('paper-size')
-      selectedPrinterName = printerSelect.value
+      const requestedPrinterName = printerSelect.value
+      const requestId = ++printerRequestId
+      const previousPaperSize = selectedPaperSize
+      selectedPrinterName = requestedPrinterName
       selectedPaperSize = null
       availablePaperSizes = []
       paperSelect.innerHTML = '<option value="">Loading driver paper sizes…</option>'
       paperSelect.disabled = true
       document.getElementById('status').textContent = ''
-      if (!selectedPrinterName) {
+      if (!requestedPrinterName) {
         paperSelect.innerHTML = '<option value="">Select a printer first</option>'
         updatePreview()
         return
       }
 
-      const result = await window.polaroidEngine.getPrinterPaperSizes(selectedPrinterName)
-      if (printerSelect.value !== selectedPrinterName) return
-      if (result.error || !result.paperSizes.length) {
-        paperSelect.innerHTML = '<option value="">No driver paper sizes available</option>'
-        document.getElementById('status').textContent = result.error || 'The driver reported no paper sizes.'
+      try {
+        const result = await window.polaroidEngine.getPrinterPaperSizes(requestedPrinterName)
+        if (requestId !== printerRequestId || printerSelect.value !== requestedPrinterName) return
+        if (result.error || !result.paperSizes.length) {
+          paperSelect.innerHTML = '<option value="">No driver paper sizes available</option>'
+          document.getElementById('status').textContent = result.error || 'The driver reported no paper sizes.'
+          updatePreview()
+          return
+        }
+        populatePaperSizes(result.paperSizes, previousPaperSize)
+      } catch (error) {
+        if (requestId !== printerRequestId || printerSelect.value !== requestedPrinterName) return
+        paperSelect.innerHTML = '<option value="">Unable to load paper sizes</option>'
+        document.getElementById('status').textContent = error instanceof Error ? error.message : 'Unable to read printer paper sizes.'
         updatePreview()
-        return
       }
-      populatePaperSizes(result.paperSizes)
-      paperSelect.value = '0'
-      changePaper()
     }
 
-    function populatePaperSizes(paperSizes) {
+    function populatePaperSizes(paperSizes, preferredSize) {
       const paperSelect = document.getElementById('paper-size')
       availablePaperSizes = paperSizes
       paperSelect.innerHTML = availablePaperSizes.map((paper, index) =>
@@ -1217,31 +1235,43 @@ function createPrintPreviewHtml(payload: PrintPreviewPayload): string {
       ).join('')
       paperSelect.disabled = !availablePaperSizes.length
       if (availablePaperSizes.length) {
-        paperSelect.value = '0'
+        const target = preferredSize || { width: originalWidthMm, height: originalHeightMm }
+        const bestIndex = availablePaperSizes.reduce((best, paper, index) => {
+          const direct = Math.abs(paper.width - target.width) + Math.abs(paper.height - target.height)
+          const rotated = Math.abs(paper.height - target.width) + Math.abs(paper.width - target.height)
+          const score = Math.min(direct, rotated)
+          return score < best.score ? { index, score } : best
+        }, { index: 0, score: Number.POSITIVE_INFINITY }).index
+        paperSelect.value = String(bestIndex)
         changePaper()
       }
     }
 
     async function loadPrinters() {
       const select = document.getElementById('printer-select')
-      const result = await window.polaroidEngine.listPrinters()
-      if (result.error || !result.printers.length) {
-        select.innerHTML = '<option value="">No printers available</option>'
-        document.getElementById('status').textContent = result.error || 'No printers are installed.'
-        return
+      try {
+        const result = await window.polaroidEngine.listPrinters()
+        if (result.error || !result.printers.length) {
+          select.innerHTML = '<option value="">No printers available</option>'
+          document.getElementById('status').textContent = result.error || 'No printers are installed.'
+          return
+        }
+        select.innerHTML = result.printers.map((printer) =>
+          '<option value="' + printer.name.replace(/&/g, '&amp;').replace(/"/g, '&quot;') + '">' +
+          printer.displayName.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;') +
+          (printer.isDefault ? ' (Default)' : '') + '</option>'
+        ).join('')
+        const defaultPrinter = result.printers.find((printer) => printer.isDefault) || result.printers[0]
+        select.value = defaultPrinter.name
+        await changePrinter()
+      } catch (error) {
+        select.innerHTML = '<option value="">Unable to list printers</option>'
+        document.getElementById('status').textContent = error instanceof Error ? error.message : 'Unable to list printers.'
       }
-      select.innerHTML = result.printers.map((printer) =>
-        '<option value="' + printer.name.replace(/&/g, '&amp;').replace(/"/g, '&quot;') + '">' +
-        printer.displayName.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;') +
-        (printer.isDefault ? ' (Default)' : '') + '</option>'
-      ).join('')
-      const defaultPrinter = result.printers.find((printer) => printer.isDefault) || result.printers[0]
-      select.value = defaultPrinter.name
-      await changePrinter()
     }
 
     function setOrientation(value) {
-      orientationMode = layoutMode === 'booklet' ? 'landscape' : value
+      orientationMode = value
       applyOrientation()
       updatePreview()
       if (fitMode) fitPreview()
@@ -1262,23 +1292,12 @@ function createPrintPreviewHtml(payload: PrintPreviewPayload): string {
 
     function setLayoutMode(mode) {
       layoutMode = mode
+      layoutPreviewPage = 0
       document.querySelectorAll('.mode-tabs button').forEach((button) => {
         button.classList.toggle('active', button.dataset.mode === mode)
       })
       document.getElementById('size-options').hidden = mode !== 'size'
-      document.getElementById('poster-options').hidden = mode !== 'poster'
       document.getElementById('multiple-options').hidden = mode !== 'multiple'
-      document.getElementById('booklet-options').hidden = mode !== 'booklet'
-      if (mode === 'booklet') {
-        orientationMode = 'landscape'
-        applyOrientation()
-        document.getElementById('duplex-enabled').checked = true
-        document.querySelector('input[name="duplex"][value="shortEdge"]').checked = true
-        toggleDuplex()
-      } else if (orientationMode === 'landscape') {
-        orientationMode = 'auto'
-        applyOrientation()
-      }
       updatePreview()
       if (fitMode) fitPreview()
     }
@@ -1290,6 +1309,7 @@ function createPrintPreviewHtml(payload: PrintPreviewPayload): string {
     function updateSelectionControls() {
       const selection = document.querySelector('input[name="page-selection"]:checked').value
       document.getElementById('page-range-field').hidden = selection !== 'range'
+      layoutPreviewPage = 0
       updatePreview()
     }
 
@@ -1401,25 +1421,6 @@ function createPrintPreviewHtml(payload: PrintPreviewPayload): string {
       }
     }
 
-    function buildPosterPages(indexes) {
-      const percent = Math.max(100, Math.min(400, Number(document.getElementById('poster-scale').value) || 200)) / 100
-      const overlap = Math.max(0, Math.min(25, Number(document.getElementById('poster-overlap').value) || 0))
-      const width = originalWidthMm * percent
-      const height = originalHeightMm * percent
-      const stepX = Math.max(1, paperWidth - overlap)
-      const stepY = Math.max(1, paperHeight - overlap)
-      const columns = Math.max(1, Math.ceil(Math.max(0, width - overlap) / stepX))
-      const rows = Math.max(1, Math.ceil(Math.max(0, height - overlap) / stepY))
-      if (columns * rows * indexes.length > 2000) throw new Error('Poster settings would create too many sheets.')
-      for (const index of indexes) {
-        for (let row = 0; row < rows; row++) {
-          for (let column = 0; column < columns; column++) {
-            placeArtwork(createOutputPage(), index, -column * stepX, -row * stepY, percent)
-          }
-        }
-      }
-    }
-
     function buildMultiplePages(indexes) {
       const count = Number(document.getElementById('pages-per-sheet').value)
       const grid = {
@@ -1459,27 +1460,6 @@ function createPrintPreviewHtml(payload: PrintPreviewPayload): string {
       }
     }
 
-    function buildBookletPages(indexes) {
-      if (!document.getElementById('duplex-enabled').checked) {
-        throw new Error('Booklet printing requires “Print on both sides of paper”.')
-      }
-      const total = Math.ceil(indexes.length / 4) * 4
-      const padded = indexes.concat(Array(total - indexes.length).fill(null))
-      for (let sheet = 0; sheet < total / 4; sheet++) {
-        const pairs = [
-          [padded[total - 1 - sheet * 2], padded[sheet * 2]],
-          [padded[sheet * 2 + 1], padded[total - 2 - sheet * 2]],
-        ]
-        for (const pair of pairs) {
-          const output = createOutputPage()
-          pair.forEach((pageIndex, side) => {
-            if (pageIndex === null) return
-            placeFittedArtwork(output, pageIndex, side * paperWidth / 2, 0, paperWidth / 2, paperHeight)
-          })
-        }
-      }
-    }
-
     function refreshLayoutPreview() {
       layoutPreview.innerHTML = ''
       if (layoutMode === 'size') {
@@ -1496,42 +1476,16 @@ function createPrintPreviewHtml(payload: PrintPreviewPayload): string {
       outputContainer = layoutPreview
       try {
         const indexes = selectedPageIndexes()
-        if (layoutMode === 'poster') {
-          const percent = Math.max(100, Math.min(400, Number(document.getElementById('poster-scale').value) || 200)) / 100
-          placeArtwork(createOutputPage(), indexes[0], 0, 0, percent)
-        } else if (layoutMode === 'multiple') {
-          const count = Number(document.getElementById('pages-per-sheet').value)
-          const previewIndexes = indexes.slice(0, count)
-          const grid = {
-            2: { columns: 2, rows: 1 },
-            4: { columns: 2, rows: 2 },
-            6: { columns: 2, rows: 3 },
-            9: { columns: 3, rows: 3 },
-            16: { columns: 4, rows: 4 },
-          }[count]
-          const positions = []
-          for (let row = 0; row < grid.rows; row++) {
-            for (let column = 0; column < grid.columns; column++) positions.push({ row, column })
-          }
-          const order = document.getElementById('page-order').value
-          if (order.startsWith('vertical')) positions.sort((a, b) => a.column - b.column || a.row - b.row)
-          if (order.endsWith('reverse')) positions.reverse()
-          const output = createOutputPage()
-          previewIndexes.forEach((pageIndex, itemIndex) => {
-            const position = positions[itemIndex]
-            const cellWidth = paperWidth / grid.columns
-            const cellHeight = paperHeight / grid.rows
-            placeFittedArtwork(output, pageIndex, position.column * cellWidth, position.row * cellHeight, cellWidth, cellHeight)
-          })
-        } else {
-          const total = Math.ceil(indexes.length / 4) * 4
-          const padded = indexes.concat(Array(total - indexes.length).fill(null))
-          const output = createOutputPage()
-          ;[padded[total - 1], padded[0]].forEach((pageIndex, side) => {
-            if (pageIndex !== null) placeFittedArtwork(output, pageIndex, side * paperWidth / 2, 0, paperWidth / 2, paperHeight)
-          })
-        }
+        buildMultiplePages(indexes)
+        layoutPreviewPageCount = layoutPreview.children.length
+        layoutPreviewPage = Math.max(0, Math.min(layoutPreviewPageCount - 1, layoutPreviewPage))
+        Array.from(layoutPreview.children).forEach((page, index) => {
+          page.style.display = index === layoutPreviewPage ? 'block' : 'none'
+        })
+        document.getElementById('page-label').textContent = 'Sheet ' + (layoutPreviewPage + 1) + ' of ' + layoutPreviewPageCount
       } catch {
+        layoutPreviewPageCount = 1
+        layoutPreviewPage = 0
         layoutPreview.textContent = 'Enter a valid page selection to preview this layout.'
         layoutPreview.style.color = '#a0a4ab'
       } finally {
@@ -1541,6 +1495,8 @@ function createPrintPreviewHtml(payload: PrintPreviewPayload): string {
 
     async function printSheet() {
       const status = document.getElementById('status')
+      const printButton = document.getElementById('print-button')
+      if (isPrinting) return
       const copies = Number(document.getElementById('copies').value)
       if (!selectedPrinterName || !selectedPaperSize) {
         status.textContent = 'Select a printer and a driver-supported paper size.'
@@ -1550,14 +1506,15 @@ function createPrintPreviewHtml(payload: PrintPreviewPayload): string {
         status.textContent = 'Copies must be a whole number from 1 to 999.'
         return
       }
+      isPrinting = true
+      printButton.disabled = true
+      printButton.textContent = 'Printing…'
       try {
         const indexes = selectedPageIndexes()
         printPages.innerHTML = ''
         outputContainer = printPages
         if (layoutMode === 'size') buildSizePages(indexes)
-        else if (layoutMode === 'poster') buildPosterPages(indexes)
-        else if (layoutMode === 'multiple') buildMultiplePages(indexes)
-        else buildBookletPages(indexes)
+        else buildMultiplePages(indexes)
 
         status.textContent = 'Sending ' + printPages.children.length + ' sheet(s) to the printer…'
         const duplexEnabled = document.getElementById('duplex-enabled').checked
@@ -1578,6 +1535,11 @@ function createPrintPreviewHtml(payload: PrintPreviewPayload): string {
         }
       } catch (error) {
         status.textContent = error instanceof Error ? error.message : 'Unable to prepare the print job.'
+      } finally {
+        isPrinting = false
+        if (printButton && !printButton.isConnected) return
+        printButton.disabled = false
+        printButton.textContent = 'Print'
       }
     }
     window.addEventListener('keydown', (event) => {
