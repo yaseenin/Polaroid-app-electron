@@ -1427,9 +1427,7 @@ function App() {
       const layout = buildSheetLayout(PRESETS[preset], 1, paperSize, undefined, exportOrientation, exportJobCard)
       const maxImagesPerPage = layout.cols * layout.rows
       const minimumPages = Math.ceil(photos.length / maxImagesPerPage)
-      const requestedPages = Math.max(minimumPages, exportPageCount)
-      const imagesPerPage = Math.min(maxImagesPerPage, Math.ceil(photos.length / requestedPages))
-      const pageCount = Math.ceil(photos.length / imagesPerPage)
+      const pageCount = Math.min(photos.length, Math.max(minimumPages, exportPageCount))
       // PDF pages use JPEG: embedding is a straight copy (PNG must be decoded) and the file stays far smaller.
       const mime = exportFormat === 'png' ? 'image/png' : exportFormat === 'webp' ? 'image/webp' : 'image/jpeg'
       const fileName = `${PRESETS[preset].label.toLowerCase().replace(/\s+/g, '-')}-sheet-${formatDateTimeForFilename(processedAt)}.${exportFormat}`
@@ -1437,17 +1435,20 @@ function App() {
 
       if (exportFormat === 'pdf' && bridge?.saveExport) {
         const pdfPages: SheetPagePayload[] = []
-        for (let startIndex = 0; startIndex < photos.length; startIndex += imagesPerPage) {
-          setStatus(`Processing page ${Math.floor(startIndex / maxImagesPerPage) + 1} of ${pageCount}…`)
-          const pageImages = await buildExportPageCards(startIndex, imagesPerPage, photoW, photoH)
+        for (let pageIndex = 0; pageIndex < pageCount; pageIndex += 1) {
+          const startIndex = Math.floor(pageIndex * photos.length / pageCount)
+          const endIndex = Math.floor((pageIndex + 1) * photos.length / pageCount)
+          const pageCapacity = endIndex - startIndex
+          setStatus(`Processing page ${pageIndex + 1} of ${pageCount}…`)
+          const pageImages = await buildExportPageCards(startIndex, pageCapacity, photoW, photoH)
           try {
             pdfPages.push(...await buildSheetPages(
               pageImages,
-              photos.slice(startIndex, startIndex + imagesPerPage).map((photo) => photo.receivedAt),
+              photos.slice(startIndex, endIndex).map((photo) => photo.receivedAt),
               preset,
               paperSize,
               { offsetX: exportGridOffsetX, offsetY: exportGridOffsetY },
-              imagesPerPage,
+              pageCapacity,
               exportOrientation,
               processedAt,
               exportFillOrder,
@@ -1478,9 +1479,12 @@ function App() {
       }
 
       const buffers: ArrayBuffer[] = []
-      for (let startIndex = 0; startIndex < photos.length; startIndex += imagesPerPage) {
-        setStatus(`Processing page ${Math.floor(startIndex / maxImagesPerPage) + 1} of ${pageCount}…`)
-        const pageImages = await buildExportPageCards(startIndex, imagesPerPage, photoW, photoH)
+      for (let pageIndex = 0; pageIndex < pageCount; pageIndex += 1) {
+        const startIndex = Math.floor(pageIndex * photos.length / pageCount)
+        const endIndex = Math.floor((pageIndex + 1) * photos.length / pageCount)
+        const pageCapacity = endIndex - startIndex
+        setStatus(`Processing page ${pageIndex + 1} of ${pageCount}…`)
+        const pageImages = await buildExportPageCards(startIndex, pageCapacity, photoW, photoH)
         let sheet: HTMLCanvasElement | null = null
         try {
           // Cards are already processed by buildCard, so render the sheet with neutral settings.
@@ -1495,7 +1499,7 @@ function App() {
             processedAt,
             exportFillOrder,
             exportJobCard,
-            photos.slice(startIndex, startIndex + imagesPerPage).map((photo) => photo.receivedAt),
+            photos.slice(startIndex, endIndex).map((photo) => photo.receivedAt),
             customerPhoneNumber,
           )
           buffers.push(await canvasToBytes(sheet, mime, 0.95))
@@ -1564,19 +1568,23 @@ function App() {
       const { photoW, photoH } = PRESETS[preset]
       const layout = buildSheetLayout(PRESETS[preset], 1, paperSize, undefined, exportOrientation, exportJobCard)
       const maxImagesPerPage = layout.cols * layout.rows
-      const pageCount = Math.ceil(photos.length / maxImagesPerPage)
+      const minimumPages = Math.ceil(photos.length / maxImagesPerPage)
+      const pageCount = Math.min(photos.length, Math.max(minimumPages, exportPageCount))
       const pages: SheetPagePayload[] = []
-      for (let startIndex = 0; startIndex < photos.length; startIndex += imagesPerPage) {
-        setStatus(`Preparing print page ${Math.floor(startIndex / maxImagesPerPage) + 1} of ${pageCount}…`)
-        const pageImages = await buildExportPageCards(startIndex, imagesPerPage, photoW, photoH)
+      for (let pageIndex = 0; pageIndex < pageCount; pageIndex += 1) {
+        const startIndex = Math.floor(pageIndex * photos.length / pageCount)
+        const endIndex = Math.floor((pageIndex + 1) * photos.length / pageCount)
+        const pageCapacity = endIndex - startIndex
+        setStatus(`Preparing print page ${pageIndex + 1} of ${pageCount}…`)
+        const pageImages = await buildExportPageCards(startIndex, pageCapacity, photoW, photoH)
         try {
           pages.push(...await buildSheetPages(
             pageImages,
-            photos.slice(startIndex, startIndex + imagesPerPage).map((photo) => photo.receivedAt),
+            photos.slice(startIndex, endIndex).map((photo) => photo.receivedAt),
             preset,
             paperSize,
             { offsetX: exportGridOffsetX, offsetY: exportGridOffsetY },
-            imagesPerPage,
+            pageCapacity,
             exportOrientation,
             processedAt,
             exportFillOrder,
