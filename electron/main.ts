@@ -1292,7 +1292,7 @@ function createPrintPreviewHtml(payload: PrintPreviewPayload): string {
       const requestedPrinterName = printerSelect.value
       const requestId = ++printerRequestId
       const previousPaperSize = preferredPaperSize
-      preferencesButton.disabled = !requestedPrinterName || keepPreferencesDisabled
+      preferencesButton.disabled = Boolean(requestedPrinterName) || keepPreferencesDisabled
       selectedPrinterName = requestedPrinterName
       selectedPaperSize = null
       availablePaperSizes = []
@@ -1313,6 +1313,7 @@ function createPrintPreviewHtml(payload: PrintPreviewPayload): string {
         if (result.error || !result.paperSizes.length) {
           paperSelect.innerHTML = '<option value="">No driver paper sizes available</option>'
           document.getElementById('status').textContent = result.error || 'The driver reported no paper sizes.'
+          preferencesButton.disabled = keepPreferencesDisabled
           updatePreview()
           return
         }
@@ -1324,10 +1325,12 @@ function createPrintPreviewHtml(payload: PrintPreviewPayload): string {
           height: configuration.paperHeight,
         } : null)
         populatePaperSizes(result.paperSizes, preferred)
+        preferencesButton.disabled = keepPreferencesDisabled
       } catch (error) {
         if (requestId !== printerRequestId || printerSelect.value !== requestedPrinterName) return
         paperSelect.innerHTML = '<option value="">Unable to load paper sizes</option>'
         document.getElementById('status').textContent = error instanceof Error ? error.message : 'Unable to read printer paper sizes.'
+        preferencesButton.disabled = keepPreferencesDisabled
         updatePreview()
       }
     }
