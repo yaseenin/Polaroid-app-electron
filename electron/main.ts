@@ -1537,9 +1537,10 @@ function createPrintPreviewHtml(payload: PrintPreviewPayload): string {
         status.textContent = error instanceof Error ? error.message : 'Unable to prepare the print job.'
       } finally {
         isPrinting = false
-        if (printButton && !printButton.isConnected) return
-        printButton.disabled = false
-        printButton.textContent = 'Print'
+        if (printButton?.isConnected) {
+          printButton.disabled = false
+          printButton.textContent = 'Print'
+        }
       }
     }
     window.addEventListener('keydown', (event) => {
