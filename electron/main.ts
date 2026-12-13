@@ -1303,7 +1303,7 @@ function createPrintPreviewHtml(payload: PrintPreviewPayload): string {
       const requestedPrinterName = printerSelect.value
       const requestId = ++printerRequestId
       const previousPaperSize = preferredPaperSize
-      preferencesButton.disabled = Boolean(requestedPrinterName) || keepPreferencesDisabled
+      preferencesButton.disabled = true
       selectedPrinterName = requestedPrinterName
       selectedPaperSize = null
       availablePaperSizes = []
