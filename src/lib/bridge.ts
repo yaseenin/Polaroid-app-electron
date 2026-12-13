@@ -92,7 +92,7 @@ export type Bridge = {
     configuration?: PrinterConfiguration
     error?: string
   }>
-  openPrinterPreferences?: (printerName: string) => Promise<{ ok: boolean; error?: string; configuration?: PrinterConfiguration }>
+  openPrinterPreferences?: (printerName: string) => Promise<{ ok: boolean; warning?: string; error?: string; configuration?: PrinterConfiguration }>
   printPreviewPage?: (options: PrintJobOptions) => Promise<SaveResult>
   autosaveProject?: (payload: { dir: string; fileName: string; project: unknown }) => Promise<SaveResult>
   getPathForFile?: (file: File) => string
