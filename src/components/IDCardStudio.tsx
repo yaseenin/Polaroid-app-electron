@@ -10,7 +10,7 @@ import './IDCardStudio.css'
 
 type Side = { dataUrl: string; name: string; zoom: number; rotation: number }
 type TextLayer = { id: string; text: string; x: number; y: number; size: number; color: string; bold: boolean }
-type Card = { id: string; name: string; front: Side | null; back: Side | null; quantity: number; notes: string; textLayers: TextLayer[]; logo: string | null; qrText: string }
+type Card = { id: string; name: string; front: Side | null; back: Side | null; quantity: number; notes: string; textLayers: TextLayer[]; logo: string | null; qrText: string; barcodeText: string }
 type Paper = 'a4' | '4x6'
 type Mode = 'front' | 'back' | 'side' | 'duplex'
 type Profile = { name: string; flip: 'longEdge' | 'shortEdge'; mirrorX: boolean; mirrorY: boolean; rotate: number; scale: number; offsetX: number; offsetY: number; paper: Paper }
@@ -19,7 +19,7 @@ const CARD_H = 56
 const DPI = 300
 const mmPx = (mm: number) => Math.round(mm / 25.4 * DPI)
 const makeId = () => crypto.randomUUID()
-const emptyCard = (): Card => ({ id: makeId(), name: 'Card', front: null, back: null, quantity: 1, notes: '', textLayers: [], logo: null, qrText: '' })
+const emptyCard = (): Card => ({ id: makeId(), name: 'Card', front: null, back: null, quantity: 1, notes: '', textLayers: [], logo: null, qrText: '', barcodeText: '' })
 const paperSize = (paper: Paper) => paper === 'a4' ? { w: 210, h: 297 } : { w: 152.4, h: 101.6 }
 const loadImage = (src: string) => new Promise<HTMLImageElement>((resolve, reject) => { const image = new Image(); image.onload = () => resolve(image); image.onerror = () => reject(new Error('Unable to load image')); image.src = src })
 const fileDataUrl = (file: File) => new Promise<string>((resolve, reject) => { const reader = new FileReader(); reader.onload = () => resolve(String(reader.result)); reader.onerror = () => reject(reader.error); reader.readAsDataURL(file) })
@@ -44,9 +44,9 @@ async function pdfPages(file: File): Promise<Array<{ dataUrl: string; name: stri
   return pages
 }
 
-function drawFitted(ctx: CanvasRenderingContext2D, dataUrl: string, x: number, y: number, w: number, h: number, zoom = 1, rotation = 0) {
+function drawFitted(ctx: CanvasRenderingContext2D, dataUrl: string, x: number, y: number, w: number, h: number, zoom = 1, rotation = 0, mirrorX = false, mirrorY = false) {
   return loadImage(dataUrl).then(image => {
-    ctx.save(); ctx.translate(x + w / 2, y + h / 2); ctx.rotate(rotation * Math.PI / 180)
+    ctx.save(); ctx.translate(x + w / 2, y + h / 2); ctx.rotate(rotation * Math.PI / 180); ctx.scale(mirrorX ? -1 : 1, mirrorY ? -1 : 1)
     const scale = Math.max(w / image.width, h / image.height) * zoom
     const dw = image.width * scale, dh = image.height * scale
     ctx.imageSmoothingEnabled = true; ctx.imageSmoothingQuality = 'high'
@@ -57,15 +57,9 @@ function drawFitted(ctx: CanvasRenderingContext2D, dataUrl: string, x: number, y
 function cropImage(side: Side | null, canvas: HTMLCanvasElement, x: number, y: number, w: number, h: number, backProfile?: Profile) {
   const ctx = canvas.getContext('2d')
   if (!ctx) return Promise.resolve()
-  ctx.save()
-  if (backProfile?.mirrorX) { ctx.translate(x * 2 + w, 0); ctx.scale(-1, 1) }
-  if (backProfile?.mirrorY) { ctx.translate(0, y * 2 + h); ctx.scale(1, -1) }
-  ctx.translate(x + w / 2, y + h / 2)
-  ctx.rotate(((side?.rotation ?? 0) + (backProfile?.rotate ?? 0)) * Math.PI / 180)
-  ctx.fillStyle = '#fff'; ctx.fillRect(-w / 2, -h / 2, w, h)
-  ctx.restore()
+  ctx.fillStyle = '#fff'; ctx.fillRect(x, y, w, h)
   if (!side) return Promise.resolve()
-  return drawFitted(ctx, side.dataUrl, x, y, w, h, side.zoom * (backProfile?.scale ?? 1), side.rotation + (backProfile?.rotate ?? 0))
+  return drawFitted(ctx, side.dataUrl, x, y, w, h, side.zoom * (backProfile?.scale ?? 1), side.rotation + (backProfile?.rotate ?? 0), backProfile?.mirrorX, backProfile?.mirrorY)
 }
 
 async function makeCardCanvas(card: Card, side: 'front' | 'back', profile: Profile): Promise<HTMLCanvasElement> {
@@ -126,6 +120,7 @@ export function IDCardStudio({ onClose }: { onClose: () => void }) {
   const [designerSize, setDesignerSize] = useState(4)
   const [designerColor, setDesignerColor] = useState('#111111')
   const [csvMap, setCsvMap] = useState<Array<{ filename: string; name: string; quantity: number }>>([])
+  const [barcodeText, setBarcodeText] = useState('')
   const [showCalibration, setShowCalibration] = useState(false)
   const selected = cards.find(card => card.id === selectedId) ?? cards[0]
   const layout = useMemo(() => {
@@ -178,7 +173,7 @@ export function IDCardStudio({ onClose }: { onClose: () => void }) {
   const importLogo = async (file?: File) => { if (file && selected) updateCard(selected.id, { logo: await fileDataUrl(file) }) }
 
   const generatePages = async (): Promise<{ pages: HTMLCanvasElement[]; width: number; height: number }> => {
-    if (!cards.some(card => mode === 'front' ? card.front : mode === 'back' ? card.back : card.front || card.back)) throw new Error('Add the selected card side before exporting.')
+    const incomplete = cards.filter(card => card.quantity > 0 && (mode === 'front' ? !card.front : mode === 'back' ? !card.back : !card.front || !card.back))\n    if (incomplete.length) throw new Error('Missing required ' + (mode === 'front' ? 'front' : mode === 'back' ? 'back' : 'front or back') + ' side for: ' + incomplete.slice(0, 5).map(card => card.name).join(', '))
     if (!layout.capacity) throw new Error('The 84 × 56 mm card does not fit this paper with the selected margins and orientation.')
     if (layout.pages > 200) throw new Error('This job would create more than 200 sheets. Reduce quantities.')
     const expanded = cards.flatMap(card => Array.from({ length: card.quantity }, () => card))
@@ -302,7 +297,7 @@ export function IDCardStudio({ onClose }: { onClose: () => void }) {
       const [filename, name, quantity] = row.split(',').map(value => value.trim().replace(/^"|"$/g, ''))
       return { filename, name: name || filename, quantity: clamp(Number(quantity) || 1, 1, 500) }
     }).filter(row => row.filename)
-    setCsvMap(rows); setStatus('Loaded ' + rows.length + ' CSV row(s). Import the matching image files to create records.')
+    setCsvMap(rows); setCards(current => current.map(card => { const filename = card.front?.name ?? card.back?.name ?? ''; const match = rows.find(row => row.filename.toLowerCase() === filename.toLowerCase()); return match ? { ...card, name: match.name, quantity: match.quantity } : card })); setStatus('Loaded ' + rows.length + ' CSV row(s). Matching filenames will receive the CSV name and quantity.')
   }
 
   useEffect(() => {
@@ -333,7 +328,7 @@ export function IDCardStudio({ onClose }: { onClose: () => void }) {
     <header className="idcard-header"><div><strong>ID Card Studio</strong><small>84 × 56 mm · Local processing · Aadhaar / PAN / custom cards</small></div><div className="idcard-head-actions"><button onClick={() => inputRef.current?.click()}>＋ Import cards</button><button className="idcard-close" onClick={onClose}>Close workspace</button></div></header>
     <input ref={inputRef} hidden multiple type="file" accept="image/jpeg,image/png,image/webp,application/pdf,.pdf" onChange={onFiles}/>
     <input ref={logoRef} hidden type="file" accept="image/*" onChange={event => { void importLogo(event.target.files?.[0]); event.target.value = '' }}/>
-    <input ref={csvRef} hidden type="file" accept=".csv,text/csv" onChange={event => { void importCsv(event.target.files?.[0]); event.target.value = '' }}/>
+    <input ref={csvRef} hidden type="file" accept=".csv,text/csv" onChange={event => { void importCsv(event.target.files?.[0]); event.target.value = '' }}/><input ref={folderRef} hidden multiple type="file" onChange={onFiles}/>
     <div className="idcard-toolbar">
       <label>Paper<select value={paper} onChange={event => setPaper(event.target.value as Paper)}><option value="a4">A4</option><option value="4x6">4 × 6 inch</option></select></label>
       <label>Orientation<select value={orientation} onChange={event => setOrientation(event.target.value as 'portrait'|'landscape')}><option value="portrait">Portrait</option><option value="landscape">Landscape</option></select></label>
@@ -349,7 +344,7 @@ export function IDCardStudio({ onClose }: { onClose: () => void }) {
         <div className="idcard-card-preview">{selected?.[activeSide] ? <img src={selected[activeSide]!.dataUrl} style={{transform:'rotate('+selected[activeSide]!.rotation+'deg) scale('+selected[activeSide]!.zoom+')'}}/> : <div><strong>{activeSide.toUpperCase()}</strong><span>Import an image or PDF page</span></div>}</div>
         <div className="idcard-side-controls"><button onClick={()=>inputRef.current?.click()}>Import {activeSide}</button><button disabled={!selected?.[activeSide]} onClick={()=>updateSide(activeSide,{rotation:((selected[activeSide]?.rotation??0)+90)%360})}>Rotate 90°</button><label>Zoom <input type="range" min="1" max="2.5" step="0.05" value={selected?.[activeSide]?.zoom??1} disabled={!selected?.[activeSide]} onChange={event=>updateSide(activeSide,{zoom:Number(event.target.value)})}/></label><button disabled={!selected?.[activeSide]} onClick={()=>updateCard(selected.id,{[activeSide]:null})}>Clear side</button></div>
         <div className="idcard-properties"><label>Card name<input value={selected?.name??''} onChange={event=>selected&&updateCard(selected.id,{name:event.target.value})}/></label><label>Copies<input type="number" min="1" max="500" value={selected?.quantity??1} onChange={event=>updateQuantity(Number(event.target.value))}/></label><label>Notes<input value={selected?.notes??''} onChange={event=>selected&&updateCard(selected.id,{notes:event.target.value})}/></label></div>
-        <section className="idcard-designer"><h3>Card designer overlays</h3><div className="idcard-designer-row"><input value={designerText} onChange={event=>setDesignerText(event.target.value)} placeholder="Text / name"/><input type="number" min="2" max="15" value={designerSize} onChange={event=>setDesignerSize(Number(event.target.value))}/><input type="color" value={designerColor} onChange={event=>setDesignerColor(event.target.value)}/><button onClick={addTextLayer}>Add text</button><button onClick={()=>logoRef.current?.click()}>Add logo</button></div><div className="idcard-designer-row"><input value={selected?.qrText??''} onChange={event=>selected&&updateCard(selected.id,{qrText:event.target.value})} placeholder="QR code content"/><button onClick={()=>selected&&updateCard(selected.id,{qrText:selected.qrText.trim()})}>Apply QR</button></div>{selected?.textLayers.map(layer=><div className="idcard-layer" key={layer.id}><span>{layer.text}</span><label>X <input type="number" value={layer.x} onChange={event=>updateCard(selected.id,{textLayers:selected.textLayers.map(item=>item.id===layer.id?{...item,x:Number(event.target.value)}:item)})}/></label><label>Y <input type="number" value={layer.y} onChange={event=>updateCard(selected.id,{textLayers:selected.textLayers.map(item=>item.id===layer.id?{...item,y:Number(event.target.value)}:item)})}/></label><button onClick={()=>updateCard(selected.id,{textLayers:selected.textLayers.filter(item=>item.id!==layer.id)})}>Remove</button></div>)}</section>
+        <section className="idcard-designer"><h3>Card designer overlays</h3><div className="idcard-designer-row"><input value={designerText} onChange={event=>setDesignerText(event.target.value)} placeholder="Text / name"/><input type="number" min="2" max="15" value={designerSize} onChange={event=>setDesignerSize(Number(event.target.value))}/><input type="color" value={designerColor} onChange={event=>setDesignerColor(event.target.value)}/><button onClick={addTextLayer}>Add text</button><button onClick={()=>logoRef.current?.click()}>Add logo</button></div><div className="idcard-designer-row"><input value={selected?.qrText??''} onChange={event=>selected&&updateCard(selected.id,{qrText:event.target.value})} placeholder="QR code content"/><button onClick={()=>selected&&updateCard(selected.id,{qrText:selected.qrText.trim()})}>Apply QR</button></div><div className="idcard-designer-row"><input value={barcodeText} onChange={event=>setBarcodeText(event.target.value)} placeholder="Code 39 barcode text"/><button onClick={()=>selected&&updateCard(selected.id,{barcodeText:barcodeText.trim()})}>Apply barcode</button></div>{selected?.textLayers.map(layer=><div className="idcard-layer" key={layer.id}><span>{layer.text}</span><label>X <input type="number" value={layer.x} onChange={event=>updateCard(selected.id,{textLayers:selected.textLayers.map(item=>item.id===layer.id?{...item,x:Number(event.target.value)}:item)})}/></label><label>Y <input type="number" value={layer.y} onChange={event=>updateCard(selected.id,{textLayers:selected.textLayers.map(item=>item.id===layer.id?{...item,y:Number(event.target.value)}:item)})}/></label><button onClick={()=>updateCard(selected.id,{textLayers:selected.textLayers.filter(item=>item.id!==layer.id)})}>Remove</button></div>)}</section>
       </main>
       <aside className="idcard-settings"><h3>Printer & duplex calibration</h3><label>Profile name<input value={profile.name} onChange={event=>setProfile(current=>({...current,name:event.target.value}))}/></label><label>Saved profiles<select value="" onChange={event=>loadProfile(event.target.value)}><option value="">Load profile…</option>{profiles.map(item=><option key={item.name} value={item.name}>{item.name}</option>)}</select></label><label>Flip edge<select value={profile.flip} onChange={event=>setProfile(current=>({...current,flip:event.target.value as Profile['flip']}))}><option value="longEdge">Long edge</option><option value="shortEdge">Short edge</option></select></label><label>Back rotation<select value={profile.rotate} onChange={event=>setProfile(current=>({...current,rotate:Number(event.target.value)}))}><option value="0">0°</option><option value="90">90°</option><option value="180">180°</option><option value="270">270°</option></select></label><label>Back scale<input type="number" min="0.9" max="1.1" step="0.001" value={profile.scale} onChange={event=>setProfile(current=>({...current,scale:clamp(Number(event.target.value),0.9,1.1)}))}/></label><label>X offset (mm)<input type="number" min="-20" max="20" step="0.1" value={profile.offsetX} onChange={event=>setProfile(current=>({...current,offsetX:Number(event.target.value)}))}/></label><label>Y offset (mm)<input type="number" min="-20" max="20" step="0.1" value={profile.offsetY} onChange={event=>setProfile(current=>({...current,offsetY:Number(event.target.value)}))}/></label><label className="idcard-check"><input type="checkbox" checked={profile.mirrorX} onChange={event=>setProfile(current=>({...current,mirrorX:event.target.checked}))}/> Mirror back horizontally</label><label className="idcard-check"><input type="checkbox" checked={profile.mirrorY} onChange={event=>setProfile(current=>({...current,mirrorY:event.target.checked}))}/> Mirror back vertically</label><button onClick={saveProfile}>Save printer profile</button><button onClick={()=>setShowCalibration(!showCalibration)}>Calibration sheet</button>{showCalibration&&<button onClick={makeCalibration}>Export calibration PNG</button>}<p>Duplex page order: all fronts, followed by matching backs. Confirm the printer driver’s flip-edge setting before production.</p><h3>Bulk matching</h3><p>{csvMap.length?csvMap.length+' CSV records loaded':'CSV columns: filename,name,quantity'}</p><button onClick={()=>csvRef.current?.click()}>Load CSV</button></aside>
     </div>
