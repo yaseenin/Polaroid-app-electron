@@ -141,9 +141,16 @@ export function ExportDialog({
     return layout.cols * layout.rows
   }, [preset, paperSize, orientation, includeJobCard])
 
-  const totalPages = Math.max(1, Math.ceil(photos.length / maxImagesPerPage))
+  const minimumPages = Math.max(1, Math.ceil(photos.length / maxImagesPerPage))
+  const effectivePageCount = Math.max(minimumPages, pageCount)
+  const imagesPerPage = Math.min(maxImagesPerPage, Math.ceil(photos.length / effectivePageCount))
+  const totalPages = Math.max(1, Math.ceil(photos.length / imagesPerPage))
   const currentPage = Math.min(previewPage, totalPages - 1)
-  const photosOnCurrentSheet = Math.min(maxImagesPerPage, Math.max(0, photos.length - currentPage * maxImagesPerPage))
+  const photosOnCurrentSheet = Math.min(imagesPerPage, Math.max(0, photos.length - currentPage * imagesPerPage))
+
+  useEffect(() => {
+    if (pageCount < minimumPages) onPageCountChange(minimumPages)
+  }, [pageCount, minimumPages, onPageCountChange])
   const fitScale = sheetSize.width && sheetSize.height && viewportSize.width && viewportSize.height
     ? Math.min(
       Math.max(1, viewportSize.width - 32) / sheetSize.width,
@@ -166,8 +173,8 @@ export function ExportDialog({
     const render = async () => {
       const cards: HTMLCanvasElement[] = []
       try {
-        const startIndex = currentPage * maxImagesPerPage
-        const pagePhotos = previewPhotos.slice(startIndex, startIndex + maxImagesPerPage)
+        const startIndex = currentPage * imagesPerPage
+        const pagePhotos = previewPhotos.slice(startIndex, startIndex + imagesPerPage)
         const pageReceivedAt = pagePhotos.map((photo) => photo.receivedAt)
         const base = PRESETS[preset]
         for (const photo of pagePhotos) {
@@ -460,9 +467,9 @@ export function ExportDialog({
 
           <div className="export-preview-panel">
             <div className="export-preview-header">
-              <span className="export-preview-meta">Photos on sheet: {photosOnCurrentSheet} / {maxImagesPerPage}</span>
+              <span className="export-preview-meta">Photos on sheet: {photosOnCurrentSheet} / {imagesPerPage}</span>
               <span className="export-preview-divider">•</span>
-              <span className="export-preview-meta">Pages: {pageCount}</span>
+              <span className="export-preview-meta">Pages: {totalPages}</span>
               <span className="export-preview-divider">•</span>
               <span className="export-preview-meta">Orientation: {orientation}</span>
               <span className="export-preview-divider">•</span>
