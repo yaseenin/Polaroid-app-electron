@@ -1305,19 +1305,21 @@ function createPrintPreviewHtml(payload: PrintPreviewPayload): string {
       try {
         const result = await window.polaroidEngine.getPrinterPaperSizes(requestedPrinterName)
         if (requestId !== printerRequestId || printerSelect.value !== requestedPrinterName) return
+        const configuration = knownConfiguration || result.configuration || {}
+        applyPrinterConfiguration(configuration)
         if (result.error || !result.paperSizes.length) {
           paperSelect.innerHTML = '<option value="">No driver paper sizes available</option>'
           document.getElementById('status').textContent = result.error || 'The driver reported no paper sizes.'
           updatePreview()
           return
         }
-        const configuration = knownConfiguration || result.configuration || {}
-        applyPrinterConfiguration(configuration)
-        const preferred = previousPaperSize || {
+        const hasDriverPaperDefault = Boolean(configuration.paperSize) ||
+          (Number.isFinite(configuration.paperWidth) && Number.isFinite(configuration.paperHeight))
+        const preferred = previousPaperSize || (hasDriverPaperDefault ? {
           name: configuration.paperSize || '',
           width: configuration.paperWidth,
           height: configuration.paperHeight,
-        }
+        } : null)
         populatePaperSizes(result.paperSizes, preferred)
       } catch (error) {
         if (requestId !== printerRequestId || printerSelect.value !== requestedPrinterName) return
@@ -1384,11 +1386,13 @@ function createPrintPreviewHtml(payload: PrintPreviewPayload): string {
         if (!result.ok) throw new Error(result.error || 'Unable to open printer driver preferences.')
         const configuration = result.configuration || {}
         applyPrinterConfiguration(configuration)
-        const preferredPaper = {
+        const hasDriverPaperDefault = Boolean(configuration.paperSize) ||
+          (Number.isFinite(configuration.paperWidth) && Number.isFinite(configuration.paperHeight))
+        const preferredPaper = hasDriverPaperDefault ? {
           name: configuration.paperSize || '',
           width: configuration.paperWidth,
           height: configuration.paperHeight,
-        }
+        } : selectedPaperSize
         await changePrinter(preferredPaper, true, configuration)
         applyOrientation()
         updatePreview()
