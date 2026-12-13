@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState, type ChangeEvent } from 'react'
+import { useEffect, useMemo, useRef, useState, type ChangeEvent, type PointerEvent } from 'react'
 import { PDFDocument } from 'pdf-lib'
 import * as pdfjsLib from 'pdfjs-dist/legacy/build/pdf.mjs'
 import QRCode from 'qrcode'
@@ -208,7 +208,7 @@ function PerspectiveCropDialog({ side, cardWidthMm, cardHeightMm, onCancel, onAp
   const [error, setError] = useState('')
   const activePoint = useRef<number | null>(null)
   useEffect(() => { const image = new Image(); image.onload = () => setImageRatio(image.naturalWidth / image.naturalHeight); image.src = side.dataUrl }, [side.dataUrl])
-  const movePoint = (event: React.PointerEvent<SVGSVGElement>) => {
+  const movePoint = (event: PointerEvent<SVGSVGElement>) => {
     if (activePoint.current === null) return
     const rect = event.currentTarget.getBoundingClientRect()
     const next = {x:clamp((event.clientX - rect.left) / rect.width, 0, 1),y:clamp((event.clientY - rect.top) / rect.height, 0, 1)}
