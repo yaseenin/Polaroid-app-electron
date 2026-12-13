@@ -62,6 +62,14 @@ interface Window {
     listPrinters: () => Promise<{ printers: Array<{ name: string; displayName: string; isDefault: boolean }>; error?: string }>
     getPrinterPaperSizes: (printerName: string) => Promise<{
       paperSizes: Array<{ name: string; width: number; height: number }>
+      configuration?: {
+        paperSize?: string | null
+        paperWidth?: number | null
+        paperHeight?: number | null
+        orientation?: 'portrait' | 'landscape' | null
+        color?: boolean | null
+        duplexMode?: 'simplex' | 'shortEdge' | 'longEdge' | null
+      }
       error?: string
     }>
     openPrinterPreferences: (printerName: string) => Promise<{
