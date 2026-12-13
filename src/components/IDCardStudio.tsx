@@ -167,7 +167,7 @@ export function IDCardStudio({ onClose }: { onClose: () => void }) {
   const [showCalibration, setShowCalibration] = useState(false)
   const [recentJobs, setRecentJobs] = useState<Array<{ id: string; date: string; format: string; mode: Mode; paper: Paper; copies: number; pages: number }>>(() => { try { return JSON.parse(localStorage.getItem('polaroid-idcard-recent-jobs') || '[]') } catch { return [] } })
   const selected = cards.find(card => card.id === selectedId) ?? cards[0]
-  useEffect(() => { setBarcodeText(selected?.barcodeText ?? '') }, [selectedId])
+  useEffect(() => { setBarcodeText(selected?.barcodeText ?? '') }, [selectedId, selected?.barcodeText])
   const layout = useMemo(() => {
     const total = cards.reduce((sum, card) => sum + card.quantity, 0)
     return cardPositions(paper, orientation, total, mode, gap, margin, cardWidth, cardHeight)
