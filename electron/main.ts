@@ -1358,7 +1358,7 @@ function createPrintPreviewHtml(payload: PrintPreviewPayload): string {
         const bestIndex = availablePaperSizes.reduce((best, paper, index) => {
           const hasDimensions = Number.isFinite(target.width) && Number.isFinite(target.height) && target.width > 0 && target.height > 0
           const nameMatches = Boolean(target.name) && canonicalPaperName(paper.name) === canonicalPaperName(target.name)
-          if (!hasDimensions && nameMatches) return { index, score: -1 }
+          if (nameMatches && canonicalPaperName(target.name) !== 'custom') return { index, score: -1 }
           const direct = hasDimensions ? Math.abs(paper.width - target.width) + Math.abs(paper.height - target.height) : Number.POSITIVE_INFINITY
           const rotated = hasDimensions ? Math.abs(paper.height - target.width) + Math.abs(paper.width - target.height) : Number.POSITIVE_INFINITY
           const score = Math.min(direct, rotated) + (nameMatches ? 0 : 0.001)
