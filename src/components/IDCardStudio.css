@@ -16,3 +16,7 @@
 .idcard-crop-error{color:#ff9a9a;margin:0}
 .idcard-crop-dialog>footer{flex-wrap:wrap}
 @media(max-width:650px){.idcard-crop-dialog>footer span{width:100%;order:3}.idcard-crop-stage{max-height:60vh}}
+
+.idcard-designer-note{margin:0 0 8px;color:#83b9ef;font-size:11px}
+.idcard-header .idcard-head-actions{flex-wrap:wrap}
+.idcard-header .idcard-head-actions button{white-space:nowrap}
