@@ -837,7 +837,7 @@ async function getPrinterConfiguration(printerName: string): Promise<PrinterConf
     '$printerName = $env:POLAROID_PRINTER_NAME',
     '$config = $null; $device = $null',
     'try { $config = Get-PrintConfiguration -PrinterName $printerName -ErrorAction Stop } catch {}',
-    'try { $escapedName = $printerName.Replace("\\'", "\\'\\'"); $device = Get-CimInstance -ClassName Win32_PrinterConfiguration -Filter "Name=\\'$escapedName\\'" -ErrorAction Stop | Select-Object -First 1 } catch {}',
+    'try { $device = Get-CimInstance -ClassName Win32_PrinterConfiguration -ErrorAction Stop | Where-Object { $_.Name -eq $printerName } | Select-Object -First 1 } catch {}',
     '$paperSize = if ($config) { [string]$config.PaperSize } else { $null }',
     '$paperWidth = if ($device -and $device.PaperWidth) { [Math]::Round([double]$device.PaperWidth / 10, 2) } else { $null }',
     '$paperHeight = if ($device -and $device.PaperLength) { [Math]::Round([double]$device.PaperLength / 10, 2) } else { $null }',
