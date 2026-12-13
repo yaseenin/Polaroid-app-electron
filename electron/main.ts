@@ -68,6 +68,14 @@ type PrintJobOptions = {
   color: boolean
   duplexMode: 'simplex' | 'shortEdge' | 'longEdge'
 }
+type PrinterConfiguration = {
+  paperSize?: string | null
+  paperWidth?: number | null
+  paperHeight?: number | null
+  orientation?: 'portrait' | 'landscape' | null
+  color?: boolean | null
+  duplexMode?: 'simplex' | 'shortEdge' | 'longEdge' | null
+}
 
 let printPreviewWindow: BrowserWindow | null = null
 
@@ -714,6 +722,19 @@ const commonPaperSizes: Record<string, { name: string; width: number; height: nu
   a4: { name: 'A4', width: 210, height: 297 },
   a5: { name: 'A5', width: 148, height: 210 },
   a6: { name: 'A6', width: 105, height: 148 },
+  isoa0: { name: 'A0', width: 841, height: 1189 },
+  isoa1: { name: 'A1', width: 594, height: 841 },
+  isoa2: { name: 'A2', width: 420, height: 594 },
+  isoa3: { name: 'A3', width: 297, height: 420 },
+  isoa4: { name: 'A4', width: 210, height: 297 },
+  isoa5: { name: 'A5', width: 148, height: 210 },
+  isoa6: { name: 'A6', width: 105, height: 148 },
+  isob4: { name: 'B4', width: 250, height: 353 },
+  isob5: { name: 'B5', width: 176, height: 250 },
+  northamericaletter: { name: 'Letter', width: 215.9, height: 279.4 },
+  northamericanlegal: { name: 'Legal', width: 215.9, height: 355.6 },
+  northamericanledger: { name: 'Ledger', width: 431.8, height: 279.4 },
+  northamericanexecutive: { name: 'Executive', width: 184.15, height: 266.7 },
   letter: { name: 'Letter', width: 215.9, height: 279.4 },
   na_letter: { name: 'Letter', width: 215.9, height: 279.4 },
   legal: { name: 'Legal', width: 215.9, height: 355.6 },
@@ -755,7 +776,7 @@ async function getDriverPaperSizes(printerName: string, printerOptions: object):
       '$queue = $server.GetPrintQueue($env:POLAROID_PRINTER_NAME)',
       '$caps = $queue.GetPrintCapabilities()',
       '$sizes = @($caps.PageMediaSizeCapability | Where-Object { $_.Width -and $_.Height } | ForEach-Object {',
-      '  @{ name = [string]$_.PageMediaSizeName; width = [Math]::Round($_.Width * 25.4 / 96, 2); height = [Math]::Round($_.Height * 25.4 / 96, 2) }',
+      '  @{ name = if ($_.PageMediaSizeName) { [string]$_.PageMediaSizeName } else { "Custom" }; width = [Math]::Round($_.Width * 25.4 / 96, 2); height = [Math]::Round($_.Height * 25.4 / 96, 2) }',
       '})',
       'ConvertTo-Json -InputObject $sizes -Compress',
     ].join('; ')
@@ -796,7 +817,7 @@ async function getDriverPaperSizes(printerName: string, printerOptions: object):
     const paper = paperSizeFromName(candidate)
     if (paper) sizes.set(`${paper.width}x${paper.height}`, paper)
   }
-  return [...sizes.values()]
+  return [...sizes.values()].sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true }))
 }
 
 ipcMain.handle('list-printers', async (event) => {
@@ -833,6 +854,58 @@ ipcMain.handle('get-printer-paper-sizes', async (event, printerName: string) => 
       : { paperSizes: [], error: 'This printer driver did not report supported paper sizes.' }
   } catch (error) {
     return { paperSizes: [], error: error instanceof Error ? error.message : 'Unable to read printer paper sizes.' }
+  }
+})
+
+ipcMain.handle('open-printer-preferences', async (event, printerName: string) => {
+  const sourceWindow = BrowserWindow.fromWebContents(event.sender)
+  if (!sourceWindow || sourceWindow !== printPreviewWindow || sourceWindow.isDestroyed()) {
+    return { ok: false, error: 'The print preview window is no longer available.' }
+  }
+  if (typeof printerName !== 'string' || !printerName.trim()) {
+    return { ok: false, error: 'Select a printer first.' }
+  }
+  if (process.platform !== 'win32') {
+    return { ok: false, error: 'The printer driver preferences dialog is currently supported on Windows.' }
+  }
+
+  try {
+    const printers = await sourceWindow.webContents.getPrintersAsync()
+    if (!printers.some((printer) => printer.name === printerName)) {
+      return { ok: false, error: 'The selected printer is no longer available.' }
+    }
+
+    await new Promise<void>((resolve, reject) => {
+      execFile(
+        'rundll32.exe',
+        ['printui.dll,PrintUIEntry', '/e', '/n', printerName],
+        { windowsHide: false },
+        (error) => error ? reject(error) : resolve(),
+      )
+    })
+
+    const script = [
+      '$ErrorActionPreference = "Stop"',
+      '$printerName = $env:POLAROID_PRINTER_NAME',
+      '$config = $null; $device = $null',
+      'try { $config = Get-PrintConfiguration -PrinterName $printerName -ErrorAction Stop } catch {}',
+      'try { $escapedName = $printerName.Replace("\'", "\'\'"); $device = Get-CimInstance -ClassName Win32_PrinterConfiguration -Filter "Name=\'$escapedName\'" -ErrorAction Stop | Select-Object -First 1 } catch {}',
+      '$paperSize = if ($config) { [string]$config.PaperSize } else { $null }',
+      '$paperWidth = if ($device -and $device.PaperWidth) { [Math]::Round([double]$device.PaperWidth / 10, 2) } else { $null }',
+      '$paperHeight = if ($device -and $device.PaperLength) { [Math]::Round([double]$device.PaperLength / 10, 2) } else { $null }',
+      '$orientation = if ($device -and $device.Orientation -eq 2) { "landscape" } elseif ($device -and $device.Orientation -eq 1) { "portrait" } else { $null }',
+      '$color = if ($config -and $null -ne $config.Color) { [bool]$config.Color } else { $null }',
+      '$duplexMode = $null; if ($config) { switch ([string]$config.DuplexingMode) { "OneSided" { $duplexMode = "simplex" } "TwoSidedLongEdge" { $duplexMode = "longEdge" } "TwoSidedShortEdge" { $duplexMode = "shortEdge" } } }',
+      '[pscustomobject]@{ paperSize = $paperSize; paperWidth = $paperWidth; paperHeight = $paperHeight; orientation = $orientation; color = $color; duplexMode = $duplexMode } | ConvertTo-Json -Compress',
+    ].join('; ')
+    const output = await runCommand('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', script], {
+      ...process.env,
+      POLAROID_PRINTER_NAME: printerName,
+    })
+    const configuration = JSON.parse(output.trim()) as PrinterConfiguration
+    return { ok: true, configuration }
+  } catch (error) {
+    return { ok: false, error: error instanceof Error ? error.message : 'Unable to open or read printer driver preferences.' }
   }
 })
 
@@ -992,9 +1065,10 @@ function createPrintPreviewHtml(payload: PrintPreviewPayload): string {
           <label class="field"><span>Printer</span><select id="printer-select" onchange="changePrinter()">
             <option value="">Loading printers…</option>
           </select></label>
+          <button id="printer-preferences" class="button" type="button" onclick="openPrinterPreferences()" disabled>Printer Preferences…</button>
           <label class="field"><span>Copies</span><input id="copies" type="number" min="1" max="999" step="1" value="1"></label>
           <label class="check-row"><input id="grayscale" type="checkbox"> Print in grayscale (black and white)</label>
-          <p class="hint">Paper size and print options here apply only to this print job. They do not change your computer's printer defaults.</p>
+          <p class="hint">Printer Preferences opens the manufacturer's driver dialog. Supported paper, orientation, color and duplex defaults are synchronized back into these controls.</p>
         </section>
         <section class="group">
           <h2 class="group-title">Media</h2>
@@ -1192,12 +1266,14 @@ function createPrintPreviewHtml(payload: PrintPreviewPayload): string {
       if (fitMode) fitPreview()
     }
 
-    async function changePrinter() {
+    async function changePrinter(preferredPaperSize = selectedPaperSize) {
       const printerSelect = document.getElementById('printer-select')
       const paperSelect = document.getElementById('paper-size')
+      const preferencesButton = document.getElementById('printer-preferences')
       const requestedPrinterName = printerSelect.value
       const requestId = ++printerRequestId
-      const previousPaperSize = selectedPaperSize
+      const previousPaperSize = preferredPaperSize
+      preferencesButton.disabled = !requestedPrinterName
       selectedPrinterName = requestedPrinterName
       selectedPaperSize = null
       availablePaperSizes = []
@@ -1238,13 +1314,54 @@ function createPrintPreviewHtml(payload: PrintPreviewPayload): string {
       if (availablePaperSizes.length) {
         const target = preferredSize || { width: originalWidthMm, height: originalHeightMm }
         const bestIndex = availablePaperSizes.reduce((best, paper, index) => {
-          const direct = Math.abs(paper.width - target.width) + Math.abs(paper.height - target.height)
-          const rotated = Math.abs(paper.height - target.width) + Math.abs(paper.width - target.height)
+          const nameMatches = Boolean(target.name) && paper.name.toLowerCase().replace(/[^a-z0-9]/g, '') === target.name.toLowerCase().replace(/[^a-z0-9]/g, '')
+          if (nameMatches) return { index, score: -1 }
+          const direct = Number.isFinite(target.width) && Number.isFinite(target.height)
+            ? Math.abs(paper.width - target.width) + Math.abs(paper.height - target.height)
+            : Number.POSITIVE_INFINITY
+          const rotated = Number.isFinite(target.width) && Number.isFinite(target.height)
+            ? Math.abs(paper.height - target.width) + Math.abs(paper.width - target.height)
+            : Number.POSITIVE_INFINITY
           const score = Math.min(direct, rotated)
           return score < best.score ? { index, score } : best
         }, { index: 0, score: Number.POSITIVE_INFINITY }).index
         paperSelect.value = String(bestIndex)
         changePaper()
+      }
+    }
+
+    async function openPrinterPreferences() {
+      const button = document.getElementById('printer-preferences')
+      if (!selectedPrinterName || button.disabled) return
+      button.disabled = true
+      document.getElementById('status').textContent = 'Opening printer driver preferences…'
+      try {
+        const result = await window.polaroidEngine.openPrinterPreferences(selectedPrinterName)
+        if (!result.ok) throw new Error(result.error || 'Unable to open printer driver preferences.')
+        const configuration = result.configuration || {}
+        if (configuration.orientation) orientationMode = configuration.orientation
+        if (typeof configuration.color === 'boolean') {
+          document.getElementById('grayscale').checked = !configuration.color
+        }
+        if (configuration.duplexMode) {
+          document.getElementById('duplex-enabled').checked = configuration.duplexMode !== 'simplex'
+          const duplexRadio = document.querySelector('input[name="duplex"][value="' + configuration.duplexMode + '"]')
+          if (duplexRadio) duplexRadio.checked = true
+          toggleDuplex()
+        }
+        const preferredPaper = {
+          name: configuration.paperSize || '',
+          width: Number(configuration.paperWidth),
+          height: Number(configuration.paperHeight),
+        }
+        await changePrinter(preferredPaper)
+        applyOrientation()
+        updatePreview()
+        document.getElementById('status').textContent = 'Driver preferences synchronized with the print options.'
+      } catch (error) {
+        document.getElementById('status').textContent = error instanceof Error ? error.message : 'Unable to open printer driver preferences.'
+      } finally {
+        button.disabled = !selectedPrinterName
       }
     }
 
