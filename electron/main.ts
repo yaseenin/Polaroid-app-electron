@@ -765,6 +765,15 @@ function paperSizeFromName(rawName: string): PrinterPaperSize | null {
   }
 }
 
+function paperSizeFromDimensions(width: number, height: number): PrinterPaperSize | null {
+  for (const paper of Object.values(commonPaperSizes)) {
+    const direct = Math.abs(paper.width - width) < 1 && Math.abs(paper.height - height) < 1
+    const rotated = Math.abs(paper.height - width) < 1 && Math.abs(paper.width - height) < 1
+    if (direct || rotated) return paper
+  }
+  return null
+}
+
 async function getDriverPaperSizes(printerName: string, printerOptions: object): Promise<PrinterPaperSize[]> {
   let candidates: string[] = []
 
@@ -795,7 +804,7 @@ async function getDriverPaperSizes(printerName: string, printerOptions: object):
         typeof (entry as { height?: unknown }).height === 'number',
       )
       .forEach((entry) => {
-        const known = paperSizeFromName(entry.name)
+        const known = paperSizeFromName(entry.name) ?? paperSizeFromDimensions(entry.width, entry.height)
         const size = {
           name: known?.name ?? entry.name,
           width: Math.min(entry.width, entry.height),
