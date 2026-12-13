@@ -294,7 +294,7 @@ export function IDCardStudio({ onClose }: { onClose: () => void }) {
         pages.push({ width: result.width, height: result.height, images: [{ buffer, x: 0, y: 0, width: result.width, height: result.height }], lines: [] })
         canvas.width = 0; canvas.height = 0
       }
-      const opened = await bridge.openPrintPreview({ pages, dpi: DPI })
+      const opened = await bridge.openPrintPreview({ pages, dpi: DPI, duplexMode: mode === 'duplex' ? profile.flip : 'simplex' })
       if (!opened.ok) throw new Error(opened.error || 'Unable to open print preview.')
       setStatus('Print preview opened. Select the printer and duplex option there.')
     } catch (error) { setStatus(error instanceof Error ? error.message : 'Print preparation failed.') }
