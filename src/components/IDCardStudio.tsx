@@ -46,27 +46,6 @@ function drawCode39(ctx: CanvasRenderingContext2D, text: string, canvas: HTMLCan
 }
 
 
-const CODE39: Record<string, string> = {
-  "0":"nnnwwnwnn","1":"wnnwnnnnw","2":"nnwwnnnnw","3":"wnwwnnnnn","4":"nnnwwnnnw","5":"wnnwwnnnn","6":"nnwwwnnnn","7":"nnnwnnwnw","8":"wnnwnnwnn","9":"nnwwnnwnn",
-  "A":"wnnnnwnnw","B":"nnwnnwnnw","C":"wnwnnwnnn","D":"nnnnwwnnw","E":"wnnnwwnnn","F":"nnwnwwnnn","G":"nnnnnwwnw","H":"wnnnnwwnn","I":"nnwnnwwnn","J":"nnnnwwwnn",
-  "K":"wnnnnnnww","L":"nnwnnnnww","M":"wnwnnnnwn","N":"nnnnwnnww","O":"wnnnwnnwn","P":"nnwnwnnwn","Q":"nnnnnnwww","R":"wnnnnnwwn","S":"nnwnnnwwn","T":"nnnnwnwwn",
-  "U":"wwnnnnnnw","V":"nwwnnnnnw","W":"wwwnnnnnn","X":"nwnnwnnnw","Y":"wwnnwnnnn","Z":"nwwnwnnnn","-":"nwnnnnwnw",".":"wwnnnnwnn"," ":"nwwnnnwnn",
-  "$":"nwnwnwnnn","/":"nwnwnnnwn","+":"nwnnnwnwn","%":"nnnwnwnwn","*":"nwnnwnwnn"
-}
-function drawCode39(ctx: CanvasRenderingContext2D, text: string, canvas: HTMLCanvasElement) {
-  const value = "*" + text.toUpperCase().split("").filter(char => char in CODE39 && char !== "*").join("") + "*"
-  const pattern = value.split("").map(char => CODE39[char]).join("n")
-  const units = pattern.split("").reduce((sum, unit) => sum + (unit === "w" ? 3 : 1), 0)
-  const unitWidth = mmPx(25) / Math.max(1, units)
-  let x = canvas.width * 0.43
-  for (let index = 0; index < pattern.length; index++) {
-    const width = unitWidth * (pattern[index] === "w" ? 3 : 1)
-    if (index % 2 === 0) { ctx.fillStyle = "#000"; ctx.fillRect(x, canvas.height * 0.78, width, canvas.height * 0.12) }
-    x += width
-  }
-}
-
-
 async function pdfPages(file: File): Promise<Array<{ dataUrl: string; name: string }>> {
   const bytes = new Uint8Array(await file.arrayBuffer())
   const doc = await pdfjsLib.getDocument({ data: bytes, useSystemFonts: true }).promise
@@ -121,11 +100,15 @@ async function makeCardCanvas(card: Card, side: 'front' | 'back', profile: Profi
     ctx.save(); ctx.fillStyle = layer.color; ctx.font = (layer.bold ? 'bold ' : '') + Math.max(8, mmPx(layer.size)) + 'px Arial'
     ctx.fillText(layer.text, mmPx(layer.x), mmPx(layer.y)); ctx.restore()
   }
-  if (card.barcodeText.trim()) {
-    const patterns: Record<string, string> = { '0':'nnnwwnwnn','1':'wnnwnnnnw','2':'nnwwnnnnw','3':'wnwwnnnnn','4':'nnnwwnnnw','5':'wnnwwnnnn','6':'nnwwwnnnn','7':'nnnwnnwnw','8':'wnnwnnwnn','9':'nnwwnnwnn','A':'wnnnnwnnw','B':'nnwnnwnnw','C':'wnwnnwnnn','D':'nnnnwwnnw','E':'wnnnwwnnn','F':'nnwnwwnnn','G':'nnnnnwwnw','H':'wnnnnwwnn','I':'nnwnnwwnn','J':'nnnnwwwnn','K':'wnnnnnnww','L':'nnwnnnnww','M':'wnwnnnnwn','N':'nnnnwnnww','O':'wnnnwnnwn','P':'nnwnwnnwn','Q':'nnnnnnwww','R':'wnnnnnwwn','S':'nnwnnnwwn','T':'nnnnwnwwn','U':'wwnnnnnnw','V':'nwwnnnnnw','W':'wwwnnnnnn','X':'nwnnwnnnw','Y':'wwnnwnnnn','Z':'nwwnwnnnn','-':'nwnnnnwnw','.':'wwnnnnwnn',' ':'nwwnnnwnn','
+  if (card.barcodeText.trim()) drawCode39(ctx, card.barcodeText, canvas)
+  if (card.qrText.trim()) {
     const qr = await QRCode.toDataURL(card.qrText, { margin: 1, width: 256 })
     const image = await loadImage(qr); const size = mmPx(15)
     ctx.drawImage(image, canvas.width - size - 20, canvas.height - size - 20, size, size)
+  }
+  if (card.borderWidth > 0) {
+    ctx.strokeStyle = card.borderColor; ctx.lineWidth = mmPx(card.borderWidth)
+    ctx.strokeRect(ctx.lineWidth / 2, ctx.lineWidth / 2, canvas.width - ctx.lineWidth, canvas.height - ctx.lineWidth)
   }
   return canvas
 }
