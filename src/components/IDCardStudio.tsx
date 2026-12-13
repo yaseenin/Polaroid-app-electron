@@ -96,12 +96,15 @@ function drawFitted(ctx: CanvasRenderingContext2D, dataUrl: string, x: number, y
   })
 }
 
-function cropImage(side: Side | null, canvas: HTMLCanvasElement, x: number, y: number, w: number, h: number, backProfile?: Profile) {
+async function cropImage(side: Side | null, canvas: HTMLCanvasElement, x: number, y: number, w: number, h: number, backProfile?: Profile) {
   const ctx = canvas.getContext('2d')
-  if (!ctx) return Promise.resolve()
+  if (!ctx) return
   ctx.fillStyle = '#fff'; ctx.fillRect(x, y, w, h)
-  if (!side) return Promise.resolve()
-  return drawFitted(ctx, side.dataUrl, x, y, w, h, side.zoom * (backProfile?.scale ?? 1), side.rotation + (backProfile?.rotate ?? 0), backProfile?.mirrorX, backProfile?.mirrorY, side.panX, side.panY)
+  if (!side) return
+  ctx.save(); ctx.beginPath(); ctx.rect(x, y, w, h); ctx.clip()
+  try {
+    await drawFitted(ctx, side.dataUrl, x, y, w, h, side.zoom * (backProfile?.scale ?? 1), side.rotation + (backProfile?.rotate ?? 0), backProfile?.mirrorX, backProfile?.mirrorY, side.panX, side.panY)
+  } finally { ctx.restore() }
 }
 
 async function makeCardCanvas(card: Card, side: 'front' | 'back', profile: Profile, cardWidth: number, cardHeight: number): Promise<HTMLCanvasElement> {
@@ -253,7 +256,7 @@ export function IDCardStudio({ onClose }: { onClose: () => void }) {
       const batch = expanded.slice(pageIndex * layout.capacity, (pageIndex + 1) * layout.capacity)
       for (let i = 0; i < batch.length; i++) {
         const card = batch[i], pos = layout.positions[i]
-        const x = mmPx(pos.x + profile.offsetX), y = mmPx(pos.y + profile.offsetY), w = mmPx(cardWidth), h = mmPx(cardHeight)
+        const x = mmPx(pos.x + (mode === 'back' ? profile.offsetX : 0)), y = mmPx(pos.y + (mode === 'back' ? profile.offsetY : 0)), w = mmPx(cardWidth), h = mmPx(cardHeight)
         if (mode === 'front' || mode === 'duplex' || mode === 'side') {
           const front = await makeCardCanvas(card, 'front', profile, cardWidth, cardHeight)
           ctx.drawImage(front, x, y, w, h); front.width = 0; front.height = 0
