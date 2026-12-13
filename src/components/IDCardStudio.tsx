@@ -144,6 +144,9 @@ export function IDCardStudio({ onClose }: { onClose: () => void }) {
   const logoRef = useRef<HTMLInputElement>(null)
   const [cards, setCards] = useState<Card[]>([emptyCard()])
   const [selectedId, setSelectedId] = useState(cards[0].id)
+  const [undoStack, setUndoStack] = useState<Card[][]>([])
+  const [redoStack, setRedoStack] = useState<Card[][]>([])
+  const previousCardsRef = useRef(cards)
   const [activeSide, setActiveSide] = useState<'front' | 'back'>('front')
   const [paper, setPaper] = useState<Paper>('a4')
   const [cardPreset, setCardPreset] = useState<'standard'|'cr80'|'custom'>('standard')
@@ -166,6 +169,33 @@ export function IDCardStudio({ onClose }: { onClose: () => void }) {
   const [barcodeText, setBarcodeText] = useState('')
   const [showCalibration, setShowCalibration] = useState(false)
   const [recentJobs, setRecentJobs] = useState<Array<{ id: string; date: string; format: string; mode: Mode; paper: Paper; copies: number; pages: number }>>(() => { try { return JSON.parse(localStorage.getItem('polaroid-idcard-recent-jobs') || '[]') } catch { return [] } })
+  useEffect(() => {
+    if (previousCardsRef.current === cards) return
+    const previous = previousCardsRef.current
+    previousCardsRef.current = cards
+    setUndoStack(current => [...current, previous].slice(-30))
+    setRedoStack([])
+  }, [cards])
+
+  const undoCards = () => {
+    const previous = undoStack[undoStack.length - 1]
+    if (!previous) return
+    setUndoStack(current => current.slice(0, -1))
+    setRedoStack(current => [...current, cards].slice(-30))
+    previousCardsRef.current = previous
+    setCards(previous)
+    setSelectedId(previous.some(card => card.id === selectedId) ? selectedId : previous[0]?.id ?? '')
+  }
+  const redoCards = () => {
+    const next = redoStack[redoStack.length - 1]
+    if (!next) return
+    setRedoStack(current => current.slice(0, -1))
+    setUndoStack(current => [...current, cards].slice(-30))
+    previousCardsRef.current = next
+    setCards(next)
+    setSelectedId(next.some(card => card.id === selectedId) ? selectedId : next[0]?.id ?? '')
+  }
+
   const selected = cards.find(card => card.id === selectedId) ?? cards[0]
   useEffect(() => { setBarcodeText(selected?.barcodeText ?? '') }, [selectedId, selected?.barcodeText])
   const layout = useMemo(() => {
@@ -423,7 +453,7 @@ export function IDCardStudio({ onClose }: { onClose: () => void }) {
       <label className="idcard-check"><input type="checkbox" checked={cutMarks} onChange={event => setCutMarks(event.target.checked)}/> Cut marks</label>
     </div>
     <div className="idcard-workarea">
-      <aside className="idcard-records"><div className="idcard-section-title">Cards <span>{cards.length}</span></div>{cards.map((card,index)=><button key={card.id} className={card.id===selectedId?'selected':''} onClick={()=>setSelectedId(card.id)}><span>{index+1}. {card.name}</span><small>{card.front?'Front ✓':'Front —'} · {card.back?'Back ✓':'Back —'} · Qty {card.quantity}</small></button>)}<button className="idcard-add" onClick={()=>{const card=emptyCard();setCards(current=>[...current,card]);setSelectedId(card.id)}}>＋ Add blank card</button><button disabled={!selected} onClick={()=>{if(cards.length===1){const card=emptyCard();setCards([card]);setSelectedId(card.id)}else{const next=cards.filter(card=>card.id!==selectedId);setCards(next);setSelectedId(next[0].id)}}}>Remove selected card</button><button onClick={()=>csvRef.current?.click()}>Import CSV list</button></aside>
+      <aside className="idcard-records"><div className="idcard-section-title">Cards <span>{cards.length}</span></div>{cards.map((card,index)=><button key={card.id} className={card.id===selectedId?'selected':''} onClick={()=>setSelectedId(card.id)}><span>{index+1}. {card.name}</span><small>{card.front?'Front ✓':'Front —'} · {card.back?'Back ✓':'Back —'} · Qty {card.quantity}</small></button>)}<div className="idcard-history"><button disabled={!undoStack.length} onClick={undoCards}>↶ Undo</button><button disabled={!redoStack.length} onClick={redoCards}>↷ Redo</button></div><button className="idcard-add" onClick={()=>{const card=emptyCard();setCards(current=>[...current,card]);setSelectedId(card.id)}}>＋ Add blank card</button><button disabled={!selected} onClick={()=>{if(cards.length===1){const card=emptyCard();setCards([card]);setSelectedId(card.id)}else{const next=cards.filter(card=>card.id!==selectedId);setCards(next);setSelectedId(next[0].id)}}}>Remove selected card</button><button onClick={()=>csvRef.current?.click()}>Import CSV list</button></aside>
       <main className="idcard-editor">
         <div className="idcard-side-tabs"><button className={activeSide==='front'?'active':''} onClick={()=>setActiveSide('front')}>Front</button><button className={activeSide==='back'?'active':''} onClick={()=>setActiveSide('back')}>Back</button></div>
         <div className="idcard-card-preview">{selected?.[activeSide] ? <img src={selected[activeSide]!.dataUrl} style={{transform:'translate('+selected[activeSide]!.panX*8+'%, '+selected[activeSide]!.panY*8+'%) rotate('+selected[activeSide]!.rotation+'deg) scale('+selected[activeSide]!.zoom+')'}}/> : <div><strong>{activeSide.toUpperCase()}</strong><span>Import an image or PDF page</span></div>}</div>
