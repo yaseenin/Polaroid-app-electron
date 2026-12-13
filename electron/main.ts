@@ -1353,7 +1353,14 @@ function createPrintPreviewHtml(payload: PrintPreviewPayload): string {
     function selectedPageIndexes() {
       const selection = document.querySelector('input[name="page-selection"]:checked').value
       if (selection === 'all') return pageRows.map((_, index) => index)
-      if (selection === 'current') return [currentPage]
+      if (selection === 'current') {
+        if (layoutMode === 'multiple') {
+          const count = Number(document.getElementById('pages-per-sheet').value)
+          const start = layoutPreviewPage * count
+          return pageRows.slice(start, start + count).map((_, index) => start + index)
+        }
+        return [currentPage]
+      }
 
       const input = document.getElementById('page-range').value.trim()
       if (!input) throw new Error('Enter the page numbers to print.')
