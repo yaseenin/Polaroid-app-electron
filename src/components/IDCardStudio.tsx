@@ -570,6 +570,97 @@ export function IDCardStudio({ onClose }: { onClose: () => void }) {
     setCsvMap(rows); setMissingFiles(rows.filter(row => !cards.some(card => { const filename = (card.front?.name ?? card.back?.name ?? '').toLowerCase(); return filename === row.filename.toLowerCase() || filename.startsWith(row.filename.toLowerCase() + ' · page') })).map(row => row.filename)); setCards(current => current.map(card => { const filename = card.front?.name ?? card.back?.name ?? ''; const match = rows.find(row => row.filename.toLowerCase() === filename.toLowerCase() || filename.toLowerCase().startsWith(row.filename.toLowerCase() + ' · page')); return match ? { ...card, name: match.name, quantity: match.quantity } : card })); setStatus('Loaded ' + rows.length + ' CSV row(s). Matching filenames will receive the CSV name and quantity.')
   }
 
+
+async function readZipText(file: File, targetName: string): Promise<string> {
+  const bytes=new Uint8Array(await file.arrayBuffer()),view=new DataView(bytes.buffer)
+  let eocd=-1
+  for(let i=bytes.length-22;i>=Math.max(0,bytes.length-65558);i--)if(view.getUint32(i,true)===0x06054b50){eocd=i;break}
+  if(eocd<0)throw new Error('This is not a valid .xlsx workbook.')
+  const count=view.getUint16(eocd+10,true);let offset=view.getUint32(eocd+16,true)
+  for(let i=0;i<count;i++){
+    if(view.getUint32(offset,true)!==0x02014b50)throw new Error('Invalid Excel workbook directory.')
+    const method=view.getUint16(offset+10,true),size=view.getUint32(offset+20,true),nameLength=view.getUint16(offset+28,true),extraLength=view.getUint16(offset+30,true),commentLength=view.getUint16(offset+32,true),localOffset=view.getUint32(offset+42,true)
+    const name=new TextDecoder().decode(bytes.slice(offset+46,offset+46+nameLength))
+    if(name===targetName){
+      const localName=view.getUint16(localOffset+26,true),localExtra=view.getUint16(localOffset+28,true),start=localOffset+30+localName+localExtra,packed=bytes.slice(start,start+size)
+      if(method===0)return new TextDecoder().decode(packed)
+      if(method!==8)throw new Error('Unsupported Excel compression method.')
+      return await new Response(new Blob([packed]).stream().pipeThrough(new DecompressionStream('deflate-raw'))).text()
+    }
+    offset+=46+nameLength+extraLength+commentLength
+  }
+  throw new Error('Excel workbook is missing '+targetName+'.')
+}
+async function parseXlsx(file: File): Promise<Array<{filename:string;name:string;quantity:number}>> {
+  const workbook=new DOMParser().parseFromString(await readZipText(file,'xl/workbook.xml'),'application/xml'),first=workbook.getElementsByTagName('sheet')[0]
+  if(!first)throw new Error('The Excel workbook has no worksheets.')
+  const relId=first.getAttribute('r:id'),rels=new DOMParser().parseFromString(await readZipText(file,'xl/_rels/workbook.xml.rels'),'application/xml')
+  const relation=Array.from(rels.getElementsByTagName('Relationship')).find(item=>item.getAttribute('Id')===relId)
+  if(!relation)throw new Error('Unable to locate the first Excel worksheet.')
+  const target=relation.getAttribute('Target')||'worksheets/sheet1.xml',sheetPath=target.startsWith('/')?target.slice(1):'xl/'+target.replace(/^\.\//,'')
+  let shared:string[]=[]
+  try{const xml=new DOMParser().parseFromString(await readZipText(file,'xl/sharedStrings.xml'),'application/xml');shared=Array.from(xml.getElementsByTagName('si')).map(item=>Array.from(item.getElementsByTagName('t')).map(t=>t.textContent||'').join(''))}catch{}
+  const sheet=new DOMParser().parseFromString(await readZipText(file,sheetPath),'application/xml')
+  const rows=Array.from(sheet.getElementsByTagName('row')).map(row=>{
+    const values:string[]=[]
+    for(const cell of Array.from(row.getElementsByTagName('c'))){
+      const letters=(cell.getAttribute('r')||'A').match(/[A-Z]+/)?.[0]||'A',column=letters.split('').reduce((n,ch)=>n*26+ch.charCodeAt(0)-64,0)-1
+      const type=cell.getAttribute('t'),value=cell.getElementsByTagName('v')[0]?.textContent||''
+      values[column]=type==='s'?shared[Number(value)]||'':type==='inlineStr'?Array.from(cell.getElementsByTagName('t')).map(t=>t.textContent||'').join(''):value
+    }
+    return values
+  }).filter(row=>row.some(value=>String(value||'').trim()))
+  const headers=(rows.shift()||[]).map(value=>String(value||'').trim().toLowerCase()),find=(names:string[])=>headers.findIndex(header=>names.includes(header))
+  const fi=find(['filename','file','image','photo','front']),ni=find(['name','card name','customer name']),qi=find(['quantity','qty','copies'])
+  if(fi<0)throw new Error('Excel sheet needs a filename, file, image or photo column.')
+  return rows.map(row=>({filename:String(row[fi]||'').trim(),name:ni>=0?String(row[ni]||'').trim():String(row[fi]||'').trim(),quantity:clamp(Number(qi>=0?row[qi]:1)||1,1,500)})).filter(row=>row.filename)
+}
+
+  const importExcel = async (file?:File) => {
+    if(!file)return
+    setBusy(true)
+    try{
+      const rows=await parseXlsx(file);setCsvMap(rows)
+      setMissingFiles(rows.filter(row=>!cards.some(card=>[card.front?.name,card.back?.name].some(name=>{const value=(name||'').toLowerCase();return value===row.filename.toLowerCase()||value.startsWith(row.filename.toLowerCase()+' · page')}))).map(row=>row.filename))
+      setCards(current=>current.map(card=>{const filename=card.front?.name??card.back?.name??'',match=rows.find(row=>row.filename.toLowerCase()===filename.toLowerCase()||filename.toLowerCase().startsWith(row.filename.toLowerCase()+' · page'));return match?{...card,name:match.name,quantity:match.quantity}:card}))
+      setStatus('Imported '+rows.length+' Excel records. Import the matching image folder to complete the batch.')
+    }catch(error){setStatus(error instanceof Error?error.message:'Excel import failed.')}finally{setBusy(false)}
+  }
+  const saveProject = () => {
+    const project={format:'polaroid-idcard-project',version:1,name:projectName,savedAt:new Date().toISOString(),cards,paper,cardPreset,cardWidth,cardHeight,orientation,mode,gap,margin,cutMarks,profile,profiles,selectedId,activeSide}
+    const blob=new Blob([JSON.stringify(project)],{type:'application/json'}),url=URL.createObjectURL(blob),anchor=document.createElement('a')
+    anchor.href=url;anchor.download=(projectName.trim()||'id-card-project').replace(/[^a-z0-9-_]+/gi,'-')+'.idcard.json';anchor.click();URL.revokeObjectURL(url)
+    setStatus('Editable project saved. The project file contains imported ID images; store it securely.')
+  }
+  const openProject = async (file?:File) => {
+    if(!file)return
+    setBusy(true)
+    try{
+      const project=JSON.parse(await file.text())
+      if(project.format!=='polaroid-idcard-project'||!Array.isArray(project.cards)||!project.cards.length)throw new Error('This is not a valid Polaroid ID Card project.')
+      const restored=(project.cards as any[]).map(card=>{
+        const legacy={textLayers:card.textLayers||[],logo:card.logo||null,qrText:card.qrText||'',barcodeText:card.barcodeText||'',borderColor:card.borderColor||'#111111',borderWidth:card.borderWidth||0,shape:card.shape||'none',shapeColor:card.shapeColor||'#111111'}
+        return {...emptyCard(),...card,frontDesign:{...emptyDesign(),...legacy,...(card.frontDesign||{})},backDesign:{...emptyDesign(),...legacy,...(card.backDesign||{})}}
+      }) as Card[]
+      if(restored.some(card=>!card.id||!Number.isFinite(card.quantity)||card.quantity<1||card.quantity>500))throw new Error('The project contains invalid card records.')
+      setCards(restored);previousCardsRef.current=restored;setUndoStack([]);setRedoStack([])
+      setSelectedId(restored.some(card=>card.id===project.selectedId)?project.selectedId:restored[0].id)
+      if(project.paper==='a4'||project.paper==='4x6')setPaper(project.paper)
+      if(['standard','cr80','custom'].includes(project.cardPreset))setCardPreset(project.cardPreset)
+      if(Number.isFinite(project.cardWidth))setCardWidth(clamp(project.cardWidth,20,200))
+      if(Number.isFinite(project.cardHeight))setCardHeight(clamp(project.cardHeight,20,200))
+      if(project.orientation==='portrait'||project.orientation==='landscape')setOrientation(project.orientation)
+      if(['front','back','side','duplex'].includes(project.mode))setMode(project.mode)
+      if(Number.isFinite(project.gap))setGap(clamp(project.gap,0,20))
+      if(Number.isFinite(project.margin))setMargin(clamp(project.margin,0,30))
+      if(typeof project.cutMarks==='boolean')setCutMarks(project.cutMarks)
+      if(project.profile)setProfile(project.profile)
+      if(Array.isArray(project.profiles))setProfiles(project.profiles)
+      if(project.activeSide==='front'||project.activeSide==='back')setActiveSide(project.activeSide)
+      setProjectName(String(project.name||file.name.replace(/\.idcard\.json$/i,'')))
+      setMissingFiles([]);setCsvMap([]);setStatus('Opened '+restored.length+' editable card record(s).')
+    }catch(error){setStatus(error instanceof Error?error.message:'Unable to open project.')}finally{setBusy(false)}
+  }
   const outputPageCount = layout.pages * (mode === 'duplex' ? 2 : 1)
   useEffect(() => {
     setPage(current => Math.min(current, Math.max(0, outputPageCount - 1)))
@@ -594,11 +685,12 @@ export function IDCardStudio({ onClose }: { onClose: () => void }) {
 
   const totalCopies = cards.reduce((sum, card) => sum + card.quantity, 0)
   return <div className="idcard-studio">
-    <header className="idcard-header"><div><strong>ID Card Studio</strong><small>84 × 56 mm · Local processing · Aadhaar / PAN / custom cards</small></div><div className="idcard-head-actions"><button onClick={() => inputRef.current?.click()}>＋ Import cards</button><button className="idcard-close" onClick={onClose}>Close workspace</button></div></header>
+    <header className="idcard-header"><div><strong>ID Card Studio</strong><small>84 × 56 mm · Local processing · Aadhaar / PAN / custom cards</small></div><div className="idcard-head-actions"><button onClick={() => inputRef.current?.click()}>＋ Import cards</button><button onClick={saveProject}>Save project</button><button onClick={()=>projectRef.current?.click()}>Open project</button><button className="idcard-close" onClick={onClose}>Close workspace</button></div></header>
     <input ref={inputRef} hidden multiple type="file" accept="image/jpeg,image/png,image/webp,application/pdf,.pdf" onChange={onFiles}/>
     <input ref={sideInputRef} hidden type="file" accept="image/jpeg,image/png,image/webp,application/pdf,.pdf" onChange={event=>{void assignToSelectedSide(event.target.files?.[0]);event.target.value=''}}/>
     <input ref={logoRef} hidden type="file" accept="image/*" onChange={event => { void importLogo(event.target.files?.[0]); event.target.value = '' }}/>
-    <input ref={csvRef} hidden type="file" accept=".csv,text/csv" onChange={event => { void importCsv(event.target.files?.[0]); event.target.value = '' }}/><input ref={folderRef} hidden multiple type="file" onChange={onFiles}/>
+    <input ref={projectRef} hidden type="file" accept=".json,.idcard.json,application/json" onChange={event=>{void openProject(event.target.files?.[0]);event.target.value=''}}/>
+    <input ref={csvRef} hidden type="file" accept=".csv,.xlsx,text/csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" onChange={event => {const file=event.target.files?.[0];if(file){if(file.name.toLowerCase().endsWith('.xlsx'))void importExcel(file);else void importCsv(file)}event.target.value = '' }}/><input ref={folderRef} hidden multiple type="file" onChange={onFiles}/>
     <div className="idcard-toolbar">
       <label>Card size<select value={cardPreset} onChange={event=>{const value=event.target.value as 'standard'|'cr80'|'custom';setCardPreset(value);if(value==='standard'){setCardWidth(84);setCardHeight(56)}else if(value==='cr80'){setCardWidth(85.6);setCardHeight(54)}}}><option value="standard">84 × 56 mm</option><option value="cr80">CR80 · 85.6 × 54 mm</option><option value="custom">Custom</option></select></label>{cardPreset==='custom'&&<><label>W mm<input type="number" min="20" max="200" step="0.1" value={cardWidth} onChange={event=>setCardWidth(clamp(Number(event.target.value),20,200))}/></label><label>H mm<input type="number" min="20" max="200" step="0.1" value={cardHeight} onChange={event=>setCardHeight(clamp(Number(event.target.value),20,200))}/></label></>}<label>Paper<select value={paper} onChange={event => { const next = event.target.value as Paper; setPaper(next); setProfile(current => ({ ...current, paper: next })) }}><option value="a4">A4</option><option value="4x6">4 × 6 inch</option></select></label>
       <label>Orientation<select value={orientation} onChange={event => setOrientation(event.target.value as 'portrait'|'landscape')}><option value="portrait">Portrait</option><option value="landscape">Landscape</option></select></label>
@@ -608,7 +700,7 @@ export function IDCardStudio({ onClose }: { onClose: () => void }) {
       <label className="idcard-check"><input type="checkbox" checked={cutMarks} onChange={event => setCutMarks(event.target.checked)}/> Cut marks</label>
     </div>
     <div className="idcard-workarea">
-      <aside className="idcard-records"><div className="idcard-section-title">Cards <span>{cards.length}</span></div>{cards.map((card,index)=><button key={card.id} className={card.id===selectedId?'selected':''} onClick={()=>setSelectedId(card.id)}><span>{index+1}. {card.name}</span><small>{card.front?'Front ✓':'Front —'} · {card.back?'Back ✓':'Back —'} · Qty {card.quantity}</small></button>)}<div className="idcard-history"><button disabled={!undoStack.length} onClick={undoCards}>↶ Undo</button><button disabled={!redoStack.length} onClick={redoCards}>↷ Redo</button></div><button className="idcard-add" onClick={()=>{const card=emptyCard();setCards(current=>[...current,card]);setSelectedId(card.id)}}>＋ Add blank card</button><button disabled={!selected} onClick={()=>{if(cards.length===1){const card=emptyCard();setCards([card]);setSelectedId(card.id)}else{const next=cards.filter(card=>card.id!==selectedId);setCards(next);setSelectedId(next[0].id)}}}>Remove selected card</button><button onClick={()=>csvRef.current?.click()}>Import CSV list</button></aside>
+      <aside className="idcard-records"><div className="idcard-section-title">Cards <span>{cards.length}</span></div>{cards.map((card,index)=><button key={card.id} className={card.id===selectedId?'selected':''} onClick={()=>setSelectedId(card.id)}><span>{index+1}. {card.name}</span><small>{card.front?'Front ✓':'Front —'} · {card.back?'Back ✓':'Back —'} · Qty {card.quantity}</small></button>)}<div className="idcard-history"><button disabled={!undoStack.length} onClick={undoCards}>↶ Undo</button><button disabled={!redoStack.length} onClick={redoCards}>↷ Redo</button></div><button className="idcard-add" onClick={()=>{const card=emptyCard();setCards(current=>[...current,card]);setSelectedId(card.id)}}>＋ Add blank card</button><button disabled={!selected} onClick={()=>{if(cards.length===1){const card=emptyCard();setCards([card]);setSelectedId(card.id)}else{const next=cards.filter(card=>card.id!==selectedId);setCards(next);setSelectedId(next[0].id)}}}>Remove selected card</button><button onClick={()=>csvRef.current?.click()}>Import CSV / Excel</button></aside>
       <main className="idcard-editor">
         <div className="idcard-side-tabs"><button className={activeSide==='front'?'active':''} onClick={()=>setActiveSide('front')}>Front</button><button className={activeSide==='back'?'active':''} onClick={()=>setActiveSide('back')}>Back</button></div>
         <div className="idcard-card-preview">{selected?.[activeSide] ? <img src={selected[activeSide]!.dataUrl} style={{transform:'translate('+selected[activeSide]!.panX*8+'%, '+selected[activeSide]!.panY*8+'%) rotate('+selected[activeSide]!.rotation+'deg) scale('+selected[activeSide]!.zoom+')'}}/> : <div><strong>{activeSide.toUpperCase()}</strong><span>Import an image or PDF page</span></div>}</div>
