@@ -14,8 +14,8 @@ type Card = { id: string; name: string; front: Side | null; back: Side | null; q
 type Paper = 'a4' | '4x6'
 type Mode = 'front' | 'back' | 'side' | 'duplex'
 type Profile = { name: string; flip: 'longEdge' | 'shortEdge'; mirrorX: boolean; mirrorY: boolean; rotate: number; scale: number; offsetX: number; offsetY: number; paper: Paper }
-const CARD_W = 84
-const CARD_H = 56
+const cardWidth = 84
+const cardHeight = 56
 const DPI = 300
 const mmPx = (mm: number) => Math.round(mm / 25.4 * DPI)
 const makeId = () => crypto.randomUUID()
@@ -62,7 +62,7 @@ function cropImage(side: Side | null, canvas: HTMLCanvasElement, x: number, y: n
   return drawFitted(ctx, side.dataUrl, x, y, w, h, side.zoom * (backProfile?.scale ?? 1), side.rotation + (backProfile?.rotate ?? 0), backProfile?.mirrorX, backProfile?.mirrorY)
 }
 
-async function makeCardCanvas(card: Card, side: 'front' | 'back', profile: Profile): Promise<HTMLCanvasElement> {
+async function makeCardCanvas(card: Card, side: 'front' | 'back', profile: Profile, cardWidth: number, cardHeight: number): Promise<HTMLCanvasElement> {
   const canvas = document.createElement('canvas'); canvas.width = mmPx(cardWidth); canvas.height = mmPx(cardHeight)
   const ctx = canvas.getContext('2d')
   if (!ctx) throw new Error('Unable to create card canvas.')
@@ -177,7 +177,8 @@ export function IDCardStudio({ onClose }: { onClose: () => void }) {
   const importLogo = async (file?: File) => { if (file && selected) updateCard(selected.id, { logo: await fileDataUrl(file) }) }
 
   const generatePages = async (): Promise<{ pages: HTMLCanvasElement[]; width: number; height: number }> => {
-    const incomplete = cards.filter(card => card.quantity > 0 && (mode === 'front' ? !card.front : mode === 'back' ? !card.back : !card.front || !card.back))\n    if (incomplete.length) throw new Error('Missing required ' + (mode === 'front' ? 'front' : mode === 'back' ? 'back' : 'front or back') + ' side for: ' + incomplete.slice(0, 5).map(card => card.name).join(', '))
+    const incomplete = cards.filter(card => card.quantity > 0 && (mode === 'front' ? !card.front : mode === 'back' ? !card.back : !card.front || !card.back))
+    if (incomplete.length) throw new Error('Missing required ' + (mode === 'front' ? 'front' : mode === 'back' ? 'back' : 'front or back') + ' side for: ' + incomplete.slice(0, 5).map(card => card.name).join(', '))
     if (!layout.capacity) throw new Error('The selected card size does not fit this paper with the selected margins and orientation.')
     if (layout.pages > 200) throw new Error('This job would create more than 200 sheets. Reduce quantities.')
     const expanded = cards.flatMap(card => Array.from({ length: card.quantity }, () => card))
@@ -221,7 +222,7 @@ export function IDCardStudio({ onClose }: { onClose: () => void }) {
         for (let i = 0; i < batch.length; i++) {
           const card = batch[i], pos = layout.positions[i]
           const x = mmPx(pos.x + profile.offsetX), y = mmPx(pos.y + profile.offsetY)
-          const back = await makeCardCanvas(card, 'back', profile)
+          const back = await makeCardCanvas(card, 'back', profile, cardWidth, cardHeight)
           ctx.drawImage(back, x, y, mmPx(CARD_W), mmPx(CARD_H)); back.width = 0; back.height = 0
         }
         output.push(backCanvas)
@@ -481,7 +482,7 @@ export function IDCardStudio({ onClose }: { onClose: () => void }) {
         const card = batch[i], pos = layout.positions[i]
         const x = mmPx(pos.x + profile.offsetX), y = mmPx(pos.y + profile.offsetY), w = mmPx(CARD_W), h = mmPx(CARD_H)
         if (mode === 'front' || mode === 'duplex' || mode === 'side') {
-          const front = await makeCardCanvas(card, 'front', profile)
+          const front = await makeCardCanvas(card, 'front', profile, cardWidth, cardHeight)
           ctx.drawImage(front, x, y, w, h); front.width = 0; front.height = 0
         }
         if (mode === 'back' || mode === 'side') {
