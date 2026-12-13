@@ -2,3 +2,17 @@
 .idcard-history{display:flex;gap:6px;margin:6px 0 10px}.idcard-history button{flex:1}
 
 .idcard-missing-files{color:#ffb36b!important;overflow-wrap:anywhere}
+
+.idcard-crop-backdrop{position:fixed;inset:0;z-index:10000;background:#080b10d9;display:grid;place-items:center;padding:22px}
+.idcard-crop-dialog{width:min(900px,96vw);max-height:94vh;display:flex;flex-direction:column;gap:14px;padding:16px;background:#202630;border:1px solid #465365;border-radius:9px;box-shadow:0 18px 70px #000b}
+.idcard-crop-dialog>header,.idcard-crop-dialog>footer{display:flex;align-items:center;justify-content:space-between;gap:12px}
+.idcard-crop-dialog>header>div{display:flex;flex-direction:column;gap:5px}.idcard-crop-dialog small,.idcard-crop-dialog footer span{color:#aeb9c7}
+.idcard-crop-stage{position:relative;align-self:center;width:min(100%,820px);max-height:68vh;background:#10151b;overflow:hidden;touch-action:none}
+.idcard-crop-stage img,.idcard-crop-stage svg{position:absolute;inset:0;width:100%;height:100%;object-fit:fill;user-select:none}
+.idcard-crop-stage svg{overflow:visible;touch-action:none}
+.idcard-crop-stage polygon{fill:#3989df25;stroke:#70b5ff;stroke-width:.004;vector-effect:non-scaling-stroke}
+.idcard-crop-stage circle{fill:#fff;stroke:#1678d2;stroke-width:.004;vector-effect:non-scaling-stroke;cursor:grab;touch-action:none}
+.idcard-crop-stage circle:active{cursor:grabbing}
+.idcard-crop-error{color:#ff9a9a;margin:0}
+.idcard-crop-dialog>footer{flex-wrap:wrap}
+@media(max-width:650px){.idcard-crop-dialog>footer span{width:100%;order:3}.idcard-crop-stage{max-height:60vh}}
