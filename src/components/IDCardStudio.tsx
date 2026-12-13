@@ -388,7 +388,7 @@ export function IDCardStudio({ onClose }: { onClose: () => void }) {
   const outputPageCount = layout.pages * (mode === 'duplex' ? 2 : 1)
   useEffect(() => {
     setPage(current => Math.min(current, Math.max(0, outputPageCount - 1)))
-  }, [cards, outputPageCount])
+  }, [outputPageCount])
 
   const preview = async () => {
     const popup = window.open('', '_blank', 'width=1000,height=800')
@@ -423,7 +423,7 @@ export function IDCardStudio({ onClose }: { onClose: () => void }) {
       <label className="idcard-check"><input type="checkbox" checked={cutMarks} onChange={event => setCutMarks(event.target.checked)}/> Cut marks</label>
     </div>
     <div className="idcard-workarea">
-      <aside className="idcard-records"><div className="idcard-section-title">Cards <span>{cards.length}</span></div>{cards.map((card,index)=><button key={card.id} className={card.id===selectedId?'selected':''} onClick={()=>setSelectedId(card.id)}><span>{index+1}. {card.name}</span><small>{card.front?'Front ✓':'Front —'} · {card.back?'Back ✓':'Back —'} · Qty {card.quantity}</small></button>)}<button className="idcard-add" onClick={()=>{const card=emptyCard();setCards(current=>[...current,card]);setSelectedId(card.id)}}>＋ Add blank card</button><button onClick={()=>csvRef.current?.click()}>Import CSV list</button></aside>
+      <aside className="idcard-records"><div className="idcard-section-title">Cards <span>{cards.length}</span></div>{cards.map((card,index)=><button key={card.id} className={card.id===selectedId?'selected':''} onClick={()=>setSelectedId(card.id)}><span>{index+1}. {card.name}</span><small>{card.front?'Front ✓':'Front —'} · {card.back?'Back ✓':'Back —'} · Qty {card.quantity}</small></button>)}<button className="idcard-add" onClick={()=>{const card=emptyCard();setCards(current=>[...current,card]);setSelectedId(card.id)}}>＋ Add blank card</button><button disabled={!selected} onClick={()=>{if(cards.length===1){const card=emptyCard();setCards([card]);setSelectedId(card.id)}else{const next=cards.filter(card=>card.id!==selectedId);setCards(next);setSelectedId(next[0].id)}}}>Remove selected card</button><button onClick={()=>csvRef.current?.click()}>Import CSV list</button></aside>
       <main className="idcard-editor">
         <div className="idcard-side-tabs"><button className={activeSide==='front'?'active':''} onClick={()=>setActiveSide('front')}>Front</button><button className={activeSide==='back'?'active':''} onClick={()=>setActiveSide('back')}>Back</button></div>
         <div className="idcard-card-preview">{selected?.[activeSide] ? <img src={selected[activeSide]!.dataUrl} style={{transform:'translate('+selected[activeSide]!.panX*8+'%, '+selected[activeSide]!.panY*8+'%) rotate('+selected[activeSide]!.rotation+'deg) scale('+selected[activeSide]!.zoom+')'}}/> : <div><strong>{activeSide.toUpperCase()}</strong><span>Import an image or PDF page</span></div>}</div>
