@@ -251,6 +251,7 @@ export function IDCardStudio({ onClose }: { onClose: () => void }) {
         const dataUrl = await fileDataUrl(file)
         updateCard(selected.id, { [activeSide]: { dataUrl, name: file.name, zoom: 1, rotation: 0, panX: 0, panY: 0 } } as Partial<Card>)
       }
+      setMissingFiles(current => current.filter(name => name.toLowerCase() !== file.name.toLowerCase()))
       setStatus('Assigned ' + file.name + ' to card ' + selected.name)
     } catch (error) { setStatus(error instanceof Error ? error.message : 'Unable to assign file.') }
     finally { setBusy(false) }
