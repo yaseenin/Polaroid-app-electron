@@ -830,6 +830,29 @@ async function getDriverPaperSizes(printerName: string, printerOptions: object):
   return [...sizes.values()].sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true }))
 }
 
+async function getPrinterConfiguration(printerName: string): Promise<PrinterConfiguration> {
+  if (process.platform !== 'win32') return {}
+  const script = [
+    '$ErrorActionPreference = "Stop"',
+    '$printerName = $env:POLAROID_PRINTER_NAME',
+    '$config = $null; $device = $null',
+    'try { $config = Get-PrintConfiguration -PrinterName $printerName -ErrorAction Stop } catch {}',
+    'try { $escapedName = $printerName.Replace("\\'", "\\'\\'"); $device = Get-CimInstance -ClassName Win32_PrinterConfiguration -Filter "Name=\\'$escapedName\\'" -ErrorAction Stop | Select-Object -First 1 } catch {}',
+    '$paperSize = if ($config) { [string]$config.PaperSize } else { $null }',
+    '$paperWidth = if ($device -and $device.PaperWidth) { [Math]::Round([double]$device.PaperWidth / 10, 2) } else { $null }',
+    '$paperHeight = if ($device -and $device.PaperLength) { [Math]::Round([double]$device.PaperLength / 10, 2) } else { $null }',
+    '$orientation = if ($device -and $device.Orientation -eq 2) { "landscape" } elseif ($device -and $device.Orientation -eq 1) { "portrait" } else { $null }',
+    '$color = if ($config -and $null -ne $config.Color) { [bool]$config.Color } else { $null }',
+    '$duplexMode = $null; if ($config) { switch ([string]$config.DuplexingMode) { "OneSided" { $duplexMode = "simplex" } "TwoSidedLongEdge" { $duplexMode = "longEdge" } "TwoSidedShortEdge" { $duplexMode = "shortEdge" } } }',
+    '[pscustomobject]@{ paperSize = $paperSize; paperWidth = $paperWidth; paperHeight = $paperHeight; orientation = $orientation; color = $color; duplexMode = $duplexMode } | ConvertTo-Json -Compress',
+  ].join('; ')
+  const output = await runCommand('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', script], {
+    ...process.env,
+    POLAROID_PRINTER_NAME: printerName,
+  })
+  return JSON.parse(output.trim()) as PrinterConfiguration
+}
+
 ipcMain.handle('list-printers', async (event) => {
   const sourceWindow = BrowserWindow.fromWebContents(event.sender)
   if (!sourceWindow || sourceWindow !== printPreviewWindow || sourceWindow.isDestroyed()) {
@@ -859,9 +882,10 @@ ipcMain.handle('get-printer-paper-sizes', async (event, printerName: string) => 
     const printer = printers.find((item) => item.name === printerName)
     if (!printer) return { paperSizes: [], error: 'The selected printer is no longer available.' }
     const sizes = await getDriverPaperSizes(printer.name, printer.options as Record<string, string>)
+    const configuration = await getPrinterConfiguration(printer.name)
     return sizes.length
-      ? { paperSizes: sizes }
-      : { paperSizes: [], error: 'This printer driver did not report supported paper sizes.' }
+      ? { paperSizes: sizes, configuration }
+      : { paperSizes: [], configuration, error: 'This printer driver did not report supported paper sizes.' }
   } catch (error) {
     return { paperSizes: [], error: error instanceof Error ? error.message : 'Unable to read printer paper sizes.' }
   }
@@ -894,25 +918,7 @@ ipcMain.handle('open-printer-preferences', async (event, printerName: string) =>
       )
     })
 
-    const script = [
-      '$ErrorActionPreference = "Stop"',
-      '$printerName = $env:POLAROID_PRINTER_NAME',
-      '$config = $null; $device = $null',
-      'try { $config = Get-PrintConfiguration -PrinterName $printerName -ErrorAction Stop } catch {}',
-      'try { $escapedName = $printerName.Replace("\'", "\'\'"); $device = Get-CimInstance -ClassName Win32_PrinterConfiguration -Filter "Name=\'$escapedName\'" -ErrorAction Stop | Select-Object -First 1 } catch {}',
-      '$paperSize = if ($config) { [string]$config.PaperSize } else { $null }',
-      '$paperWidth = if ($device -and $device.PaperWidth) { [Math]::Round([double]$device.PaperWidth / 10, 2) } else { $null }',
-      '$paperHeight = if ($device -and $device.PaperLength) { [Math]::Round([double]$device.PaperLength / 10, 2) } else { $null }',
-      '$orientation = if ($device -and $device.Orientation -eq 2) { "landscape" } elseif ($device -and $device.Orientation -eq 1) { "portrait" } else { $null }',
-      '$color = if ($config -and $null -ne $config.Color) { [bool]$config.Color } else { $null }',
-      '$duplexMode = $null; if ($config) { switch ([string]$config.DuplexingMode) { "OneSided" { $duplexMode = "simplex" } "TwoSidedLongEdge" { $duplexMode = "longEdge" } "TwoSidedShortEdge" { $duplexMode = "shortEdge" } } }',
-      '[pscustomobject]@{ paperSize = $paperSize; paperWidth = $paperWidth; paperHeight = $paperHeight; orientation = $orientation; color = $color; duplexMode = $duplexMode } | ConvertTo-Json -Compress',
-    ].join('; ')
-    const output = await runCommand('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', script], {
-      ...process.env,
-      POLAROID_PRINTER_NAME: printerName,
-    })
-    const configuration = JSON.parse(output.trim()) as PrinterConfiguration
+    const configuration = await getPrinterConfiguration(printerName)
     return { ok: true, configuration }
   } catch (error) {
     return { ok: false, error: error instanceof Error ? error.message : 'Unable to open or read printer driver preferences.' }
@@ -1276,7 +1282,7 @@ function createPrintPreviewHtml(payload: PrintPreviewPayload): string {
       if (fitMode) fitPreview()
     }
 
-    async function changePrinter(preferredPaperSize = selectedPaperSize, keepPreferencesDisabled = false) {
+    async function changePrinter(preferredPaperSize = selectedPaperSize, keepPreferencesDisabled = false, knownConfiguration = null) {
       const printerSelect = document.getElementById('printer-select')
       const paperSelect = document.getElementById('paper-size')
       const preferencesButton = document.getElementById('printer-preferences')
@@ -1305,7 +1311,14 @@ function createPrintPreviewHtml(payload: PrintPreviewPayload): string {
           updatePreview()
           return
         }
-        populatePaperSizes(result.paperSizes, previousPaperSize)
+        const configuration = knownConfiguration || result.configuration || {}
+        applyPrinterConfiguration(configuration)
+        const preferred = previousPaperSize || {
+          name: configuration.paperSize || '',
+          width: configuration.paperWidth,
+          height: configuration.paperHeight,
+        }
+        populatePaperSizes(result.paperSizes, preferred)
       } catch (error) {
         if (requestId !== printerRequestId || printerSelect.value !== requestedPrinterName) return
         paperSelect.innerHTML = '<option value="">Unable to load paper sizes</option>'
@@ -1348,6 +1361,19 @@ function createPrintPreviewHtml(payload: PrintPreviewPayload): string {
       }
     }
 
+    function applyPrinterConfiguration(configuration) {
+      if (configuration.orientation) orientationMode = configuration.orientation
+      if (typeof configuration.color === 'boolean') {
+        document.getElementById('grayscale').checked = !configuration.color
+      }
+      if (configuration.duplexMode) {
+        document.getElementById('duplex-enabled').checked = configuration.duplexMode !== 'simplex'
+        const duplexRadio = document.querySelector('input[name="duplex"][value="' + configuration.duplexMode + '"]')
+        if (duplexRadio) duplexRadio.checked = true
+        toggleDuplex()
+      }
+    }
+
     async function openPrinterPreferences() {
       const button = document.getElementById('printer-preferences')
       if (!selectedPrinterName || button.disabled) return
@@ -1357,22 +1383,13 @@ function createPrintPreviewHtml(payload: PrintPreviewPayload): string {
         const result = await window.polaroidEngine.openPrinterPreferences(selectedPrinterName)
         if (!result.ok) throw new Error(result.error || 'Unable to open printer driver preferences.')
         const configuration = result.configuration || {}
-        if (configuration.orientation) orientationMode = configuration.orientation
-        if (typeof configuration.color === 'boolean') {
-          document.getElementById('grayscale').checked = !configuration.color
-        }
-        if (configuration.duplexMode) {
-          document.getElementById('duplex-enabled').checked = configuration.duplexMode !== 'simplex'
-          const duplexRadio = document.querySelector('input[name="duplex"][value="' + configuration.duplexMode + '"]')
-          if (duplexRadio) duplexRadio.checked = true
-          toggleDuplex()
-        }
+        applyPrinterConfiguration(configuration)
         const preferredPaper = {
           name: configuration.paperSize || '',
-          width: Number(configuration.paperWidth),
-          height: Number(configuration.paperHeight),
+          width: configuration.paperWidth,
+          height: configuration.paperHeight,
         }
-        await changePrinter(preferredPaper, true)
+        await changePrinter(preferredPaper, true, configuration)
         applyOrientation()
         updatePreview()
         document.getElementById('status').textContent = 'Driver preferences synchronized with the print options.'
