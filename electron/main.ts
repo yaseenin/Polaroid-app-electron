@@ -56,6 +56,7 @@ type SaveExportPayload = {
 type PrintPreviewPayload = {
   pages: PdfExportPage[]
   dpi: number
+  duplexMode?: 'simplex' | 'shortEdge' | 'longEdge'
 }
 
 type PrinterPaperSize = { name: string; width: number; height: number }
@@ -992,10 +993,10 @@ function createPrintPreviewHtml(payload: PrintPreviewPayload): string {
             <button type="button" id="portrait" onclick="setOrientation('portrait')">Portrait</button>
             <button type="button" id="landscape" onclick="setOrientation('landscape')">Landscape</button>
           </div></div>
-          <label class="check-row"><input id="duplex-enabled" type="checkbox" onchange="toggleDuplex()"> Print on both sides of paper</label>
+          <label class="check-row"><input id="duplex-enabled" type="checkbox" onchange="toggleDuplex()" ${payload.duplexMode && payload.duplexMode !== 'simplex' ? 'checked' : ''}> Print on both sides of paper</label>
           <div class="radio-row" id="duplex-options" hidden>
-            <label><input type="radio" name="duplex" value="longEdge" checked> Flip on long edge</label>
-            <label><input type="radio" name="duplex" value="shortEdge"> Flip on short edge</label>
+            <label><input type="radio" name="duplex" value="longEdge" ${payload.duplexMode !== 'shortEdge' ? 'checked' : ''}> Flip on long edge</label>
+            <label><input type="radio" name="duplex" value="shortEdge" ${payload.duplexMode === 'shortEdge' ? 'checked' : ''}> Flip on short edge</label>
           </div>
           <p class="hint">Available sizes come from the driver. This selection applies only to this app's current print job.</p>
         </section>
