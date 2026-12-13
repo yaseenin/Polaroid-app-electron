@@ -44,6 +44,14 @@ export type SheetPagePayload = {
 }
 export type PrinterPaperSize = { name: string; width: number; height: number }
 export type PrinterOption = { name: string; displayName: string; isDefault: boolean }
+export type PrinterConfiguration = {
+  paperSize?: string | null
+  paperWidth?: number | null
+  paperHeight?: number | null
+  orientation?: 'portrait' | 'landscape' | null
+  color?: boolean | null
+  duplexMode?: 'simplex' | 'shortEdge' | 'longEdge' | null
+}
 export type PrintJobOptions = {
   printerName: string
   paperWidth: number
@@ -80,6 +88,7 @@ export type Bridge = {
   openPrintPreview?: (payload: { pages: SheetPagePayload[]; dpi: number; duplexMode?: 'simplex' | 'shortEdge' | 'longEdge' }) => Promise<SaveResult>
   listPrinters?: () => Promise<{ printers: PrinterOption[]; error?: string }>
   getPrinterPaperSizes?: (printerName: string) => Promise<{ paperSizes: PrinterPaperSize[]; error?: string }>
+  openPrinterPreferences?: (printerName: string) => Promise<{ ok: boolean; error?: string; configuration?: PrinterConfiguration }>
   printPreviewPage?: (options: PrintJobOptions) => Promise<SaveResult>
   autosaveProject?: (payload: { dir: string; fileName: string; project: unknown }) => Promise<SaveResult>
   getPathForFile?: (file: File) => string
