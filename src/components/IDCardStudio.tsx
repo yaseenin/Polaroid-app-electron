@@ -159,7 +159,7 @@ async function detectCardCorners(dataUrl: string): Promise<CropPoint[]> {
     let best:any=null,bestArea=0
     for(let i=0;i<contours.size();i++){const contour=contours.get(i),perimeter=cv.arcLength(contour,true),approx=new cv.Mat(),area=Math.abs(cv.contourArea(contour));cv.approxPolyDP(contour,approx,.02*perimeter,true);if(approx.rows===4&&area>source.width*source.height*.04&&area>bestArea&&cv.isContourConvex(approx)){if(best)best.delete();best=approx;bestArea=area}else approx.delete();contour.delete()}
     if(!best)throw new Error('Could not confidently detect four card edges. Adjust the corners manually.')
-    const raw:CropPoint[]=[];for(let i=0;i<4;i++)raw.push({x:best.intAt(i,0)/source.width,y:best.intAt(i,1)/source.height});best.delete()
+    const raw:CropPoint[]=[];for(let i=0;i<4;i++)raw.push({x:best.data32S[i*2]/source.width,y:best.data32S[i*2+1]/source.height});best.delete()
     const sums=raw.map(p=>p.x+p.y),diffs=raw.map(p=>p.x-p.y)
     return [raw[sums.indexOf(Math.min(...sums))],raw[diffs.indexOf(Math.max(...diffs))],raw[sums.indexOf(Math.max(...sums))],raw[diffs.indexOf(Math.min(...diffs))]]
   } finally {src.delete();gray.delete();blurred.delete();edges.delete();contours.delete();hierarchy.delete();source.width=0;source.height=0}
@@ -685,7 +685,7 @@ async function parseXlsx(file: File): Promise<Array<{filename:string;name:string
 
   const totalCopies = cards.reduce((sum, card) => sum + card.quantity, 0)
   return <div className="idcard-studio">
-    <header className="idcard-header"><div><strong>ID Card Studio</strong><small>84 × 56 mm · Local processing · Aadhaar / PAN / custom cards</small></div><div className="idcard-head-actions"><button onClick={() => inputRef.current?.click()}>＋ Import cards</button><button onClick={saveProject}>Save project</button><button onClick={()=>projectRef.current?.click()}>Open project</button><button className="idcard-close" onClick={onClose}>Close workspace</button></div></header>
+    <header className="idcard-header"><div><strong>ID Card Studio</strong><small>84 × 56 mm · Local processing · Aadhaar / PAN / custom cards</small></div><div className="idcard-head-actions"><input className="idcard-project-name" aria-label="Project name" value={projectName} onChange={event=>setProjectName(event.target.value)} /><button onClick={() => inputRef.current?.click()}>＋ Import cards</button><button onClick={saveProject}>Save project</button><button onClick={()=>projectRef.current?.click()}>Open project</button><button className="idcard-close" onClick={onClose}>Close workspace</button></div></header>
     <input ref={inputRef} hidden multiple type="file" accept="image/jpeg,image/png,image/webp,application/pdf,.pdf" onChange={onFiles}/>
     <input ref={sideInputRef} hidden type="file" accept="image/jpeg,image/png,image/webp,application/pdf,.pdf" onChange={event=>{void assignToSelectedSide(event.target.files?.[0]);event.target.value=''}}/>
     <input ref={logoRef} hidden type="file" accept="image/*" onChange={event => { void importLogo(event.target.files?.[0]); event.target.value = '' }}/>
