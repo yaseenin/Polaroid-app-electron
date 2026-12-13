@@ -861,7 +861,7 @@ function createPrintPreviewHtml(payload: PrintPreviewPayload): string {
       const top = image.y / page.height * 100
       const width = image.width / page.width * 100
       const height = image.height / page.height * 100
-      const rotation = image.rotationDeg ? ` transform:rotate(${-image.rotationDeg}deg);transform-origin:center center;` : ''
+      const rotation = image.rotationDeg ? ` transform:rotate(${image.rotationDeg}deg);transform-origin:center center;` : ''
       return `<img alt="" src="${source}" style="left:${left}%;top:${top}%;width:${width}%;height:${height}%;${rotation}">`
     }).join('')
     const lines = page.lines.map((line) => {
@@ -878,7 +878,7 @@ function createPrintPreviewHtml(payload: PrintPreviewPayload): string {
     }).join('')
     const text = (page.text ?? []).map((item) => {
       const color = /^#[\da-f]{6}$/i.test(item.color) ? item.color : '#000000'
-      const transform = item.rotationDeg ? ` transform="rotate(${-item.rotationDeg} ${item.centerX} ${item.centerY})"` : ''
+      const transform = item.rotationDeg ? ` transform="rotate(${item.rotationDeg} ${item.centerX} ${item.centerY})"` : ''
       return `<text x="${item.x}" y="${item.y}" font-size="${item.fontSize}" fill="${color}"${transform}>${escapeSvg(item.text)}</text>`
     }).join('')
 
