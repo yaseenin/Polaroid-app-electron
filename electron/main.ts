@@ -1172,7 +1172,8 @@ function createPrintPreviewHtml(payload: PrintPreviewPayload): string {
     }
 
     function showPage(index) {
-      if (layoutMode === 'multiple') {
+      const selection = document.querySelector('input[name="page-selection"]:checked').value
+      if (layoutMode === 'multiple' && selection !== 'current') {
         layoutPreviewPage = Math.max(0, Math.min(layoutPreviewPageCount - 1, index))
       } else {
         currentPage = Math.max(0, Math.min(pageRows.length - 1, index))
@@ -1353,14 +1354,7 @@ function createPrintPreviewHtml(payload: PrintPreviewPayload): string {
     function selectedPageIndexes() {
       const selection = document.querySelector('input[name="page-selection"]:checked').value
       if (selection === 'all') return pageRows.map((_, index) => index)
-      if (selection === 'current') {
-        if (layoutMode === 'multiple') {
-          const count = Number(document.getElementById('pages-per-sheet').value)
-          const start = layoutPreviewPage * count
-          return pageRows.slice(start, start + count).map((_, index) => start + index)
-        }
-        return [currentPage]
-      }
+      if (selection === 'current') return [currentPage]
 
       const input = document.getElementById('page-range').value.trim()
       if (!input) throw new Error('Enter the page numbers to print.')
