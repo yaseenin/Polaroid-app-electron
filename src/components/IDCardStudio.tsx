@@ -25,6 +25,27 @@ const loadImage = (src: string) => new Promise<HTMLImageElement>((resolve, rejec
 const fileDataUrl = (file: File) => new Promise<string>((resolve, reject) => { const reader = new FileReader(); reader.onload = () => resolve(String(reader.result)); reader.onerror = () => reject(reader.error); reader.readAsDataURL(file) })
 const clamp = (v: number, min: number, max: number) => Math.max(min, Math.min(max, v))
 
+const CODE39: Record<string, string> = {
+  "0":"nnnwwnwnn","1":"wnnwnnnnw","2":"nnwwnnnnw","3":"wnwwnnnnn","4":"nnnwwnnnw","5":"wnnwwnnnn","6":"nnwwwnnnn","7":"nnnwnnwnw","8":"wnnwnnwnn","9":"nnwwnnwnn",
+  "A":"wnnnnwnnw","B":"nnwnnwnnw","C":"wnwnnwnnn","D":"nnnnwwnnw","E":"wnnnwwnnn","F":"nnwnwwnnn","G":"nnnnnwwnw","H":"wnnnnwwnn","I":"nnwnnwwnn","J":"nnnnwwwnn",
+  "K":"wnnnnnnww","L":"nnwnnnnww","M":"wnwnnnnwn","N":"nnnnwnnww","O":"wnnnwnnwn","P":"nnwnwnnwn","Q":"nnnnnnwww","R":"wnnnnnwwn","S":"nnwnnnwwn","T":"nnnnwnwwn",
+  "U":"wwnnnnnnw","V":"nwwnnnnnw","W":"wwwnnnnnn","X":"nwnnwnnnw","Y":"wwnnwnnnn","Z":"nwwnwnnnn","-":"nwnnnnwnw",".":"wwnnnnwnn"," ":"nwwnnnwnn",
+  "$":"nwnwnwnnn","/":"nwnwnnnwn","+":"nwnnnwnwn","%":"nnnwnwnwn","*":"nwnnwnwnn"
+}
+function drawCode39(ctx: CanvasRenderingContext2D, text: string, canvas: HTMLCanvasElement) {
+  const value = "*" + text.toUpperCase().split("").filter(char => char in CODE39 && char !== "*").join("") + "*"
+  const pattern = value.split("").map(char => CODE39[char]).join("n")
+  const units = pattern.split("").reduce((sum, unit) => sum + (unit === "w" ? 3 : 1), 0)
+  const unitWidth = mmPx(25) / Math.max(1, units)
+  let x = canvas.width * 0.43
+  for (let index = 0; index < pattern.length; index++) {
+    const width = unitWidth * (pattern[index] === "w" ? 3 : 1)
+    if (index % 2 === 0) { ctx.fillStyle = "#000"; ctx.fillRect(x, canvas.height * 0.78, width, canvas.height * 0.12) }
+    x += width
+  }
+}
+
+
 async function pdfPages(file: File): Promise<Array<{ dataUrl: string; name: string }>> {
   const bytes = new Uint8Array(await file.arrayBuffer())
   const doc = await pdfjsLib.getDocument({ data: bytes, useSystemFonts: true }).promise
@@ -162,7 +183,7 @@ export function IDCardStudio({ onClose }: { onClose: () => void }) {
       }
       if (!additions.length) throw new Error('Choose JPG, PNG, WebP or PDF files.')
       setCards(current => current.length === 1 && !current[0].front && !current[0].back ? additions : [...current, ...additions])
-      setSelectedId(additions[0].id); setStatus('Imported ' + additions.length + ' card record(s). PDF pages are paired front then back.')
+      setSelectedId(additions[0].id); const missing = csvMap.filter(row => !files.some(file => file.name.toLowerCase() === row.filename.toLowerCase())); setStatus('Imported ' + additions.length + ' card record(s).' + (missing.length ? ' Missing files: ' + missing.slice(0, 5).map(row => row.filename).join(', ') : ''))
     } catch (error) { setStatus(error instanceof Error ? error.message : 'Import failed.') }
     finally { setBusy(false) }
   }
@@ -332,7 +353,7 @@ export function IDCardStudio({ onClose }: { onClose: () => void }) {
     <header className="idcard-header"><div><strong>ID Card Studio</strong><small>84 × 56 mm · Local processing · Aadhaar / PAN / custom cards</small></div><div className="idcard-head-actions"><button onClick={() => inputRef.current?.click()}>＋ Import cards</button><button className="idcard-close" onClick={onClose}>Close workspace</button></div></header>
     <input ref={inputRef} hidden multiple type="file" accept="image/jpeg,image/png,image/webp,application/pdf,.pdf" onChange={onFiles}/>
     <input ref={logoRef} hidden type="file" accept="image/*" onChange={event => { void importLogo(event.target.files?.[0]); event.target.value = '' }}/>
-    <input ref={csvRef} hidden type="file" accept=".csv,text/csv" onChange={event => { void importCsv(event.target.files?.[0]); event.target.value = '' }}/><input ref={folderRef} hidden multiple type="file" onChange={onFiles}/>
+    <input ref={csvRef} hidden type="file" accept=".csv,text/csv" onChange={event => { void importCsv(event.target.files?.[0]); event.target.value = '' }}/><input ref={folderRef} hidden multiple type="file" onChange={onFiles}/><input ref={folderRef} hidden multiple type="file" onChange={onFiles}/>
     <div className="idcard-toolbar">
       <label>Card size<select value={cardPreset} onChange={event=>{const value=event.target.value as 'standard'|'cr80'|'custom';setCardPreset(value);if(value==='standard'){setCardWidth(84);setCardHeight(56)}else if(value==='cr80'){setCardWidth(85.6);setCardHeight(54)}}}><option value="standard">84 × 56 mm</option><option value="cr80">CR80 · 85.6 × 54 mm</option><option value="custom">Custom</option></select></label>{cardPreset==='custom'&&<><label>W mm<input type="number" min="20" max="200" step="0.1" value={cardWidth} onChange={event=>setCardWidth(clamp(Number(event.target.value),20,200))}/></label><label>H mm<input type="number" min="20" max="200" step="0.1" value={cardHeight} onChange={event=>setCardHeight(clamp(Number(event.target.value),20,200))}/></label></>}<label>Paper<select value={paper} onChange={event => { const next = event.target.value as Paper; setPaper(next); setProfile(current => ({ ...current, paper: next })) }}><option value="a4">A4</option><option value="4x6">4 × 6 inch</option></select></label>
       <label>Orientation<select value={orientation} onChange={event => setOrientation(event.target.value as 'portrait'|'landscape')}><option value="portrait">Portrait</option><option value="landscape">Landscape</option></select></label>
