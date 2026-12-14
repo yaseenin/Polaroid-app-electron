@@ -1,5 +1,9 @@
 import { useEffect, useMemo, useRef, useState, type ChangeEvent, type PointerEvent } from 'react'
 import { PDFDocument } from 'pdf-lib'
+import type { Photo } from '../types'
+import type { AdjustmentSettings } from '../engine/polaroidEngine'
+import { NEUTRAL_SETTINGS } from '../lib/editorConstants'
+import { renderProcessedImageAsync } from '../engine/renderProcessed'
 import * as pdfjsLib from 'pdfjs-dist/legacy/build/pdf.mjs'
 import QRCode from 'qrcode'
 import { getBridge, type SheetPagePayload } from '../lib/bridge'
@@ -282,7 +286,7 @@ function PerspectiveCropDialog({ side, cardWidthMm, cardHeightMm, onCancel, onAp
   </div>
 }
 
-export function IDCardStudio({ onClose }: { onClose: () => void }) {
+export function IDCardStudio({ photos, settingsByPhoto, onClose }: { photos: Photo[]; settingsByPhoto: Record<number, AdjustmentSettings>; onClose: () => void }) {
   const inputRef = useRef<HTMLInputElement>(null)
   const sideInputRef = useRef<HTMLInputElement>(null)
   const folderRef = useRef<HTMLInputElement>(null)
@@ -294,6 +298,7 @@ export function IDCardStudio({ onClose }: { onClose: () => void }) {
   const [undoStack, setUndoStack] = useState<Card[][]>([])
   const [redoStack, setRedoStack] = useState<Card[][]>([])
   const previousCardsRef = useRef(cards)
+  const importedMainPhotoIdsRef = useRef<Set<number>>(new Set())
   const [activeSide, setActiveSide] = useState<'front' | 'back'>('front')
   const [paper, setPaper] = useState<Paper>('a4')
   const [cardPreset, setCardPreset] = useState<'standard'|'cr80'|'custom'>('standard')
@@ -319,6 +324,51 @@ export function IDCardStudio({ onClose }: { onClose: () => void }) {
   const [showCalibration, setShowCalibration] = useState(false)
   const [showPerspectiveCrop, setShowPerspectiveCrop] = useState(false)
   const [recentJobs, setRecentJobs] = useState<Array<{ id: string; date: string; format: string; mode: Mode; paper: Paper; copies: number; pages: number }>>(() => { try { return JSON.parse(localStorage.getItem('polaroid-idcard-recent-jobs') || '[]') } catch { return [] } })
+  useEffect(() => {
+    const pendingPhotos = photos.filter(photo => !importedMainPhotoIdsRef.current.has(photo.id))
+    if (!pendingPhotos.length) return
+    let cancelled = false
+    const importMainScreenPhotos = async () => {
+      const additions: Card[] = []
+      const failedNames: string[] = []
+      for (const photo of pendingPhotos) {
+        try {
+          const image = new Image()
+          image.decoding = 'async'
+          await new Promise<void>((resolve, reject) => {
+            image.onload = () => resolve()
+            image.onerror = () => reject(new Error('Unable to load ' + photo.name))
+            image.src = photo.url
+          })
+          const processed = await renderProcessedImageAsync(
+            image,
+            settingsByPhoto[photo.id] ?? NEUTRAL_SETTINGS,
+            { channel: 'export' },
+          )
+          const dataUrl = processed.toDataURL('image/png')
+          processed.width = 0
+          processed.height = 0
+          const card = emptyCard()
+          card.name = photo.name
+          card.front = { dataUrl, name: photo.name, zoom: 1, rotation: 0, panX: 0, panY: 0 }
+          additions.push(card)
+          importedMainPhotoIdsRef.current.add(photo.id)
+        } catch {
+          failedNames.push(photo.name)
+        }
+      }
+      if (cancelled || !additions.length) {
+        if (!cancelled && failedNames.length) setStatus('Unable to import main-screen photos: ' + failedNames.slice(0, 5).join(', '))
+        return
+      }
+      setCards(current => current.length === 1 && !current[0].front && !current[0].back ? additions : [...current, ...additions])
+      setSelectedId(additions[0].id)
+      setStatus('Imported ' + additions.length + ' main-screen photo(s) with their individual adjustments.' + (failedNames.length ? ' Failed: ' + failedNames.slice(0, 5).join(', ') : ''))
+    }
+    void importMainScreenPhotos()
+    return () => { cancelled = true }
+  }, [photos, settingsByPhoto])
+
   useEffect(() => {
     if (previousCardsRef.current === cards) return
     const previous = previousCardsRef.current
