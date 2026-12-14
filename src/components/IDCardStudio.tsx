@@ -466,9 +466,9 @@ export function IDCardStudio({ photos, settingsByPhoto, cropAppliedByPhoto, onCl
   const sheetCards = cards.flatMap(card => Array.from({ length: card.quantity }, () => card))
   const sheetIndex = mode === 'duplex' ? Math.floor(page / 2) : page
   const visibleSheetCards = sheetCards.slice(sheetIndex * layout.capacity, (sheetIndex + 1) * layout.capacity)
-  const sheetPointerDown = (event: PointerEvent<SVGGElement>) => {
+  const sheetPointerDown = (event: PointerEvent<SVGSVGElement>) => {
     event.preventDefault()
-    event.currentTarget.ownerSVGElement?.setPointerCapture(event.pointerId)
+    event.currentTarget.setPointerCapture(event.pointerId)
     sheetDragRef.current = { clientX: event.clientX, clientY: event.clientY, offsetX: arrayOffsetX, offsetY: arrayOffsetY }
   }
   const sheetPointerMove = (event: PointerEvent<SVGSVGElement>) => {
@@ -838,14 +838,14 @@ async function parseXlsx(file: File): Promise<Array<{filename:string;name:string
         <div className="idcard-side-tabs"><button className={activeSide==='front'?'active':''} onClick={()=>setActiveSide('front')}>Front</button><button className={activeSide==='back'?'active':''} onClick={()=>setActiveSide('back')}>Back</button></div>
         {activePanel === 'layout' ? <div className="idcard-sheet-preview">
           <div className="idcard-sheet-instructions">Drag the card array to reposition it. The rulers show millimetres.</div>
-          <svg viewBox={`0 0 ${layout.sw + 18} ${layout.sh + 18}`} role="img" aria-label="Paper sheet preview with draggable card array" onPointerMove={sheetPointerMove} onPointerUp={sheetPointerUp} onPointerCancel={sheetPointerUp}>
+          <svg viewBox={`0 0 ${layout.sw + 18} ${layout.sh + 18}`} role="img" aria-label="Paper sheet preview with draggable card array" onPointerDown={sheetPointerDown} onPointerMove={sheetPointerMove} onPointerUp={sheetPointerUp} onPointerCancel={sheetPointerUp}>
             <rect x="18" y="18" width={layout.sw} height={layout.sh} fill="#fff" stroke="#8493a5" strokeWidth="0.35" />
             {Array.from({length:Math.floor(layout.sw/10)+1},(_,i)=><g key={'xt'+i}><line x1={18+i*10} y1="13" x2={18+i*10} y2="18" stroke="#aeb9c7" strokeWidth="0.25"/><text x={18+i*10} y="10" fontSize="2.5" fill="#aeb9c7" textAnchor="middle">{i*10}</text></g>)}
             {Array.from({length:Math.floor(layout.sh/10)+1},(_,i)=><g key={'yt'+i}><line x1="13" y1={18+i*10} x2="18" y2={18+i*10} stroke="#aeb9c7" strokeWidth="0.25"/><text x="10" y={19+i*10} fontSize="2.5" fill="#aeb9c7" textAnchor="end">{i*10}</text></g>)}
-            <g transform={`translate(${18+arrayOffsetX},${18+arrayOffsetY})`} onPointerDown={sheetPointerDown} style={{cursor:'move'}}>
+            <g transform={`translate(${18+arrayOffsetX},${18+arrayOffsetY})`} style={{cursor:'move'}}>
               <rect x={layout.positions[0]?.x ?? margin} y={layout.positions[0]?.y ?? margin} width={Math.max(0,Math.min(layout.sw,layout.cardW))} height="0.7" fill="#3186d5" opacity="0.8" />
               {visibleSheetCards.map((card,index)=>{const pos=layout.positions[index];if(!pos)return null;return <g key={`${card.id}-${index}`}><rect x={pos.x} y={pos.y} width={mode==='side'?layout.placedWidth:cardWidth} height={layout.placedHeight} fill="#dce8f4" stroke="#2469a6" strokeWidth="0.5"/><text x={pos.x+2} y={pos.y+4} fontSize="3" fill="#193c5b">{index+1}</text>{mode==='side'&&<rect x={pos.x+layout.placedWidth+gap} y={pos.y} width={layout.placedWidth} height={layout.placedHeight} fill="#e9e1f3" stroke="#7650a5" strokeWidth="0.5"/>}</g>})}
-              <rect x={layout.positions[0]?.x ?? margin} y={layout.positions[0]?.y ?? margin} width={Math.max(0,(layout.positions.length?Math.max(...layout.positions.map(pos=>pos.x+layout.cardW)):margin)- (layout.positions[0]?.x ?? margin))} height={Math.max(0,(layout.positions.length?Math.max(...layout.positions.map(pos=>pos.y+layout.placedHeight)):margin)- (layout.positions[0]?.y ?? margin))} fill="transparent" stroke="#3186d5" strokeWidth="0.7" strokeDasharray="2 1" style={{cursor:'move',touchAction:'none'}} onPointerDown={sheetPointerDown}/>
+              <rect x={layout.positions[0]?.x ?? margin} y={layout.positions[0]?.y ?? margin} width={Math.max(0,(layout.positions.length?Math.max(...layout.positions.map(pos=>pos.x+layout.cardW)):margin)- (layout.positions[0]?.x ?? margin))} height={Math.max(0,(layout.positions.length?Math.max(...layout.positions.map(pos=>pos.y+layout.placedHeight)):margin)- (layout.positions[0]?.y ?? margin))} fill="transparent" stroke="#3186d5" strokeWidth="0.7" strokeDasharray="2 1" style={{cursor:'move',touchAction:'none'}}/>
             </g>
           </svg>
           <div className="idcard-sheet-offsets">Array position: X {arrayOffsetX.toFixed(1)} mm · Y {arrayOffsetY.toFixed(1)} mm <button onClick={()=>{setArrayOffsetX(0);setArrayOffsetY(0)}}>Reset position</button></div>
