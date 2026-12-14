@@ -842,26 +842,156 @@ async function getDriverPaperSizes(printerName: string, printerOptions: object):
   return [...sizes.values()].sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true }))
 }
 
-async function getPrinterConfiguration(printerName: string): Promise<PrinterConfiguration> {
+async function getPrinterConfiguration(printerName: string, showDialog = false): Promise<PrinterConfiguration> {
   if (process.platform !== 'win32') return {}
-  const script = [
-    '$ErrorActionPreference = "Stop"',
-    '$printerName = $env:POLAROID_PRINTER_NAME',
-    '$config = $null; $device = $null',
-    'try { $config = Get-PrintConfiguration -PrinterName $printerName -ErrorAction Stop } catch {}',
-    'try { $device = Get-CimInstance -ClassName Win32_PrinterConfiguration -ErrorAction Stop | Where-Object { $_.Name -eq $printerName } | Select-Object -First 1 } catch {}',
-    '$paperSize = if ($config) { [string]$config.PaperSize } else { $null }',
-    '$paperWidth = if ($device -and $device.PaperWidth) { [Math]::Round([double]$device.PaperWidth / 10, 2) } else { $null }',
-    '$paperHeight = if ($device -and $device.PaperLength) { [Math]::Round([double]$device.PaperLength / 10, 2) } else { $null }',
-    '$orientation = if ($device -and $device.Orientation -eq 2) { "landscape" } elseif ($device -and $device.Orientation -eq 1) { "portrait" } else { $null }',
-    '$color = if ($config -and $null -ne $config.Color) { [bool]$config.Color } else { $null }',
-    '$duplexMode = $null; if ($config) { switch ([string]$config.DuplexingMode) { "OneSided" { $duplexMode = "simplex" } "TwoSidedLongEdge" { $duplexMode = "longEdge" } "TwoSidedShortEdge" { $duplexMode = "shortEdge" } } }',
-    '[pscustomobject]@{ paperSize = $paperSize; paperWidth = $paperWidth; paperHeight = $paperHeight; orientation = $orientation; color = $color; duplexMode = $duplexMode } | ConvertTo-Json -Compress',
-  ].join('; ')
-  const output = await runCommand('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', script], {
-    ...process.env,
-    POLAROID_PRINTER_NAME: printerName,
+
+  const script = String.raw\`$ErrorActionPreference = 'Stop'
+Add-Type -TypeDefinition @'
+using System;
+using System.ComponentModel;
+using System.Runtime.InteropServices;
+
+public sealed class PolaroidPrinterConfig
+{
+    public string paperSize { get; set; }
+    public double? paperWidth { get; set; }
+    public double? paperHeight { get; set; }
+    public string orientation { get; set; }
+    public bool? color { get; set; }
+    public string duplexMode { get; set; }
+}
+
+public static class PolaroidPrinterNative
+{
+    private const int DM_OUT_BUFFER = 2;
+    private const int DM_IN_PROMPT = 4;
+    private const int DM_ORIENTATION = 0x00000001;
+    private const int DM_PAPERWIDTH = 0x00000008;
+    private const int DM_PAPERLENGTH = 0x00000004;
+    private const int DM_FORMNAME = 0x00010000;
+    private const int DM_COLOR = 0x00000800;
+    private const int DM_DUPLEX = 0x00001000;
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct PRINTER_INFO_9 { public IntPtr pDevMode; }
+
+    [DllImport("winspool.drv", EntryPoint = "OpenPrinterW", CharSet = CharSet.Unicode, SetLastError = true)]
+    private static extern bool OpenPrinter(string name, out IntPtr printer, IntPtr defaults);
+
+    [DllImport("winspool.drv", EntryPoint = "ClosePrinter", SetLastError = true)]
+    private static extern bool ClosePrinter(IntPtr printer);
+
+    [DllImport("winspool.drv", EntryPoint = "DocumentPropertiesW", CharSet = CharSet.Unicode, SetLastError = true)]
+    private static extern int DocumentProperties(IntPtr owner, IntPtr printer, string name, IntPtr output, IntPtr input, int mode);
+
+    [DllImport("winspool.drv", EntryPoint = "SetPrinterW", CharSet = CharSet.Unicode, SetLastError = true)]
+    private static extern bool SetPrinter(IntPtr printer, int level, IntPtr info, int command);
+
+    [DllImport("user32.dll")]
+    private static extern IntPtr GetForegroundWindow();
+
+    private static string PaperName(short paperId)
+    {
+        switch (paperId)
+        {
+            case 1: return "Letter";
+            case 5: return "Legal";
+            case 8: return "A3";
+            case 9: return "A4";
+            case 11: return "A5";
+            case 12: return "B4";
+            case 13: return "B5";
+            case 14: return "Folio";
+            case 17: return "11x17";
+            case 43: return "A4";
+            case 70: return "A6";
+            default: return null;
+        }
+    }
+
+    public static PolaroidPrinterConfig Configure(string name, bool showDialog)
+    {
+        IntPtr printer = IntPtr.Zero;
+        IntPtr devMode = IntPtr.Zero;
+        IntPtr info = IntPtr.Zero;
+        try
+        {
+            if (!OpenPrinter(name, out printer, IntPtr.Zero))
+                throw new Win32Exception(Marshal.GetLastWin32Error(), "Unable to open the selected printer.");
+
+            int size = DocumentProperties(IntPtr.Zero, printer, name, IntPtr.Zero, IntPtr.Zero, 0);
+            if (size <= 0)
+                throw new Win32Exception("The printer driver did not provide a valid DEVMODE size.");
+
+            devMode = Marshal.AllocHGlobal(size);
+            int flags = DM_OUT_BUFFER | (showDialog ? DM_IN_PROMPT : 0);
+            int result = DocumentProperties(showDialog ? GetForegroundWindow() : IntPtr.Zero, printer, name, devMode, IntPtr.Zero, flags);
+
+            if (showDialog && result == 2)
+                throw new OperationCanceledException("Printer preferences were cancelled.");
+            if (result != 1)
+                throw new Win32Exception(Marshal.GetLastWin32Error(), "The printer driver could not return its settings.");
+
+            if (showDialog)
+            {
+                info = Marshal.AllocHGlobal(Marshal.SizeOf(typeof(PRINTER_INFO_9)));
+                Marshal.StructureToPtr(new PRINTER_INFO_9 { pDevMode = devMode }, info, false);
+                if (!SetPrinter(printer, 9, info, 0))
+                    throw new Win32Exception(Marshal.GetLastWin32Error(), "The driver settings were read but Windows could not save them as this user's printer defaults.");
+            }
+
+            int fields = Marshal.ReadInt32(devMode, 72);
+            short paperId = Marshal.ReadInt16(devMode, 78);
+            short orientationValue = Marshal.ReadInt16(devMode, 76);
+            short paperLength = Marshal.ReadInt16(devMode, 80);
+            short paperWidth = Marshal.ReadInt16(devMode, 82);
+            short colorValue = Marshal.ReadInt16(devMode, 88);
+            short duplexValue = Marshal.ReadInt16(devMode, 90);
+            string formName = (fields & DM_FORMNAME) != 0
+                ? (Marshal.PtrToStringUni(IntPtr.Add(devMode, 100), 32) ?? "").TrimEnd('\\0', ' ')
+                : "";
+
+            return new PolaroidPrinterConfig
+            {
+                paperSize = !String.IsNullOrWhiteSpace(formName) ? formName : PaperName(paperId),
+                paperWidth = (fields & DM_PAPERWIDTH) != 0 && paperWidth > 0 ? (double?)(paperWidth / 10.0) : null,
+                paperHeight = (fields & DM_PAPERLENGTH) != 0 && paperLength > 0 ? (double?)(paperLength / 10.0) : null,
+                orientation = (fields & DM_ORIENTATION) != 0 ? (orientationValue == 2 ? "landscape" : "portrait") : null,
+                color = (fields & DM_COLOR) != 0 ? (bool?)(colorValue == 1) : null,
+                duplexMode = (fields & DM_DUPLEX) == 0 ? null :
+                    (duplexValue == 1 ? "simplex" : duplexValue == 2 ? "longEdge" : duplexValue == 3 ? "shortEdge" : null)
+            };
+        }
+        finally
+        {
+            if (info != IntPtr.Zero) Marshal.FreeHGlobal(info);
+            if (devMode != IntPtr.Zero) Marshal.FreeHGlobal(devMode);
+            if (printer != IntPtr.Zero) ClosePrinter(printer);
+        }
+    }
+}
+'@
+[PolaroidPrinterNative]::Configure($env:POLAROID_PRINTER_NAME, [bool]::Parse($env:POLAROID_SHOW_DIALOG)) | ConvertTo-Json -Compress\`
+
+  const output = await new Promise<string>((resolve, reject) => {
+    execFile('powershell.exe', ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-Command', script], {
+      env: {
+        ...process.env,
+        POLAROID_PRINTER_NAME: printerName,
+        POLAROID_SHOW_DIALOG: String(showDialog),
+      },
+      windowsHide: false,
+      timeout: 0,
+      maxBuffer: 1024 * 1024,
+    }, (error, stdout) => {
+      if (error) {
+        reject(error)
+        return
+      }
+      resolve(stdout)
+    })
   })
+
   return JSON.parse(output.trim()) as PrinterConfiguration
 }
 
@@ -926,23 +1056,8 @@ ipcMain.handle('open-printer-preferences', async (event, printerName: string) =>
       return { ok: false, error: 'The selected printer is no longer available.' }
     }
 
-    await new Promise<void>((resolve, reject) => {
-      execFile(
-        'rundll32.exe',
-        ['printui.dll,PrintUIEntry', '/e', '/n', printerName],
-        { windowsHide: false },
-        (error) => error ? reject(error) : resolve(),
-      )
-    })
-
-    let configuration: PrinterConfiguration = {}
-    let warning: string | undefined
-    try {
-      configuration = await getPrinterConfiguration(printerName)
-    } catch (error) {
-      warning = error instanceof Error ? error.message : 'The driver settings could not be read back.'
-    }
-    return { ok: true, configuration, warning }
+    const configuration = await getPrinterConfiguration(printerName, true)
+    return { ok: true, configuration }
   } catch (error) {
     return { ok: false, error: error instanceof Error ? error.message : 'Unable to open printer driver preferences.' }
   }
