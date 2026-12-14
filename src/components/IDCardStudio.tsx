@@ -299,8 +299,10 @@ async function enhanceSideImage(side: Side, mode: 'enhance'|'shadows'): Promise<
     const target=clamp(Array.from(histogram).reduce((sum,count,value)=>sum+(value>=0?count*value:0),0)/Math.max(1,pixelCount),90,190)
     for(let i=0;i<pixels.length;i+=4){
       const local=.299*illumination[i]+.587*illumination[i+1]+.114*illumination[i+2]
-      const gain=clamp(Math.pow(target/Math.max(35,local),.42),.88,1.3)
-      const correction=1+(gain-1)*.78
+      const gain=clamp(Math.pow(target/Math.max(35,local),.42),1,1.3)
+      const pixelLuminance=.299*pixels[i]+.587*pixels[i+1]+.114*pixels[i+2]
+      const shadowWeight=clamp((220-pixelLuminance)/100,0,1)
+      const correction=1+(gain-1)*.78*shadowWeight
       for(let c=0;c<3;c++)pixels[i+c]=clamp(Math.round(pixels[i+c]*correction),0,255)
     }
     lightCanvas.width=0;lightCanvas.height=0;smoothCanvas.width=0;smoothCanvas.height=0
