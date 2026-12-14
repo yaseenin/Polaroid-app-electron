@@ -251,22 +251,42 @@ async function perspectiveCorrect(dataUrl: string, points: CropPoint[], cardWidt
 
 function PerspectiveCropDialog({ side, cardWidthMm, cardHeightMm, onCancel, onApply }: { side: Side; cardWidthMm: number; cardHeightMm: number; onCancel: () => void; onApply: (dataUrl: string) => void }) {
   const [points, setPoints] = useState<CropPoint[]>([{x:.04,y:.04},{x:.96,y:.04},{x:.96,y:.96},{x:.04,y:.96}])
+  const [sourceDataUrl, setSourceDataUrl] = useState(side.dataUrl)
   const [imageRatio, setImageRatio] = useState(1.5)
   const [working, setWorking] = useState(false)
+  const [rotating, setRotating] = useState(false)
   const [error, setError] = useState('')
   const [detecting, setDetecting] = useState(false)
   const activePoint = useRef<number | null>(null)
-  useEffect(() => { const image = new Image(); image.onload = () => setImageRatio(image.naturalWidth / image.naturalHeight); image.src = side.dataUrl }, [side.dataUrl])
+  useEffect(() => { const image = new Image(); image.onload = () => setImageRatio(image.naturalWidth / image.naturalHeight); image.src = sourceDataUrl }, [sourceDataUrl])
+  const rotateSource = async (degrees: 90 | -90) => {
+    setRotating(true); setError('')
+    try {
+      const image = await loadImage(sourceDataUrl)
+      const canvas = document.createElement('canvas')
+      canvas.width = image.naturalHeight; canvas.height = image.naturalWidth
+      const context = canvas.getContext('2d')
+      if (!context) throw new Error('Unable to rotate the crop image.')
+      context.translate(canvas.width / 2, canvas.height / 2)
+      context.rotate(degrees * Math.PI / 180)
+      context.drawImage(image, -image.naturalWidth / 2, -image.naturalHeight / 2)
+      setSourceDataUrl(canvas.toDataURL('image/png'))
+      setPoints([{x:.04,y:.04},{x:.96,y:.04},{x:.96,y:.96},{x:.04,y:.96}])
+      canvas.width = 0; canvas.height = 0
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : 'Image rotation failed.')
+    } finally { setRotating(false) }
+  }
   const movePoint = (event: PointerEvent<SVGSVGElement>) => {
     if (activePoint.current === null) return
     const rect = event.currentTarget.getBoundingClientRect()
     const next = {x:clamp((event.clientX - rect.left) / rect.width, 0, 1),y:clamp((event.clientY - rect.top) / rect.height, 0, 1)}
     setPoints(current => current.map((point,index) => index === activePoint.current ? next : point))
   }
-  const autoDetect = async () => { setDetecting(true); setError(''); try { setPoints(await detectCardCorners(side.dataUrl)) } catch (reason) { setError(reason instanceof Error ? reason.message : 'Automatic edge detection failed.') } finally { setDetecting(false) } }
+  const autoDetect = async () => { setDetecting(true); setError(''); try { setPoints(await detectCardCorners(sourceDataUrl)) } catch (reason) { setError(reason instanceof Error ? reason.message : 'Automatic edge detection failed.') } finally { setDetecting(false) } }
   const apply = async () => {
     setWorking(true); setError('')
-    try { onApply(await perspectiveCorrect(side.dataUrl, points, cardWidthMm, cardHeightMm)) }
+    try { onApply(await perspectiveCorrect(sourceDataUrl, points, cardWidthMm, cardHeightMm)) }
     catch (reason) { setError(reason instanceof Error ? reason.message : 'Perspective correction failed.') }
     finally { setWorking(false) }
   }
@@ -274,14 +294,14 @@ function PerspectiveCropDialog({ side, cardWidthMm, cardHeightMm, onCancel, onAp
     <section className="idcard-crop-dialog">
       <header><div><strong>Perspective crop</strong><small>Drag each corner onto the card edges. The result is straightened to {cardWidthMm} × {cardHeightMm} mm.</small></div><button onClick={onCancel} disabled={working}>Close</button></header>
       <div className="idcard-crop-stage" style={{aspectRatio:String(imageRatio)}}>
-        <img src={side.dataUrl} draggable={false}/>
+        <img src={sourceDataUrl} draggable={false}/>
         <svg viewBox="0 0 1 1" preserveAspectRatio="none" onPointerMove={movePoint} onPointerUp={()=>{activePoint.current=null}} onPointerCancel={()=>{activePoint.current=null}}>
           <polygon points={points.map(point=>point.x+','+point.y).join(' ')} />
           {points.map((point,index)=><circle key={index} cx={point.x} cy={point.y} r=".025" onPointerDown={event=>{activePoint.current=index;event.currentTarget.ownerSVGElement?.setPointerCapture(event.pointerId)}}/>)}
         </svg>
       </div>
       {error&&<p className="idcard-crop-error">{error}</p>}
-      <footer><button onClick={()=>void autoDetect()} disabled={working||detecting}>{detecting?'Detecting…':'Auto detect edges'}</button><button onClick={()=>setPoints([{x:.04,y:.04},{x:.96,y:.04},{x:.96,y:.96},{x:.04,y:.96}])} disabled={working||detecting}>Reset corners</button><span>Drag the four blue handles independently.</span><button onClick={()=>void apply()} disabled={working||detecting}>{working?'Correcting…':'Apply perspective crop'}</button></footer>
+      <footer><button onClick={()=>void rotateSource(-90)} disabled={working||detecting||rotating}>Rotate left 90°</button><button onClick={()=>void rotateSource(90)} disabled={working||detecting||rotating}>Rotate right 90°</button><button onClick={()=>void autoDetect()} disabled={working||detecting||rotating}>{detecting?'Detecting…':'Auto detect edges'}</button><button onClick={()=>setPoints([{x:.04,y:.04},{x:.96,y:.04},{x:.96,y:.96},{x:.04,y:.96}])} disabled={working||detecting||rotating}>Reset corners</button><span>Drag the four blue handles independently.</span><button onClick={()=>void apply()} disabled={working||detecting||rotating}>{working?'Correcting…':'Apply perspective crop'}</button></footer>
     </section>
   </div>
 }
