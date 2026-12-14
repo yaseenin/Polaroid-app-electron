@@ -842,7 +842,7 @@ async function getDriverPaperSizes(printerName: string, printerOptions: object):
   return [...sizes.values()].sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true }))
 }
 
-async function getPrinterConfiguration(printerName: string, showDialog = false): Promise<PrinterConfiguration> {
+async function getPrinterConfiguration(printerName: string, showDialog = false, ownerWindowHandle?: Buffer): Promise<PrinterConfiguration> {
   if (process.platform !== 'win32') return {}
 
   const script = String.raw\`$ErrorActionPreference = 'Stop'
@@ -909,7 +909,7 @@ public static class PolaroidPrinterNative
         }
     }
 
-    public static PolaroidPrinterConfig Configure(string name, bool showDialog)
+    public static PolaroidPrinterConfig Configure(string name, bool showDialog, string ownerHandle)
     {
         IntPtr printer = IntPtr.Zero;
         IntPtr devMode = IntPtr.Zero;
@@ -925,7 +925,10 @@ public static class PolaroidPrinterNative
 
             devMode = Marshal.AllocHGlobal(size);
             int flags = DM_OUT_BUFFER | (showDialog ? DM_IN_PROMPT : 0);
-            int result = DocumentProperties(showDialog ? GetForegroundWindow() : IntPtr.Zero, printer, name, devMode, IntPtr.Zero, flags);
+            IntPtr owner = showDialog && !String.IsNullOrEmpty(ownerHandle)
+                ? new IntPtr(unchecked((long)UInt64.Parse(ownerHandle)))
+                : (showDialog ? GetForegroundWindow() : IntPtr.Zero);
+            int result = DocumentProperties(owner, printer, name, devMode, IntPtr.Zero, flags);
 
             if (showDialog && result == 2)
                 throw new OperationCanceledException("Printer preferences were cancelled.");
@@ -971,7 +974,7 @@ public static class PolaroidPrinterNative
     }
 }
 '@
-[PolaroidPrinterNative]::Configure($env:POLAROID_PRINTER_NAME, [bool]::Parse($env:POLAROID_SHOW_DIALOG)) | ConvertTo-Json -Compress\`
+[PolaroidPrinterNative]::Configure($env:POLAROID_PRINTER_NAME, [bool]::Parse($env:POLAROID_SHOW_DIALOG), $env:POLAROID_OWNER_HWND) | ConvertTo-Json -Compress\`
 
   const output = await new Promise<string>((resolve, reject) => {
     execFile('powershell.exe', ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-Command', script], {
@@ -979,8 +982,11 @@ public static class PolaroidPrinterNative
         ...process.env,
         POLAROID_PRINTER_NAME: printerName,
         POLAROID_SHOW_DIALOG: String(showDialog),
+        POLAROID_OWNER_HWND: ownerWindowHandle
+          ? (ownerWindowHandle.length >= 8 ? ownerWindowHandle.readBigUInt64LE(0).toString() : ownerWindowHandle.readUInt32LE(0).toString())
+          : '',
       },
-      windowsHide: false,
+      windowsHide: true,
       timeout: 0,
       maxBuffer: 1024 * 1024,
     }, (error, stdout) => {
@@ -1056,7 +1062,7 @@ ipcMain.handle('open-printer-preferences', async (event, printerName: string) =>
       return { ok: false, error: 'The selected printer is no longer available.' }
     }
 
-    const configuration = await getPrinterConfiguration(printerName, true)
+    const configuration = await getPrinterConfiguration(printerName, true, sourceWindow.getNativeWindowHandle())
     return { ok: true, configuration }
   } catch (error) {
     return { ok: false, error: error instanceof Error ? error.message : 'Unable to open printer driver preferences.' }
