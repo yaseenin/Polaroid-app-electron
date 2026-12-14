@@ -524,8 +524,6 @@ export function IDCardStudio({ photos, settingsByPhoto, cropAppliedByPhoto, onCl
 
   const generatePages = async (): Promise<{ pages: HTMLCanvasElement[]; width: number; height: number }> => {
     if (missingFiles.length) throw new Error('Missing files from CSV list: ' + missingFiles.slice(0, 10).join(', '))
-    const incomplete = cards.filter(card => card.quantity > 0 && (mode === 'front' ? !card.front : mode === 'back' ? !card.back : !card.front || !card.back))
-    if (incomplete.length) throw new Error('Missing required ' + (mode === 'front' ? 'front' : mode === 'back' ? 'back' : 'front or back') + ' side for: ' + incomplete.slice(0, 5).map(card => card.name).join(', '))
     if (!layout.capacity) throw new Error('The selected card size does not fit this paper with the selected margins and orientation.')
     if (layout.pages > 200) throw new Error('This job would create more than 200 sheets. Reduce quantities.')
     const expanded = cards.flatMap(card => Array.from({ length: card.quantity }, () => card))
