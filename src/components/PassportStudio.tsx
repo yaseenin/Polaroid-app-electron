@@ -119,13 +119,25 @@ function cutMarks(ctx:CanvasRenderingContext2D,x:number,y:number,w:number,h:numb
   ctx.stroke();ctx.restore()
 }
 
-function edgeToEdgeCutMarks(ctx:CanvasRenderingContext2D,positions:Array<{x:number;y:number}>,fw:number,fh:number,s:number) {
-  const hasPhotoAt=(x:number,y:number)=>positions.some(pos=>Math.abs(pos.x-x)<.001&&Math.abs(pos.y-y)<.001)
-  ctx.save();ctx.strokeStyle='#555';ctx.lineWidth=Math.max(1,.18*s);ctx.beginPath()
-  positions.forEach(pos=>{
-    if(hasPhotoAt(pos.x+fw,pos.y)){ctx.moveTo((pos.x+fw)*s,pos.y*s);ctx.lineTo((pos.x+fw)*s,(pos.y+fh)*s)}
-    if(hasPhotoAt(pos.x,pos.y+fh)){ctx.moveTo(pos.x*s,(pos.y+fh)*s);ctx.lineTo((pos.x+fw)*s,(pos.y+fh)*s)}
+function edgeToEdgeCutMarkSegments(positions:Array<{x:number;y:number}>,fw:number,fh:number) {
+  const segments:Array<{x1:number;y1:number;x2:number;y2:number}>=[]
+  const tolerance=.05
+  positions.forEach((a,index)=>{
+    positions.slice(index+1).forEach(b=>{
+      const verticalOverlap=Math.min(a.y+fh,b.y+fh)-Math.max(a.y,b.y)
+      if(verticalOverlap>tolerance&&Math.abs(a.x+fw-b.x)<=tolerance)segments.push({x1:a.x+fw,y1:Math.max(a.y,b.y),x2:a.x+fw,y2:Math.min(a.y+fh,b.y+fh)})
+      else if(verticalOverlap>tolerance&&Math.abs(b.x+fw-a.x)<=tolerance)segments.push({x1:b.x+fw,y1:Math.max(a.y,b.y),x2:b.x+fw,y2:Math.min(a.y+fh,b.y+fh)})
+      const horizontalOverlap=Math.min(a.x+fw,b.x+fw)-Math.max(a.x,b.x)
+      if(horizontalOverlap>tolerance&&Math.abs(a.y+fh-b.y)<=tolerance)segments.push({x1:Math.max(a.x,b.x),y1:a.y+fh,x2:Math.min(a.x+fw,b.x+fw),y2:a.y+fh})
+      else if(horizontalOverlap>tolerance&&Math.abs(b.y+fh-a.y)<=tolerance)segments.push({x1:Math.max(a.x,b.x),y1:b.y+fh,x2:Math.min(a.x+fw,b.x+fw),y2:b.y+fh})
+    })
   })
+  return segments
+}
+
+function edgeToEdgeCutMarks(ctx:CanvasRenderingContext2D,positions:Array<{x:number;y:number}>,fw:number,fh:number,s:number) {
+  ctx.save();ctx.strokeStyle='#555';ctx.lineWidth=Math.max(1,.18*s);ctx.beginPath()
+  edgeToEdgeCutMarkSegments(positions,fw,fh).forEach(line=>{ctx.moveTo(line.x1*s,line.y1*s);ctx.lineTo(line.x2*s,line.y2*s)})
   ctx.stroke();ctx.restore()
 }
 
@@ -470,11 +482,7 @@ export function PassportStudio({photos,settingsByPhoto,onAddPhotos,onClose}:{pho
         if(outlineAllCopies||outlinedPhotos.has(photoIndex)){add(x,y,x+w,y,.18*scale,'#222222');add(x+w,y,x+w,y+h,.18*scale,'#222222');add(x+w,y+h,x,y+h,.18*scale,'#222222');add(x,y+h,x,y,.18*scale,'#222222')}
       })
       if(showCutMarks&&cutMarkStyle==='edge'){
-        const hasPhotoAt=(x:number,y:number)=>positions.some(pos=>Math.abs(pos.x-x)<.001&&Math.abs(pos.y-y)<.001)
-        positions.forEach(pos=>{
-          if(hasPhotoAt(pos.x+fw,pos.y))lines.push({x1:(pos.x+fw)*scale,y1:pos.y*scale,x2:(pos.x+fw)*scale,y2:(pos.y+fh)*scale,width:.7,color:'#555555'})
-          if(hasPhotoAt(pos.x,pos.y+fh))lines.push({x1:pos.x*scale,y1:(pos.y+fh)*scale,x2:(pos.x+fw)*scale,y2:(pos.y+fh)*scale,width:.7,color:'#555555'})
-        })
+        edgeToEdgeCutMarkSegments(positions,fw,fh).forEach(line=>lines.push({x1:line.x1*scale,y1:line.y1*scale,x2:line.x2*scale,y2:line.y2*scale,width:.7,color:'#555555'}))
       }
       return {width:px(pw),height:px(ph),images,lines}
     })
