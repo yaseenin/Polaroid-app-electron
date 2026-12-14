@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState, type ChangeEvent, type PointerEvent } from 'react'
 import { PDFDocument } from 'pdf-lib'
-import type { Photo } from '../types'
+import type { Photo, CropApplied } from '../types'
+import { createCroppedCanvas } from '../lib/canvasUtils'
 import type { AdjustmentSettings } from '../engine/polaroidEngine'
 import { NEUTRAL_SETTINGS } from '../lib/editorConstants'
 import { renderProcessedImageAsync } from '../engine/renderProcessed'
@@ -74,7 +75,10 @@ async function pdfPages(file: File): Promise<Array<{ dataUrl: string; name: stri
 function drawFitted(ctx: CanvasRenderingContext2D, dataUrl: string, x: number, y: number, w: number, h: number, zoom = 1, rotation = 0, mirrorX = false, mirrorY = false, panX = 0, panY = 0) {
   return loadImage(dataUrl).then(image => {
     ctx.save(); ctx.translate(x + w / 2 + panX * w / 2, y + h / 2 + panY * h / 2); ctx.rotate(rotation * Math.PI / 180); ctx.scale(mirrorX ? -1 : 1, mirrorY ? -1 : 1)
-    const scale = Math.max(w / image.width, h / image.height) * zoom
+    const radians = rotation * Math.PI / 180
+    const rotatedWidth = Math.abs(image.width * Math.cos(radians)) + Math.abs(image.height * Math.sin(radians))
+    const rotatedHeight = Math.abs(image.width * Math.sin(radians)) + Math.abs(image.height * Math.cos(radians))
+    const scale = Math.max(w / rotatedWidth, h / rotatedHeight) * zoom
     const dw = image.width * scale, dh = image.height * scale
     ctx.imageSmoothingEnabled = true; ctx.imageSmoothingQuality = 'high'
     ctx.drawImage(image, -dw / 2, -dh / 2, dw, dh); ctx.restore()
@@ -234,9 +238,12 @@ async function perspectiveCorrect(dataUrl: string, points: CropPoint[], cardWidt
       const sx = (h[0] * x + h[1] * y + h[2]) / denominator
       const sy = (h[3] * x + h[4] * y + h[5]) / denominator
       const target = (y * width + x) * 4
-      if (sx < 0 || sy < 0 || sx >= sw - 1 || sy >= sh - 1) continue
-      const x0 = Math.floor(sx), y0 = Math.floor(sy), dx = sx - x0, dy = sy - y0
-      const a = (y0 * sw + x0) * 4, b = a + 4, c = a + sw * 4, d = c + 4
+      if (!Number.isFinite(sx) || !Number.isFinite(sy)) continue
+      const sampleX = clamp(sx, 0, sw - 1), sampleY = clamp(sy, 0, sh - 1)
+      const x0 = Math.floor(sampleX), y0 = Math.floor(sampleY)
+      const x1 = Math.min(x0 + 1, sw - 1), y1 = Math.min(y0 + 1, sh - 1)
+      const dx = sampleX - x0, dy = sampleY - y0
+      const a = (y0 * sw + x0) * 4, b = (y0 * sw + x1) * 4, c = (y1 * sw + x0) * 4, d = (y1 * sw + x1) * 4
       for (let channel = 0; channel < 4; channel++) {
         const top = src[a + channel] * (1 - dx) + src[b + channel] * dx
         const bottom = src[c + channel] * (1 - dx) + src[d + channel] * dx
@@ -249,9 +256,39 @@ async function perspectiveCorrect(dataUrl: string, points: CropPoint[], cardWidt
   return output.toDataURL('image/png')
 }
 
+async function rotateImageDataUrl(dataUrl: string, degrees: number): Promise<string> {
+  const image = await loadImage(dataUrl)
+  const radians = degrees * Math.PI / 180
+  const width = Math.max(1, Math.ceil(Math.abs(image.naturalWidth * Math.cos(radians)) + Math.abs(image.naturalHeight * Math.sin(radians))))
+  const height = Math.max(1, Math.ceil(Math.abs(image.naturalWidth * Math.sin(radians)) + Math.abs(image.naturalHeight * Math.cos(radians))))
+  const canvas = document.createElement('canvas')
+  canvas.width = width; canvas.height = height
+  const context = canvas.getContext('2d')
+  if (!context) throw new Error('Unable to rotate the crop image.')
+  context.translate(width / 2, height / 2)
+  context.rotate(radians)
+  context.drawImage(image, -image.naturalWidth / 2, -image.naturalHeight / 2)
+  const result = canvas.toDataURL('image/png')
+  canvas.width = 0; canvas.height = 0
+  return result
+}
+
 function PerspectiveCropDialog({ side, cardWidthMm, cardHeightMm, onCancel, onApply }: { side: Side; cardWidthMm: number; cardHeightMm: number; onCancel: () => void; onApply: (dataUrl: string) => void }) {
   const [points, setPoints] = useState<CropPoint[]>([{x:.04,y:.04},{x:.96,y:.04},{x:.96,y:.96},{x:.04,y:.96}])
   const [sourceDataUrl, setSourceDataUrl] = useState(side.dataUrl)
+  useEffect(() => {
+    let cancelled = false
+    const initializeSource = async () => {
+      try {
+        const source = side.rotation ? await rotateImageDataUrl(side.dataUrl, side.rotation) : side.dataUrl
+        if (!cancelled) setSourceDataUrl(source)
+      } catch (reason) {
+        if (!cancelled) setError(reason instanceof Error ? reason.message : 'Unable to prepare the rotated crop image.')
+      }
+    }
+    void initializeSource()
+    return () => { cancelled = true }
+  }, [side.dataUrl, side.rotation])
   const [imageRatio, setImageRatio] = useState(1.5)
   const [working, setWorking] = useState(false)
   const [rotating, setRotating] = useState(false)
@@ -262,17 +299,8 @@ function PerspectiveCropDialog({ side, cardWidthMm, cardHeightMm, onCancel, onAp
   const rotateSource = async (degrees: 90 | -90) => {
     setRotating(true); setError('')
     try {
-      const image = await loadImage(sourceDataUrl)
-      const canvas = document.createElement('canvas')
-      canvas.width = image.naturalHeight; canvas.height = image.naturalWidth
-      const context = canvas.getContext('2d')
-      if (!context) throw new Error('Unable to rotate the crop image.')
-      context.translate(canvas.width / 2, canvas.height / 2)
-      context.rotate(degrees * Math.PI / 180)
-      context.drawImage(image, -image.naturalWidth / 2, -image.naturalHeight / 2)
-      setSourceDataUrl(canvas.toDataURL('image/png'))
+      setSourceDataUrl(await rotateImageDataUrl(sourceDataUrl, degrees))
       setPoints([{x:.04,y:.04},{x:.96,y:.04},{x:.96,y:.96},{x:.04,y:.96}])
-      canvas.width = 0; canvas.height = 0
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : 'Image rotation failed.')
     } finally { setRotating(false) }
@@ -306,7 +334,7 @@ function PerspectiveCropDialog({ side, cardWidthMm, cardHeightMm, onCancel, onAp
   </div>
 }
 
-export function IDCardStudio({ photos, settingsByPhoto, onClose }: { photos: Photo[]; settingsByPhoto: Record<number, AdjustmentSettings>; onClose: () => void }) {
+export function IDCardStudio({ photos, settingsByPhoto, cropAppliedByPhoto, onClose }: { photos: Photo[]; settingsByPhoto: Record<number, AdjustmentSettings>; cropAppliedByPhoto: Record<number, CropApplied | null>; onClose: () => void }) {
   const inputRef = useRef<HTMLInputElement>(null)
   const sideInputRef = useRef<HTMLInputElement>(null)
   const folderRef = useRef<HTMLInputElement>(null)
@@ -365,7 +393,13 @@ export function IDCardStudio({ photos, settingsByPhoto, onClose }: { photos: Pho
             settingsByPhoto[photo.id] ?? NEUTRAL_SETTINGS,
             { channel: 'export' },
           )
-          const dataUrl = processed.toDataURL('image/png')
+          const appliedCrop = cropAppliedByPhoto[photo.id] ?? null
+          const cropped = appliedCrop ? createCroppedCanvas(processed, appliedCrop) : processed
+          const dataUrl = cropped.toDataURL('image/png')
+          if (cropped !== processed) {
+            cropped.width = 0
+            cropped.height = 0
+          }
           processed.width = 0
           processed.height = 0
           const card = emptyCard()
@@ -387,7 +421,7 @@ export function IDCardStudio({ photos, settingsByPhoto, onClose }: { photos: Pho
     }
     void importMainScreenPhotos()
     return () => { cancelled = true }
-  }, [photos, settingsByPhoto])
+  }, [photos, settingsByPhoto, cropAppliedByPhoto])
 
   useEffect(() => {
     if (previousCardsRef.current === cards) return
@@ -635,7 +669,7 @@ export function IDCardStudio({ photos, settingsByPhoto, onClose }: { photos: Pho
     if (!file) return
     const rows = (await file.text()).split(/\r?\n/).filter(Boolean).slice(1).map(row => {
       const [filename, name, quantity] = row.split(',').map(value => value.trim().replace(/^"|"$/g, ''))
-      return { filename, name: name || filename, quantity: clamp(Number(quantity) || 1, 1, 500) }
+      return { filename, name: name || filename, quantity: clamp(Math.round(Number(quantity) || 1), 1, 500) }
     }).filter(row => row.filename)
     setCsvMap(rows); setMissingFiles(rows.filter(row => !cards.some(card => { const filename = (card.front?.name ?? card.back?.name ?? '').toLowerCase(); return filename === row.filename.toLowerCase() || filename.startsWith(row.filename.toLowerCase() + ' · page') })).map(row => row.filename)); setCards(current => current.map(card => { const filename = card.front?.name ?? card.back?.name ?? ''; const match = rows.find(row => row.filename.toLowerCase() === filename.toLowerCase() || filename.toLowerCase().startsWith(row.filename.toLowerCase() + ' · page')); return match ? { ...card, name: match.name, quantity: match.quantity } : card })); setStatus('Loaded ' + rows.length + ' CSV row(s). Matching filenames will receive the CSV name and quantity.')
   }
@@ -683,7 +717,7 @@ async function parseXlsx(file: File): Promise<Array<{filename:string;name:string
   const headers=(rows.shift()||[]).map(value=>String(value||'').trim().toLowerCase()),find=(names:string[])=>headers.findIndex(header=>names.includes(header))
   const fi=find(['filename','file','image','photo','front']),ni=find(['name','card name','customer name']),qi=find(['quantity','qty','copies'])
   if(fi<0)throw new Error('Excel sheet needs a filename, file, image or photo column.')
-  return rows.map(row=>({filename:String(row[fi]||'').trim(),name:ni>=0?String(row[ni]||'').trim():String(row[fi]||'').trim(),quantity:clamp(Number(qi>=0?row[qi]:1)||1,1,500)})).filter(row=>row.filename)
+  return rows.map(row=>({filename:String(row[fi]||'').trim(),name:ni>=0?String(row[ni]||'').trim():String(row[fi]||'').trim(),quantity:clamp(Math.round(Number(qi>=0?row[qi]:1)||1),1,500)})).filter(row=>row.filename)
 }
 
   const importExcel = async (file?:File) => {
