@@ -357,6 +357,9 @@ export function IDCardStudio({ photos, settingsByPhoto, cropAppliedByPhoto, onCl
   const [mode, setMode] = useState<Mode>('front')
   const [gap, setGap] = useState(4)
   const [margin, setMargin] = useState(5)
+  const [arrayOffsetX, setArrayOffsetX] = useState(0)
+  const [arrayOffsetY, setArrayOffsetY] = useState(0)
+  const sheetDragRef = useRef<{ clientX: number; clientY: number; offsetX: number; offsetY: number } | null>(null)
   const [cutMarks, setCutMarks] = useState(true)
   const [page, setPage] = useState(0)
   const [busy, setBusy] = useState(false)
@@ -460,6 +463,29 @@ export function IDCardStudio({ photos, settingsByPhoto, cropAppliedByPhoto, onCl
     return cardPositions(paper, orientation, total, mode, gap, margin, cardWidth, cardHeight)
   }, [cards, paper, orientation, mode, gap, margin, cardWidth, cardHeight])
   const updateCard = (id: string, patch: Partial<Card>) => setCards(current => current.map(card => card.id === id ? { ...card, ...patch } : card))
+  const sheetCards = cards.flatMap(card => Array.from({ length: card.quantity }, () => card))
+  const sheetIndex = mode === 'duplex' ? Math.floor(page / 2) : page
+  const visibleSheetCards = sheetCards.slice(sheetIndex * layout.capacity, (sheetIndex + 1) * layout.capacity)
+  const sheetPointerDown = (event: PointerEvent<SVGRectElement>) => {
+    event.preventDefault()
+    event.currentTarget.ownerSVGElement?.setPointerCapture(event.pointerId)
+    sheetDragRef.current = { clientX: event.clientX, clientY: event.clientY, offsetX: arrayOffsetX, offsetY: arrayOffsetY }
+  }
+  const sheetPointerMove = (event: PointerEvent<SVGSVGElement>) => {
+    const drag = sheetDragRef.current
+    if (!drag) return
+    const bounds = event.currentTarget.getBoundingClientRect()
+    const scale = Math.min(bounds.width / (layout.sw + 18), bounds.height / (layout.sh + 18))
+    if (!scale) return
+    const usedPositions = layout.positions.slice(0, visibleSheetCards.length)
+    const right = usedPositions.length ? Math.max(...usedPositions.map(pos => pos.x + layout.cardW)) : layout.sw
+    const bottom = usedPositions.length ? Math.max(...usedPositions.map(pos => pos.y + layout.placedHeight)) : layout.sh
+    const dx = (event.clientX - drag.clientX) / scale
+    const dy = (event.clientY - drag.clientY) / scale
+    setArrayOffsetX(clamp(drag.offsetX + dx, -margin, Math.max(-margin, layout.sw - right)))
+    setArrayOffsetY(clamp(drag.offsetY + dy, -margin, Math.max(-margin, layout.sh - bottom)))
+  }
+  const sheetPointerUp = () => { sheetDragRef.current = null }
   const updateSide = (side: 'front' | 'back', patch: Partial<Side>) => {
     if (!selected) return
     const current = selected[side]
@@ -538,7 +564,7 @@ export function IDCardStudio({ photos, settingsByPhoto, cropAppliedByPhoto, onCl
       const batch = expanded.slice(pageIndex * layout.capacity, (pageIndex + 1) * layout.capacity)
       for (let i = 0; i < batch.length; i++) {
         const card = batch[i], pos = layout.positions[i]
-        const x = mmPx(pos.x + (mode === 'back' ? profile.offsetX : 0)), y = mmPx(pos.y + (mode === 'back' ? profile.offsetY : 0)), w = mmPx(layout.placedWidth), h = mmPx(layout.placedHeight)
+        const x = mmPx(pos.x + arrayOffsetX + (mode === 'back' ? profile.offsetX : 0)), y = mmPx(pos.y + arrayOffsetY + (mode === 'back' ? profile.offsetY : 0)), w = mmPx(layout.placedWidth), h = mmPx(layout.placedHeight)
         if (mode === 'front' || mode === 'duplex' || mode === 'side') {
           const front = await makeCardCanvas(card, 'front', profile, cardWidth, cardHeight)
           if (layout.sideRotated) { ctx.save(); ctx.translate(x + w / 2, y + h / 2); ctx.rotate(Math.PI / 2); ctx.drawImage(front, -mmPx(cardWidth) / 2, -mmPx(cardHeight) / 2, mmPx(cardWidth), mmPx(cardHeight)); ctx.restore() }
@@ -572,7 +598,7 @@ export function IDCardStudio({ photos, settingsByPhoto, cropAppliedByPhoto, onCl
         const batch = expanded.slice(pageIndex * layout.capacity, (pageIndex + 1) * layout.capacity)
         for (let i = 0; i < batch.length; i++) {
           const card = batch[i], pos = layout.positions[i]
-          const x = mmPx(pos.x + profile.offsetX), y = mmPx(pos.y + profile.offsetY)
+          const x = mmPx(pos.x + arrayOffsetX + profile.offsetX), y = mmPx(pos.y + arrayOffsetY + profile.offsetY)
           const back = await makeCardCanvas(card, 'back', profile, cardWidth, cardHeight)
           ctx.drawImage(back, x, y, mmPx(cardWidth), mmPx(cardHeight)); back.width = 0; back.height = 0
           if (cutMarks) {
@@ -730,7 +756,7 @@ async function parseXlsx(file: File): Promise<Array<{filename:string;name:string
     }catch(error){setStatus(error instanceof Error?error.message:'Excel import failed.')}finally{setBusy(false)}
   }
   const saveProject = () => {
-    const project={format:'polaroid-idcard-project',version:1,name:projectName,savedAt:new Date().toISOString(),cards,paper,cardPreset,cardWidth,cardHeight,orientation,mode,gap,margin,cutMarks,profile,profiles,selectedId,activeSide}
+    const project={format:'polaroid-idcard-project',version:1,name:projectName,savedAt:new Date().toISOString(),cards,paper,cardPreset,cardWidth,cardHeight,orientation,mode,gap,margin,arrayOffsetX,arrayOffsetY,cutMarks,profile,profiles,selectedId,activeSide}
     const blob=new Blob([JSON.stringify(project)],{type:'application/json'}),url=URL.createObjectURL(blob),anchor=document.createElement('a')
     anchor.href=url;anchor.download=(projectName.trim()||'id-card-project').replace(/[^a-z0-9-_]+/gi,'-')+'.idcard.json';anchor.click();URL.revokeObjectURL(url)
     setStatus('Editable project saved. The project file contains imported ID images; store it securely.')
@@ -756,6 +782,10 @@ async function parseXlsx(file: File): Promise<Array<{filename:string;name:string
       if(['front','back','side','duplex'].includes(project.mode))setMode(project.mode)
       if(Number.isFinite(project.gap))setGap(clamp(project.gap,0,20))
       if(Number.isFinite(project.margin))setMargin(clamp(project.margin,0,30))
+      if(Number.isFinite(project.arrayOffsetX))setArrayOffsetX(project.arrayOffsetX)
+      else setArrayOffsetX(0)
+      if(Number.isFinite(project.arrayOffsetY))setArrayOffsetY(project.arrayOffsetY)
+      else setArrayOffsetY(0)
       if(typeof project.cutMarks==='boolean')setCutMarks(project.cutMarks)
       if(project.profile)setProfile(project.profile)
       if(Array.isArray(project.profiles))setProfiles(project.profiles)
@@ -807,7 +837,20 @@ async function parseXlsx(file: File): Promise<Array<{filename:string;name:string
       <aside className="idcard-records"><div className="idcard-section-title">Cards <span>{cards.length}</span></div>{cards.map((card,index)=><button key={card.id} className={card.id===selectedId?'selected':''} onClick={()=>setSelectedId(card.id)}><span>{index+1}. {card.name}</span><small>{card.front?'Front ✓':'Front —'} · {card.back?'Back ✓':'Back —'} · Qty {card.quantity}</small></button>)}<div className="idcard-history"><button disabled={!undoStack.length} onClick={undoCards}>↶ Undo</button><button disabled={!redoStack.length} onClick={redoCards}>↷ Redo</button></div><button className="idcard-add" onClick={()=>{const card=emptyCard();setCards(current=>[...current,card]);setSelectedId(card.id)}}>＋ Add blank card</button><button disabled={!selected} onClick={()=>{if(cards.length===1){const card=emptyCard();setCards([card]);setSelectedId(card.id)}else{const next=cards.filter(card=>card.id!==selectedId);setCards(next);setSelectedId(next[0].id)}}}>Remove selected card</button><button onClick={()=>csvRef.current?.click()}>Import CSV / Excel</button></aside>
       <main className="idcard-editor">
         <div className="idcard-side-tabs"><button className={activeSide==='front'?'active':''} onClick={()=>setActiveSide('front')}>Front</button><button className={activeSide==='back'?'active':''} onClick={()=>setActiveSide('back')}>Back</button></div>
-        <div className="idcard-card-preview">{selected?.[activeSide] ? <img src={selected[activeSide]!.dataUrl} style={{transform:'translate('+selected[activeSide]!.panX*8+'%, '+selected[activeSide]!.panY*8+'%) rotate('+selected[activeSide]!.rotation+'deg) scale('+selected[activeSide]!.zoom+')'}}/> : <div><strong>{activeSide.toUpperCase()}</strong><span>Import an image or PDF page</span></div>}</div>
+        {activePanel === 'layout' ? <div className="idcard-sheet-preview">
+          <div className="idcard-sheet-instructions">Drag the card array to reposition it. The rulers show millimetres.</div>
+          <svg viewBox={`0 0 ${layout.sw + 18} ${layout.sh + 18}`} role="img" aria-label="Paper sheet preview with draggable card array" onPointerMove={sheetPointerMove} onPointerUp={sheetPointerUp} onPointerCancel={sheetPointerUp}>
+            <rect x="18" y="18" width={layout.sw} height={layout.sh} fill="#fff" stroke="#8493a5" strokeWidth="0.35" />
+            {Array.from({length:Math.floor(layout.sw/10)+1},(_,i)=><g key={'xt'+i}><line x1={18+i*10} y1="13" x2={18+i*10} y2="18" stroke="#aeb9c7" strokeWidth="0.25"/><text x={18+i*10} y="10" fontSize="2.5" fill="#aeb9c7" textAnchor="middle">{i*10}</text></g>)}
+            {Array.from({length:Math.floor(layout.sh/10)+1},(_,i)=><g key={'yt'+i}><line x1="13" y1={18+i*10} x2="18" y2={18+i*10} stroke="#aeb9c7" strokeWidth="0.25"/><text x="10" y={19+i*10} fontSize="2.5" fill="#aeb9c7" textAnchor="end">{i*10}</text></g>)}
+            <g transform={`translate(${18+arrayOffsetX},${18+arrayOffsetY})`}>
+              <rect x={layout.positions[0]?.x ?? margin} y={layout.positions[0]?.y ?? margin} width={Math.max(0,Math.min(layout.sw,layout.cardW))} height="0.7" fill="#3186d5" opacity="0.8" />
+              {visibleSheetCards.map((card,index)=>{const pos=layout.positions[index];if(!pos)return null;return <g key={`${card.id}-${index}`}><rect x={pos.x} y={pos.y} width={mode==='side'?layout.placedWidth:cardWidth} height={layout.placedHeight} fill="#dce8f4" stroke="#2469a6" strokeWidth="0.5"/><text x={pos.x+2} y={pos.y+4} fontSize="3" fill="#193c5b">{index+1}</text>{mode==='side'&&<rect x={pos.x+layout.placedWidth+gap} y={pos.y} width={layout.placedWidth} height={layout.placedHeight} fill="#e9e1f3" stroke="#7650a5" strokeWidth="0.5"/>}</g>})}
+              <rect x={layout.positions[0]?.x ?? margin} y={layout.positions[0]?.y ?? margin} width={Math.max(0,Math.min(layout.sw,layout.cardW))} height={Math.max(0,Math.min(layout.sh,layout.placedHeight))} fill="transparent" stroke="#3186d5" strokeWidth="0.7" strokeDasharray="2 1" style={{cursor:'move',touchAction:'none'}} onPointerDown={sheetPointerDown}/>
+            </g>
+          </svg>
+          <div className="idcard-sheet-offsets">Array position: X {arrayOffsetX.toFixed(1)} mm · Y {arrayOffsetY.toFixed(1)} mm <button onClick={()=>{setArrayOffsetX(0);setArrayOffsetY(0)}}>Reset position</button></div>
+        </div> : <div className="idcard-card-preview">{selected?.[activeSide] ? <img src={selected[activeSide]!.dataUrl} style={{transform:'translate('+selected[activeSide]!.panX*8+'%, '+selected[activeSide]!.panY*8+'%) rotate('+selected[activeSide]!.rotation+'deg) scale('+selected[activeSide]!.zoom+')'}}/> : <div><strong>{activeSide.toUpperCase()}</strong><span>Import an image or PDF page</span></div>}</div>}
         {activePanel === "cards" && <>
         <div className="idcard-side-controls"><button disabled={!selected?.[activeSide]} onClick={()=>setShowPerspectiveCrop(true)}>Perspective crop</button><button disabled={!selected?.[activeSide]||busy} onClick={()=>void enhanceActiveSide('enhance')}>Auto enhance</button><button disabled={!selected?.[activeSide]||busy} onClick={()=>void enhanceActiveSide('shadows')}>Reduce shadows</button><button onClick={()=>sideInputRef.current?.click()}>Assign file to this card</button><button onClick={()=>inputRef.current?.click()}>Import {activeSide} as new cards</button><button disabled={!selected?.[activeSide]} onClick={()=>updateSide(activeSide,{rotation:((selected[activeSide]?.rotation??0)+90)%360})}>Rotate 90°</button><label>Zoom <input type="range" min="1" max="2.5" step="0.05" value={selected?.[activeSide]?.zoom??1} disabled={!selected?.[activeSide]} onChange={event=>updateSide(activeSide,{zoom:Number(event.target.value)})}/></label><label>Pan X <input type="range" min="-1" max="1" step="0.05" value={selected?.[activeSide]?.panX??0} disabled={!selected?.[activeSide]} onChange={event=>updateSide(activeSide,{panX:Number(event.target.value)})}/></label><label>Pan Y <input type="range" min="-1" max="1" step="0.05" value={selected?.[activeSide]?.panY??0} disabled={!selected?.[activeSide]} onChange={event=>updateSide(activeSide,{panY:Number(event.target.value)})}/></label><button disabled={!selected?.[activeSide]} onClick={()=>updateCard(selected.id,{[activeSide]:null})}>Clear side</button></div>
         <div className="idcard-properties"><label>Card name<input value={selected?.name??''} onChange={event=>selected&&updateCard(selected.id,{name:event.target.value})}/></label><label>Copies<input type="number" min="1" max="500" value={selected?.quantity??1} onChange={event=>updateQuantity(Number(event.target.value))}/></label><label>Notes<input value={selected?.notes??''} onChange={event=>selected&&updateCard(selected.id,{notes:event.target.value})}/></label></div>
