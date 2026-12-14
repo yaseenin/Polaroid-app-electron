@@ -39,7 +39,7 @@ const CODE39: Record<string, string> = {
   "U":"wwnnnnnnw","V":"nwwnnnnnw","W":"wwwnnnnnn","X":"nwnnwnnnw","Y":"wwnnwnnnn","Z":"nwwnwnnnn","-":"nwnnnnwnw",".":"wwnnnnwnn"," ":"nwwnnnwnn",
   "$":"nwnwnwnnn","/":"nwnwnnnwn","+":"nwnnnwnwn","%":"nnnwnwnwn","*":"nwnnwnwnn"
 }
-function drawCode39(ctx: CanvasRenderingContext2D, text: string, canvas: HTMLCanvasElement) {
+function drawCode39(ctx: CanvasRenderingContext2D, text: string, canvas: { width: number; height: number }) {
   const value = "*" + text.toUpperCase().split("").filter(char => char in CODE39 && char !== "*").join("") + "*"
   const pattern = value.split("").map(char => CODE39[char]).join("n")
   const units = pattern.split("").reduce((sum, unit) => sum + (unit === "w" ? 3 : 1), 0)
@@ -176,7 +176,7 @@ async function makeCardCanvas(card: Card, side: 'front' | 'back', profile: Profi
     ctx.save(); ctx.fillStyle = layer.color; ctx.font = (layer.bold ? 'bold ' : '') + Math.max(8, mmPx(layer.size)) + 'px Arial'
     ctx.fillText(layer.text, mmPx(layer.x), mmPx(layer.y)); ctx.restore()
   }
-  if (design.barcodeText.trim()) drawCode39(ctx, design.barcodeText, canvas)
+  if (design.barcodeText.trim()) drawCode39(ctx, design.barcodeText, { width: contentWidth, height: contentHeight })
   if (design.qrText.trim()) {
     const qr = await QRCode.toDataURL(design.qrText, { margin: 1, width: 256 })
     const image = await loadImage(qr); const size = mmPx(15)
@@ -618,6 +618,9 @@ export function IDCardStudio({ photos, settingsByPhoto, cropAppliedByPhoto, onCl
     if (missingFiles.length) throw new Error('Missing files from CSV list: ' + missingFiles.slice(0, 10).join(', '))
     if (!layout.capacity) throw new Error('The selected card size does not fit this paper with the selected margins and orientation.')
     if (layout.pages > 200) throw new Error('This job would create more than 200 sheets. Reduce quantities.')
+    const maxBleed = Math.max(0, ...cards.flatMap(card => [card.front?.bleedMm ?? 0, card.back?.bleedMm ?? 0]))
+    if (maxBleed > margin) throw new Error('Page margin must be at least as large as the maximum bleed (' + maxBleed.toFixed(1) + ' mm).')
+    if (maxBleed * 2 > gap) throw new Error('Card gap must be at least twice the maximum bleed (' + (maxBleed * 2).toFixed(1) + ' mm) to prevent neighboring bleed areas from overlapping.')
     const expanded = cards.flatMap(card => Array.from({ length: card.quantity }, () => card))
     const widthMm = layout.sw, heightMm = layout.sh
     const output: HTMLCanvasElement[] = []
