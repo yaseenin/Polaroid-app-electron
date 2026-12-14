@@ -276,6 +276,7 @@ async function enhanceSideImage(side: Side, mode: 'enhance'|'shadows'): Promise<
         const difference=output[i+c]-blurred[i+c]
         output[i+c]=clamp(Math.round(output[i+c]+(Math.abs(difference)>4?difference*.38:0)),0,255)
       }
+      frame.data.set(output)
       ctx.putImageData(corrected,0,0)
     }
     blurredCanvas.width=0;blurredCanvas.height=0
