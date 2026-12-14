@@ -393,6 +393,94 @@ async function rotateImageDataUrl(dataUrl: string, degrees: number): Promise<str
   return result
 }
 
+async function detectTwoCardCorners(dataUrl: string): Promise<[CropPoint[], CropPoint[]]> {
+  const imported = await import('@techstark/opencv-js')
+  const moduleValue: any = (imported as any).default ?? imported
+  const cv: any = moduleValue instanceof Promise ? await moduleValue : moduleValue.Mat ? moduleValue : await new Promise(resolve => { moduleValue.onRuntimeInitialized = () => resolve(moduleValue) })
+  const image = await loadImage(dataUrl), source = document.createElement('canvas')
+  const scale = Math.min(1, 1800 / Math.max(image.naturalWidth, image.naturalHeight))
+  source.width = Math.max(1, Math.round(image.naturalWidth * scale)); source.height = Math.max(1, Math.round(image.naturalHeight * scale))
+  const context = source.getContext('2d'); if (!context) throw new Error('Unable to prepare image for card detection.')
+  context.drawImage(image, 0, 0, source.width, source.height)
+  const src = cv.imread(source), gray = new cv.Mat(), blurred = new cv.Mat(), edges = new cv.Mat(), contours = new cv.MatVector(), hierarchy = new cv.Mat()
+  try {
+    cv.cvtColor(src, gray, cv.COLOR_RGBA2GRAY); cv.GaussianBlur(gray, blurred, new cv.Size(5, 5), 0); cv.Canny(blurred, edges, 35, 120)
+    const kernel = cv.Mat.ones(3, 3, cv.CV_8U); try { cv.dilate(edges, edges, kernel) } finally { kernel.delete() }
+    cv.findContours(edges, contours, hierarchy, cv.RETR_LIST, cv.CHAIN_APPROX_SIMPLE)
+    const candidates: Array<{ points: CropPoint[]; area: number; cx: number; cy: number }> = []
+    for (let i = 0; i < contours.size(); i++) {
+      const contour = contours.get(i), perimeter = cv.arcLength(contour, true), approx = new cv.Mat(), area = Math.abs(cv.contourArea(contour))
+      cv.approxPolyDP(contour, approx, .02 * perimeter, true)
+      if (approx.rows === 4 && area > source.width * source.height * .018 && cv.isContourConvex(approx)) {
+        const raw: CropPoint[] = []
+        for (let j = 0; j < 4; j++) raw.push({ x: approx.data32S[j * 2] / source.width, y: approx.data32S[j * 2 + 1] / source.height })
+        const sums = raw.map(p => p.x + p.y), diffs = raw.map(p => p.x - p.y)
+        const points = [raw[sums.indexOf(Math.min(...sums))], raw[diffs.indexOf(Math.max(...diffs))], raw[sums.indexOf(Math.max(...sums))], raw[diffs.indexOf(Math.min(...diffs))]]
+        const cx = points.reduce((v, p) => v + p.x, 0) / 4, cy = points.reduce((v, p) => v + p.y, 0) / 4
+        if (!candidates.some(item => Math.hypot(item.cx - cx, item.cy - cy) < .07)) candidates.push({ points, area, cx, cy })
+      }
+      approx.delete(); contour.delete()
+    }
+    candidates.sort((a, b) => b.area - a.area)
+    if (candidates.length < 2) throw new Error('Could not confidently find two separate card outlines. Adjust each crop manually or use the single-side crop.')
+    const chosen = candidates.slice(0, 2).sort((a, b) => (a.cy - b.cy) || (a.cx - b.cx))
+    return [chosen[0].points, chosen[1].points]
+  } finally { src.delete(); gray.delete(); blurred.delete(); edges.delete(); contours.delete(); hierarchy.delete(); source.width = 0; source.height = 0 }
+}
+
+function DualSideCropDialog({ source, cardWidthMm, cardHeightMm, onCancel, onApply }: { source: { dataUrl: string; name: string }; cardWidthMm: number; cardHeightMm: number; onCancel: () => void; onApply: (front: string, back: string) => void }) {
+  const initial = [{ x: .03, y: .03 }, { x: .47, y: .03 }, { x: .47, y: .97 }, { x: .03, y: .97 }]
+  const [frontPoints, setFrontPoints] = useState<CropPoint[]>(initial)
+  const [backPoints, setBackPoints] = useState<CropPoint[]>([{ x: .53, y: .03 }, { x: .97, y: .03 }, { x: .97, y: .97 }, { x: .53, y: .97 }])
+  const [activeSide, setActiveSide] = useState<'front' | 'back'>('front')
+  const [imageRatio, setImageRatio] = useState(1.5)
+  const [working, setWorking] = useState(false)
+  const [detecting, setDetecting] = useState(false)
+  const [error, setError] = useState('')
+  const activePoint = useRef<number | null>(null)
+  useEffect(() => { const image = new Image(); image.onload = () => setImageRatio(image.naturalWidth / image.naturalHeight); image.src = source.dataUrl }, [source.dataUrl])
+  const points = activeSide === 'front' ? frontPoints : backPoints
+  const setPoints = activeSide === 'front' ? setFrontPoints : setBackPoints
+  const movePoint = (event: PointerEvent<SVGSVGElement>) => {
+    if (activePoint.current === null) return
+    const rect = event.currentTarget.getBoundingClientRect()
+    const next = { x: clamp((event.clientX - rect.left) / rect.width, 0, 1), y: clamp((event.clientY - rect.top) / rect.height, 0, 1) }
+    setPoints(current => current.map((point, index) => index === activePoint.current ? next : point))
+  }
+  const autoDetect = async () => {
+    setDetecting(true); setError('')
+    try { const [front, back] = await detectTwoCardCorners(source.dataUrl); setFrontPoints(front); setBackPoints(back); setStatusMessage('Two card outlines detected. Check the front/back assignment before applying.') }
+    catch (reason) { setError(reason instanceof Error ? reason.message : 'Automatic two-card detection failed.') }
+    finally { setDetecting(false) }
+  }
+  const [statusMessage, setStatusMessage] = useState('')
+  const apply = async () => {
+    setWorking(true); setError('')
+    try {
+      const [front, back] = await Promise.all([perspectiveCorrect(source.dataUrl, frontPoints, cardWidthMm, cardHeightMm), perspectiveCorrect(source.dataUrl, backPoints, cardWidthMm, cardHeightMm)])
+      onApply(front, back)
+    } catch (reason) { setError(reason instanceof Error ? reason.message : 'Unable to apply both card crops.') }
+    finally { setWorking(false) }
+  }
+  return <div className="idcard-crop-backdrop" role="dialog" aria-modal="true" aria-label="Crop front and back from one file">
+    <section className="idcard-crop-dialog">
+      <header><div><strong>Extract front and back</strong><small>{source.name} · Set two independent crops. Each is straightened to {cardWidthMm} × {cardHeightMm} mm.</small></div><button onClick={onCancel} disabled={working}>Close</button></header>
+      <div className="idcard-dual-tabs"><button className={activeSide === 'front' ? 'active' : ''} onClick={() => setActiveSide('front')}>Front crop</button><button className={activeSide === 'back' ? 'active' : ''} onClick={() => setActiveSide('back')}>Back crop</button></div>
+      <div className="idcard-crop-stage" style={{ aspectRatio: String(imageRatio) }}>
+        <img src={source.dataUrl} draggable={false}/>
+        <svg viewBox="0 0 1 1" preserveAspectRatio="none" onPointerMove={movePoint} onPointerUp={() => { activePoint.current = null }} onPointerCancel={() => { activePoint.current = null }}>
+          <polygon points={frontPoints.map(point => point.x + ',' + point.y).join(' ')} className="idcard-front-crop"/>
+          <polygon points={backPoints.map(point => point.x + ',' + point.y).join(' ')} className="idcard-back-crop"/>
+          {points.map((point, index) => <circle key={index} cx={point.x} cy={point.y} r=".025" onPointerDown={event => { activePoint.current = index; event.currentTarget.ownerSVGElement?.setPointerCapture(event.pointerId) }}/>)}
+        </svg>
+      </div>
+      {statusMessage && <p className="idcard-crop-hint">{statusMessage}</p>}
+      {error && <p className="idcard-crop-error">{error}</p>}
+      <footer><button onClick={() => void autoDetect()} disabled={working || detecting}>{detecting ? 'Detecting…' : 'Auto detect both cards'}</button><button onClick={() => setPoints(activeSide === 'front' ? initial : [{ x: .53, y: .03 }, { x: .97, y: .03 }, { x: .97, y: .97 }, { x: .53, y: .97 }])} disabled={working || detecting}>Reset selected crop</button><span>Editing {activeSide}. Drag its four handles independently.</span><button onClick={() => void apply()} disabled={working || detecting}>{working ? 'Applying…' : 'Apply front + back'}</button></footer>
+    </section>
+  </div>
+}
+
 function PerspectiveCropDialog({ side, cardWidthMm, cardHeightMm, onCancel, onApply }: { side: Side; cardWidthMm: number; cardHeightMm: number; onCancel: () => void; onApply: (dataUrl: string) => void }) {
   const [points, setPoints] = useState<CropPoint[]>([{x:.04,y:.04},{x:.96,y:.04},{x:.96,y:.96},{x:.04,y:.96}])
   const [sourceDataUrl, setSourceDataUrl] = useState(side.dataUrl)
@@ -457,6 +545,7 @@ function PerspectiveCropDialog({ side, cardWidthMm, cardHeightMm, onCancel, onAp
 export function IDCardStudio({ photos, settingsByPhoto, cropAppliedByPhoto, onClose }: { photos: Photo[]; settingsByPhoto: Record<number, AdjustmentSettings>; cropAppliedByPhoto: Record<number, CropApplied | null>; onClose: () => void }) {
   const inputRef = useRef<HTMLInputElement>(null)
   const sideInputRef = useRef<HTMLInputElement>(null)
+  const dualSideInputRef = useRef<HTMLInputElement>(null)
   const folderRef = useRef<HTMLInputElement>(null)
   const csvRef = useRef<HTMLInputElement>(null)
   const logoRef = useRef<HTMLInputElement>(null)
@@ -496,6 +585,7 @@ export function IDCardStudio({ photos, settingsByPhoto, cropAppliedByPhoto, onCl
   const [projectName, setProjectName] = useState('Untitled ID card project')
   const [showCalibration, setShowCalibration] = useState(false)
   const [showPerspectiveCrop, setShowPerspectiveCrop] = useState(false)
+  const [dualCropSource, setDualCropSource] = useState<{ dataUrl: string; name: string } | null>(null)
   const [bleedPreviewUrl, setBleedPreviewUrl] = useState('')
   const [recentJobs, setRecentJobs] = useState<Array<{ id: string; date: string; format: string; mode: Mode; paper: Paper; copies: number; pages: number }>>(() => { try { return JSON.parse(localStorage.getItem('polaroid-idcard-recent-jobs') || '[]') } catch { return [] } })
   useEffect(() => {
@@ -668,6 +758,24 @@ export function IDCardStudio({ photos, settingsByPhoto, cropAppliedByPhoto, onCl
       setMissingFiles(current => current.filter(name => name.toLowerCase() !== file.name.toLowerCase()))
       setStatus('Assigned ' + file.name + ' to card ' + selected.name)
     } catch (error) { setStatus(error instanceof Error ? error.message : 'Unable to assign file.') }
+    finally { setBusy(false) }
+  }
+
+  const importBothSidesFromFile = async (file?: File) => {
+    if (!file || !selected) return
+    setBusy(true); setStatus('Preparing source for front/back extraction…')
+    try {
+      let source: { dataUrl: string; name: string }
+      if (file.type === 'application/pdf' || file.name.toLowerCase().endsWith('.pdf')) {
+        const pages = await pdfPages(file)
+        if (!pages.length) throw new Error('The PDF does not contain a readable page.')
+        source = pages[0]
+        if (pages.length > 1) setStatus('Using page 1 of ' + pages.length + '. Import another page separately if it also contains a card pair.')
+      } else if (file.type.startsWith('image/')) {
+        source = { dataUrl: await fileDataUrl(file), name: file.name }
+      } else throw new Error('Choose an image or PDF file.')
+      setDualCropSource(source)
+    } catch (error) { setStatus(error instanceof Error ? error.message : 'Unable to open source file.') }
     finally { setBusy(false) }
   }
 
@@ -982,6 +1090,7 @@ async function parseXlsx(file: File): Promise<Array<{filename:string;name:string
     <header className="idcard-header"><div><strong>ID Card Studio</strong><small>84 × 56 mm · Local processing · Aadhaar / PAN / custom cards</small></div><div className="idcard-head-actions"><input className="idcard-project-name" aria-label="Project name" value={projectName} onChange={event=>setProjectName(event.target.value)} /><button onClick={() => inputRef.current?.click()}>＋ Import cards</button><button onClick={saveProject}>Save project</button><button onClick={()=>projectRef.current?.click()}>Open project</button><button className="idcard-close" onClick={onClose}>Close workspace</button></div></header>
     <input ref={inputRef} hidden multiple type="file" accept="image/jpeg,image/png,image/webp,application/pdf,.pdf" onChange={onFiles}/>
     <input ref={sideInputRef} hidden type="file" accept="image/jpeg,image/png,image/webp,application/pdf,.pdf" onChange={event=>{void assignToSelectedSide(event.target.files?.[0]);event.target.value=''}}/>
+    <input ref={dualSideInputRef} hidden type="file" accept="image/jpeg,image/png,image/webp,application/pdf,.pdf" onChange={event=>{void importBothSidesFromFile(event.target.files?.[0]);event.target.value=''}}/>
     <input ref={logoRef} hidden type="file" accept="image/*" onChange={event => { void importLogo(event.target.files?.[0]); event.target.value = '' }}/>
     <input ref={projectRef} hidden type="file" accept=".json,.idcard.json,application/json" onChange={event=>{void openProject(event.target.files?.[0]);event.target.value=''}}/>
     <input ref={csvRef} hidden type="file" accept=".csv,.xlsx,text/csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" onChange={event => {const file=event.target.files?.[0];if(file){if(file.name.toLowerCase().endsWith('.xlsx'))void importExcel(file);else void importCsv(file)}event.target.value = '' }}/><input ref={folderRef} hidden multiple type="file" onChange={onFiles}/>
@@ -1029,7 +1138,7 @@ async function parseXlsx(file: File): Promise<Array<{filename:string;name:string
           </div>
         </div> : <div className="idcard-card-preview">{selected?.[activeSide] ? (bleedPreviewUrl && !whitePointPicking && (selected[activeSide]!.bleedMm ?? 0) > 0 ? <div className="idcard-bleed-preview" style={{width:'min(90%, 650px)',maxHeight:'90%',aspectRatio:String((cardWidth+2*(selected[activeSide]!.bleedMm??0))/(cardHeight+2*(selected[activeSide]!.bleedMm??0)))}}><img src={bleedPreviewUrl}/><span style={{inset:(mmPx(selected[activeSide]!.bleedMm ?? 0)/(mmPx(cardHeight)+2*mmPx(selected[activeSide]!.bleedMm ?? 0))*100)+'% '+(mmPx(selected[activeSide]!.bleedMm ?? 0)/(mmPx(cardWidth)+2*mmPx(selected[activeSide]!.bleedMm ?? 0))*100)+'%'}}/></div> : <img src={selected[activeSide]!.dataUrl} onClick={applyWhitePoint} style={{cursor:whitePointPicking?'crosshair':'default',transform:whitePointPicking?'none':'translate('+selected[activeSide]!.panX*8+'%, '+selected[activeSide]!.panY*8+'%) rotate('+selected[activeSide]!.rotation+'deg) scale('+selected[activeSide]!.zoom+')'}}/>) : <div><strong>{activeSide.toUpperCase()}</strong><span>Import an image or PDF page</span></div>}</div>}
         {activePanel === "cards" && <>
-        <div className="idcard-side-controls"><button disabled={!selected?.[activeSide]} onClick={()=>setShowPerspectiveCrop(true)}>Perspective crop</button><button disabled={!selected?.[activeSide]||busy} onClick={()=>void enhanceActiveSide('enhance')}>Auto enhance</button><button disabled={!selected?.[activeSide]||busy} onClick={()=>void enhanceActiveSide('shadows')}>Reduce shadows</button><button disabled={!selected?.[activeSide]||busy} className={whitePointPicking?'active':''} onClick={()=>setWhitePointPicking(value=>!value)}>{whitePointPicking?'Cancel white point':'White point picker'}</button><button onClick={()=>sideInputRef.current?.click()}>Assign file to this card</button><button onClick={()=>inputRef.current?.click()}>Import {activeSide} as new cards</button><button disabled={!selected?.[activeSide]} onClick={()=>updateSide(activeSide,{rotation:((selected[activeSide]?.rotation??0)+90)%360})}>Rotate 90°</button><label>Zoom <input type="range" min="1" max="2.5" step="0.05" value={selected?.[activeSide]?.zoom??1} disabled={!selected?.[activeSide]} onChange={event=>updateSide(activeSide,{zoom:Number(event.target.value)})}/></label><label>Pan X <input type="range" min="-1" max="1" step="0.05" value={selected?.[activeSide]?.panX??0} disabled={!selected?.[activeSide]} onChange={event=>updateSide(activeSide,{panX:Number(event.target.value)})}/></label><label>Pan Y <input type="range" min="-1" max="1" step="0.05" value={selected?.[activeSide]?.panY??0} disabled={!selected?.[activeSide]} onChange={event=>updateSide(activeSide,{panY:Number(event.target.value)})}/></label><button disabled={!selected?.[activeSide]} onClick={()=>updateCard(selected.id,{[activeSide]:null})}>Clear side</button><label>Bleed mm <input type="number" min="0" max="10" step="0.1" value={selected?.[activeSide]?.bleedMm??0} disabled={!selected?.[activeSide]} onChange={event=>selected&&updateSide(activeSide,{bleedMm:clamp(Number(event.target.value)||0,0,10)})}/></label><label>Edge extension <select value={selected?.[activeSide]?.bleedMode??'content-aware'} disabled={!selected?.[activeSide]} onChange={event=>updateSide(activeSide,{bleedMode:event.target.value as NonNullable<Side['bleedMode']>})}><option value="content-aware">Content-aware</option><option value="mirror">Mirror</option><option value="stretch">Edge stretch</option></select></label></div>
+        <div className="idcard-side-controls"><button disabled={!selected?.[activeSide]} onClick={()=>setShowPerspectiveCrop(true)}>Perspective crop</button><button disabled={!selected?.[activeSide]||busy} onClick={()=>void enhanceActiveSide('enhance')}>Auto enhance</button><button disabled={!selected?.[activeSide]||busy} onClick={()=>void enhanceActiveSide('shadows')}>Reduce shadows</button><button disabled={!selected?.[activeSide]||busy} className={whitePointPicking?'active':''} onClick={()=>setWhitePointPicking(value=>!value)}>{whitePointPicking?'Cancel white point':'White point picker'}</button><button onClick={()=>sideInputRef.current?.click()}>Assign file to this card</button><button disabled={busy} onClick={()=>dualSideInputRef.current?.click()}>Import & crop front + back from one file</button><button onClick={()=>inputRef.current?.click()}>Import {activeSide} as new cards</button><button disabled={!selected?.[activeSide]} onClick={()=>updateSide(activeSide,{rotation:((selected[activeSide]?.rotation??0)+90)%360})}>Rotate 90°</button><label>Zoom <input type="range" min="1" max="2.5" step="0.05" value={selected?.[activeSide]?.zoom??1} disabled={!selected?.[activeSide]} onChange={event=>updateSide(activeSide,{zoom:Number(event.target.value)})}/></label><label>Pan X <input type="range" min="-1" max="1" step="0.05" value={selected?.[activeSide]?.panX??0} disabled={!selected?.[activeSide]} onChange={event=>updateSide(activeSide,{panX:Number(event.target.value)})}/></label><label>Pan Y <input type="range" min="-1" max="1" step="0.05" value={selected?.[activeSide]?.panY??0} disabled={!selected?.[activeSide]} onChange={event=>updateSide(activeSide,{panY:Number(event.target.value)})}/></label><button disabled={!selected?.[activeSide]} onClick={()=>updateCard(selected.id,{[activeSide]:null})}>Clear side</button><label>Bleed mm <input type="number" min="0" max="10" step="0.1" value={selected?.[activeSide]?.bleedMm??0} disabled={!selected?.[activeSide]} onChange={event=>selected&&updateSide(activeSide,{bleedMm:clamp(Number(event.target.value)||0,0,10)})}/></label><label>Edge extension <select value={selected?.[activeSide]?.bleedMode??'content-aware'} disabled={!selected?.[activeSide]} onChange={event=>updateSide(activeSide,{bleedMode:event.target.value as NonNullable<Side['bleedMode']>})}><option value="content-aware">Content-aware</option><option value="mirror">Mirror</option><option value="stretch">Edge stretch</option></select></label></div>
         <div className="idcard-properties"><label>Card name<input value={selected?.name??''} onChange={event=>selected&&updateCard(selected.id,{name:event.target.value})}/></label><label>Copies<input type="number" min="1" max="500" value={selected?.quantity??1} onChange={event=>updateQuantity(Number(event.target.value))}/></label><label>Notes<input value={selected?.notes??''} onChange={event=>selected&&updateCard(selected.id,{notes:event.target.value})}/></label></div>
         </>}
         {activePanel === "design" && <section className="idcard-designer"><h3>{activeSide.toUpperCase()} side designer</h3><p className="idcard-designer-note">These overlays belong only to the selected {activeSide} side.</p><div className="idcard-designer-row"><input value={designerText} onChange={event=>setDesignerText(event.target.value)} placeholder="Text / name"/><input type="number" min="2" max="15" value={designerSize} onChange={event=>setDesignerSize(Number(event.target.value))}/><input type="color" value={designerColor} onChange={event=>setDesignerColor(event.target.value)}/><button onClick={addTextLayer}>Add text</button><button onClick={()=>logoRef.current?.click()}>Add logo</button></div><div className="idcard-designer-row"><label>Shape <select value={selectedDesign.shape} onChange={event=>updateDesign({shape:event.target.value as CardDesign['shape']})}><option value="none">None</option><option value="rectangle">Rectangle</option><option value="ellipse">Ellipse</option></select></label><label>Shape color <input type="color" value={selectedDesign.shapeColor} onChange={event=>updateDesign({shapeColor:event.target.value})}/></label></div><div className="idcard-designer-row"><label>Border <input type="color" value={selectedDesign.borderColor} onChange={event=>updateDesign({borderColor:event.target.value})}/></label><label>Width mm <input type="number" min="0" max="2" step="0.1" value={selectedDesign.borderWidth} onChange={event=>updateDesign({borderWidth:clamp(Number(event.target.value),0,2)})}/></label></div><div className="idcard-designer-row"><input value={selectedDesign.qrText} onChange={event=>updateDesign({qrText:event.target.value})} placeholder="QR code content"/><button onClick={()=>updateDesign({qrText:selectedDesign.qrText.trim()})}>Apply QR</button></div><div className="idcard-designer-row"><input value={barcodeText} onChange={event=>setBarcodeText(event.target.value)} placeholder="Code 39 barcode text"/><button onClick={()=>updateDesign({barcodeText:barcodeText.trim()})}>Apply barcode</button></div>{selectedDesign.textLayers.map(layer=><div className="idcard-layer" key={layer.id}><span>{layer.text}</span><label>X <input type="number" value={layer.x} onChange={event=>updateDesign({textLayers:selectedDesign.textLayers.map(item=>item.id===layer.id?{...item,x:Number(event.target.value)}:item)})}/></label><label>Y <input type="number" value={layer.y} onChange={event=>updateDesign({textLayers:selectedDesign.textLayers.map(item=>item.id===layer.id?{...item,y:Number(event.target.value)}:item)})}/></label><button onClick={()=>updateDesign({textLayers:selectedDesign.textLayers.filter(item=>item.id!==layer.id)})}>Remove</button></div>)}</section>}
@@ -1038,6 +1147,7 @@ async function parseXlsx(file: File): Promise<Array<{filename:string;name:string
     </div>
     <footer className="idcard-footer"><span>{totalCopies} copies · {layout.pages} sheet(s) · {layout.capacity} cards per sheet</span><span role="status">{busy?'Working…':status}</span><div><button disabled={busy} onClick={()=>setPage(Math.max(0,page-1))}>Previous</button><span>Page {Math.min(page+1,Math.max(1,outputPageCount))} / {Math.max(1,outputPageCount)}</span><button disabled={busy||page>=outputPageCount-1} onClick={()=>setPage(page+1)}>Next</button><button disabled={busy} onClick={()=>void preview()}>Preview</button><button disabled={busy} onClick={()=>void savePdf()}>Export PDF</button><button disabled={busy} onClick={()=>void savePng()}>Export PNG</button><button disabled={busy} onClick={()=>void printSheets()}>Print</button></div></footer>
     {showPerspectiveCrop && selected?.[activeSide] && <PerspectiveCropDialog side={selected[activeSide]} cardWidthMm={cardWidth} cardHeightMm={cardHeight} onCancel={()=>setShowPerspectiveCrop(false)} onApply={dataUrl=>{updateSide(activeSide,{dataUrl,zoom:1,rotation:0,panX:0,panY:0});setShowPerspectiveCrop(false);setStatus('Perspective corrected and applied to the '+activeSide+' side.')}}/>}
+    {dualCropSource && selected && <DualSideCropDialog source={dualCropSource} cardWidthMm={cardWidth} cardHeightMm={cardHeight} onCancel={()=>setDualCropSource(null)} onApply={(front,back)=>{updateCard(selected.id,{front:{dataUrl:front,name:dualCropSource.name+' · front',zoom:1,rotation:0,panX:0,panY:0},back:{dataUrl:back,name:dualCropSource.name+' · back',zoom:1,rotation:0,panX:0,panY:0}});setDualCropSource(null);setActiveSide('front');setStatus('Front and back crops applied to '+selected.name+'.')}}/>}
   </div>
 }
 export default IDCardStudio
