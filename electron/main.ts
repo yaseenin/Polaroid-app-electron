@@ -945,10 +945,10 @@ public static class PolaroidPrinterNative
             short orientationValue = Marshal.ReadInt16(devMode, 76);
             short paperLength = Marshal.ReadInt16(devMode, 80);
             short paperWidth = Marshal.ReadInt16(devMode, 82);
-            short colorValue = Marshal.ReadInt16(devMode, 88);
-            short duplexValue = Marshal.ReadInt16(devMode, 90);
+            short colorValue = Marshal.ReadInt16(devMode, 92);
+            short duplexValue = Marshal.ReadInt16(devMode, 94);
             string formName = (fields & DM_FORMNAME) != 0
-                ? (Marshal.PtrToStringUni(IntPtr.Add(devMode, 100), 32) ?? "").TrimEnd('\\0', ' ')
+                ? (Marshal.PtrToStringUni(IntPtr.Add(devMode, 102), 32) ?? "") .TrimEnd('\0', ' ')
                 : "";
 
             return new PolaroidPrinterConfig
