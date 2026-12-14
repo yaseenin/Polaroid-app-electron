@@ -960,7 +960,7 @@ public static class PolaroidPrinterNative
                 paperWidth = (fields & DM_PAPERWIDTH) != 0 && paperWidth > 0 ? (double?)(paperWidth / 10.0) : null,
                 paperHeight = (fields & DM_PAPERLENGTH) != 0 && paperLength > 0 ? (double?)(paperLength / 10.0) : null,
                 orientation = (fields & DM_ORIENTATION) != 0 ? (orientationValue == 2 ? "landscape" : "portrait") : null,
-                color = (fields & DM_COLOR) != 0 ? (bool?)(colorValue == 1) : null,
+                color = (fields & DM_COLOR) != 0 ? (bool?)(colorValue == 2) : null,
                 duplexMode = (fields & DM_DUPLEX) == 0 ? null :
                     (duplexValue == 1 ? "simplex" : duplexValue == 2 ? "longEdge" : duplexValue == 3 ? "shortEdge" : null)
             };
