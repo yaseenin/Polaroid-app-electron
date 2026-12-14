@@ -10,7 +10,7 @@
 .idcard-crop-stage{position:relative;align-self:center;width:min(100%,820px);max-height:68vh;background:#10151b;overflow:hidden;touch-action:none}
 .idcard-crop-stage img,.idcard-crop-stage svg{position:absolute;inset:0;width:100%;height:100%;object-fit:fill;user-select:none}
 .idcard-crop-stage svg{overflow:visible;touch-action:none}
-.idcard-crop-stage polygon{fill:#3989df25;stroke:#70b5ff;stroke-width:.004;vector-effect:non-scaling-stroke}
+.idcard-crop-stage polygon{fill:#3989df25;stroke:#70b5ff;stroke-width:1px;stroke-dasharray:5 4;vector-effect:non-scaling-stroke}
 .idcard-crop-stage circle{fill:#fff;stroke:#1678d2;stroke-width:.004;vector-effect:non-scaling-stroke;cursor:grab;touch-action:none}
 .idcard-crop-stage circle:active{cursor:grabbing}
 .idcard-crop-error{color:#ff9a9a;margin:0}
