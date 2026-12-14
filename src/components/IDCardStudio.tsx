@@ -477,9 +477,8 @@ export function IDCardStudio({ photos, settingsByPhoto, cropAppliedByPhoto, onCl
     const bounds = event.currentTarget.getBoundingClientRect()
     const scale = Math.min(bounds.width / (layout.sw + 18), bounds.height / (layout.sh + 18))
     if (!scale) return
-    const usedPositions = layout.positions.slice(0, visibleSheetCards.length)
-    const right = usedPositions.length ? Math.max(...usedPositions.map(pos => pos.x + layout.cardW)) : layout.sw
-    const bottom = usedPositions.length ? Math.max(...usedPositions.map(pos => pos.y + layout.placedHeight)) : layout.sh
+    const right = layout.positions.length ? Math.max(...layout.positions.map(pos => pos.x + layout.cardW)) : layout.sw
+    const bottom = layout.positions.length ? Math.max(...layout.positions.map(pos => pos.y + layout.placedHeight)) : layout.sh
     const dx = (event.clientX - drag.clientX) / scale
     const dy = (event.clientY - drag.clientY) / scale
     setArrayOffsetX(clamp(drag.offsetX + dx, -margin, Math.max(-margin, layout.sw - right)))
@@ -846,7 +845,7 @@ async function parseXlsx(file: File): Promise<Array<{filename:string;name:string
             <g transform={`translate(${18+arrayOffsetX},${18+arrayOffsetY})`}>
               <rect x={layout.positions[0]?.x ?? margin} y={layout.positions[0]?.y ?? margin} width={Math.max(0,Math.min(layout.sw,layout.cardW))} height="0.7" fill="#3186d5" opacity="0.8" />
               {visibleSheetCards.map((card,index)=>{const pos=layout.positions[index];if(!pos)return null;return <g key={`${card.id}-${index}`}><rect x={pos.x} y={pos.y} width={mode==='side'?layout.placedWidth:cardWidth} height={layout.placedHeight} fill="#dce8f4" stroke="#2469a6" strokeWidth="0.5"/><text x={pos.x+2} y={pos.y+4} fontSize="3" fill="#193c5b">{index+1}</text>{mode==='side'&&<rect x={pos.x+layout.placedWidth+gap} y={pos.y} width={layout.placedWidth} height={layout.placedHeight} fill="#e9e1f3" stroke="#7650a5" strokeWidth="0.5"/>}</g>})}
-              <rect x={layout.positions[0]?.x ?? margin} y={layout.positions[0]?.y ?? margin} width={Math.max(0,Math.min(layout.sw,layout.cardW))} height={Math.max(0,Math.min(layout.sh,layout.placedHeight))} fill="transparent" stroke="#3186d5" strokeWidth="0.7" strokeDasharray="2 1" style={{cursor:'move',touchAction:'none'}} onPointerDown={sheetPointerDown}/>
+              <rect x={layout.positions[0]?.x ?? margin} y={layout.positions[0]?.y ?? margin} width={Math.max(0,(layout.positions.length?Math.max(...layout.positions.map(pos=>pos.x+layout.cardW)):margin)- (layout.positions[0]?.x ?? margin))} height={Math.max(0,(layout.positions.length?Math.max(...layout.positions.map(pos=>pos.y+layout.placedHeight)):margin)- (layout.positions[0]?.y ?? margin))} fill="transparent" stroke="#3186d5" strokeWidth="0.7" strokeDasharray="2 1" style={{cursor:'move',touchAction:'none'}} onPointerDown={sheetPointerDown}/>
             </g>
           </svg>
           <div className="idcard-sheet-offsets">Array position: X {arrayOffsetX.toFixed(1)} mm · Y {arrayOffsetY.toFixed(1)} mm <button onClick={()=>{setArrayOffsetX(0);setArrayOffsetY(0)}}>Reset position</button></div>
