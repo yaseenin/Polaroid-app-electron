@@ -1861,7 +1861,7 @@ function App() {
   const stageLabel = activePhoto ? `${photos.length} photo${photos.length === 1 ? '' : 's'} | ${activePhoto.name}` : ''
 
   return showIDCardStudio ? (
-    <IDCardStudio onClose={() => setShowIDCardStudio(false)} />
+    <IDCardStudio photos={photos} settingsByPhoto={settingsByPhoto} onClose={() => setShowIDCardStudio(false)} />
   ) : showPassportStudio ? (
     <PassportStudio photos={photos} settingsByPhoto={settingsByPhoto} onAddPhotos={appendFiles} onClose={() => setShowPassportStudio(false)} />
   ) : showCollageEditor ? (
