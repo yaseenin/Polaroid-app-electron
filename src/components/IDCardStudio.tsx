@@ -817,7 +817,7 @@ export function IDCardStudio({ photos, settingsByPhoto, cropAppliedByPhoto, onCl
       const pages: SheetPagePayload[] = []
       for (const canvas of result.pages) {
         const buffer = await canvasBuffer(canvas)
-        pages.push({ width: result.width, height: result.height, images: [{ buffer, x: 0, y: 0, width: result.width, height: result.height }], lines: [] })
+        pages.push({ width: canvas.width, height: canvas.height, images: [{ buffer, x: 0, y: 0, width: canvas.width, height: canvas.height }], lines: [] })
         canvas.width = 0; canvas.height = 0
       }
       const opened = await bridge.openPrintPreview({ pages, dpi: DPI, duplexMode: mode === 'duplex' ? profile.flip : 'simplex' })

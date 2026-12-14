@@ -119,7 +119,12 @@ contextBridge.exposeInMainWorld('polaroidEngine', {
       }
       error?: string
   }>,
-  openPrinterPreferences: (printerName: string) => ipcRenderer.invoke('open-printer-preferences', printerName) as Promise<{
+  openPrinterPreferences: (printerName: string, preferenceInput?: {
+    name: string
+    width: number
+    height: number
+    orientation: 'portrait' | 'landscape'
+  }) => ipcRenderer.invoke('open-printer-preferences', printerName, preferenceInput) as Promise<{
     ok: boolean
     warning?: string
     error?: string

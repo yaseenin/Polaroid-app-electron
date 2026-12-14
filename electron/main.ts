@@ -76,6 +76,7 @@ type PrinterConfiguration = {
   color?: boolean | null
   duplexMode?: 'simplex' | 'shortEdge' | 'longEdge' | null
 }
+type PrinterPreferenceInput = PrinterPaperSize & { orientation: 'portrait' | 'landscape' }
 
 let printPreviewWindow: BrowserWindow | null = null
 
@@ -805,12 +806,13 @@ async function getDriverPaperSizes(printerName: string, printerOptions: object):
       )
       .forEach((entry) => {
         const known = paperSizeFromName(entry.name) ?? paperSizeFromDimensions(entry.width, entry.height)
+        const driverName = entry.name.trim()
         const size = {
-          name: known?.name ?? entry.name,
+          name: driverName || known?.name || 'Custom',
           width: Math.min(entry.width, entry.height),
           height: Math.max(entry.width, entry.height),
         }
-        sizes.set(`${size.width}x${size.height}`, size)
+        sizes.set(`${size.name}:${size.width}x${size.height}`, size)
       })
     return [...sizes.values()].sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true }))
   }
@@ -835,14 +837,19 @@ async function getDriverPaperSizes(printerName: string, printerOptions: object):
   for (const candidate of candidates) {
     const paper = paperSizeFromName(candidate)
     if (paper) {
-      const size = { ...paper, width: Math.min(paper.width, paper.height), height: Math.max(paper.width, paper.height) }
-      sizes.set(`${size.width}x${size.height}`, size)
+      const size = { ...paper, name: candidate, width: Math.min(paper.width, paper.height), height: Math.max(paper.width, paper.height) }
+      sizes.set(`${size.name}:${size.width}x${size.height}`, size)
     }
   }
   return [...sizes.values()].sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true }))
 }
 
-async function getPrinterConfiguration(printerName: string, showDialog = false, ownerWindowHandle?: Buffer): Promise<PrinterConfiguration> {
+async function getPrinterConfiguration(
+  printerName: string,
+  showDialog = false,
+  ownerWindowHandle?: Buffer,
+  preferenceInput?: PrinterPreferenceInput,
+): Promise<PrinterConfiguration> {
   if (process.platform !== 'win32') return {}
 
   const script = String.raw`$ErrorActionPreference = 'Stop'
@@ -865,15 +872,14 @@ public static class PolaroidPrinterNative
 {
     private const int DM_OUT_BUFFER = 2;
     private const int DM_IN_PROMPT = 4;
+    private const int DM_IN_BUFFER = 8;
     private const int DM_ORIENTATION = 0x00000001;
+    private const int DM_PAPERSIZE = 0x00000002;
     private const int DM_PAPERWIDTH = 0x00000008;
     private const int DM_PAPERLENGTH = 0x00000004;
     private const int DM_FORMNAME = 0x00010000;
     private const int DM_COLOR = 0x00000800;
     private const int DM_DUPLEX = 0x00001000;
-
-    [StructLayout(LayoutKind.Sequential)]
-    private struct PRINTER_INFO_9 { public IntPtr pDevMode; }
 
     [DllImport("winspool.drv", EntryPoint = "OpenPrinterW", CharSet = CharSet.Unicode, SetLastError = true)]
     private static extern bool OpenPrinter(string name, out IntPtr printer, IntPtr defaults);
@@ -884,11 +890,59 @@ public static class PolaroidPrinterNative
     [DllImport("winspool.drv", EntryPoint = "DocumentPropertiesW", CharSet = CharSet.Unicode, SetLastError = true)]
     private static extern int DocumentProperties(IntPtr owner, IntPtr printer, string name, IntPtr output, IntPtr input, int mode);
 
-    [DllImport("winspool.drv", EntryPoint = "SetPrinterW", CharSet = CharSet.Unicode, SetLastError = true)]
-    private static extern bool SetPrinter(IntPtr printer, int level, IntPtr info, int command);
-
     [DllImport("user32.dll")]
     private static extern IntPtr GetForegroundWindow();
+
+    private static short PaperId(string name)
+    {
+        string normalized = "";
+        foreach (char character in name)
+            if (Char.IsLetterOrDigit(character)) normalized += Char.ToUpperInvariant(character);
+        switch (normalized)
+        {
+            case "A3": case "ISOA3": return 8;
+            case "A4": case "ISOA4": return 9;
+            case "A5": case "ISOA5": return 11;
+            case "B4": case "ISOB4": return 12;
+            case "B5": case "ISOB5": return 13;
+            case "LETTER": case "NORTHAMERICALETTER": return 1;
+            case "LEGAL": case "NORTHAMERICALEGAL": return 5;
+            case "TABLOID": case "LEDGER": case "11X17": case "NORTHAMERICALEDGER": return 17;
+            default: return 256;
+        }
+    }
+
+    private static void ApplyPreferenceInput(IntPtr devMode, string paperName, double width, double height, string orientation)
+    {
+        if (width <= 0 || height <= 0) return;
+
+        short paperId = PaperId(paperName ?? "");
+        short paperWidth = (short)Math.Round(Math.Min(width, height) * 10);
+        short paperHeight = (short)Math.Round(Math.Max(width, height) * 10);
+        Marshal.WriteInt16(devMode, 78, paperId);
+        Marshal.WriteInt16(devMode, 80, paperHeight);
+        Marshal.WriteInt16(devMode, 82, paperWidth);
+
+        int fields = Marshal.ReadInt32(devMode, 72) | DM_PAPERSIZE | DM_PAPERWIDTH | DM_PAPERLENGTH;
+        if (paperId == 256 && !String.IsNullOrWhiteSpace(paperName))
+        {
+            for (int index = 0; index < 32; index++)
+                Marshal.WriteInt16(devMode, 102 + index * 2, 0);
+            for (int index = 0; index < paperName.Length && index < 31; index++)
+                Marshal.WriteInt16(devMode, 102 + index * 2, paperName[index]);
+            fields |= DM_FORMNAME;
+        }
+        else
+        {
+            fields &= ~DM_FORMNAME;
+        }
+        if (orientation == "portrait" || orientation == "landscape")
+        {
+            Marshal.WriteInt16(devMode, 76, (short)(orientation == "landscape" ? 2 : 1));
+            fields |= DM_ORIENTATION;
+        }
+        Marshal.WriteInt32(devMode, 72, fields);
+    }
 
     private static string PaperName(short paperId)
     {
@@ -909,11 +963,17 @@ public static class PolaroidPrinterNative
         }
     }
 
-    public static PolaroidPrinterConfig Configure(string name, bool showDialog, string ownerHandle)
+    public static PolaroidPrinterConfig Configure(
+        string name,
+        bool showDialog,
+        string ownerHandle,
+        string preferredPaperName,
+        double preferredPaperWidth,
+        double preferredPaperHeight,
+        string preferredOrientation)
     {
         IntPtr printer = IntPtr.Zero;
         IntPtr devMode = IntPtr.Zero;
-        IntPtr info = IntPtr.Zero;
         try
         {
             if (!OpenPrinter(name, out printer, IntPtr.Zero))
@@ -924,11 +984,10 @@ public static class PolaroidPrinterNative
                 throw new Win32Exception("The printer driver did not provide a valid DEVMODE size.");
 
             devMode = Marshal.AllocHGlobal(size);
-            int flags = DM_OUT_BUFFER | (showDialog ? DM_IN_PROMPT : 0);
             IntPtr owner = showDialog && !String.IsNullOrEmpty(ownerHandle)
                 ? new IntPtr(unchecked((long)UInt64.Parse(ownerHandle)))
                 : (showDialog ? GetForegroundWindow() : IntPtr.Zero);
-            int result = DocumentProperties(owner, printer, name, devMode, IntPtr.Zero, flags);
+            int result = DocumentProperties(IntPtr.Zero, printer, name, devMode, IntPtr.Zero, DM_OUT_BUFFER);
 
             if (showDialog && result == 2)
                 throw new OperationCanceledException("Printer preferences were cancelled.");
@@ -937,10 +996,12 @@ public static class PolaroidPrinterNative
 
             if (showDialog)
             {
-                info = Marshal.AllocHGlobal(Marshal.SizeOf(typeof(PRINTER_INFO_9)));
-                Marshal.StructureToPtr(new PRINTER_INFO_9 { pDevMode = devMode }, info, false);
-                if (!SetPrinter(printer, 9, info, 0))
-                    throw new Win32Exception(Marshal.GetLastWin32Error(), "The driver settings were read but Windows could not save them as this user's printer defaults.");
+                ApplyPreferenceInput(devMode, preferredPaperName, preferredPaperWidth, preferredPaperHeight, preferredOrientation);
+                result = DocumentProperties(owner, printer, name, devMode, devMode, DM_IN_BUFFER | DM_OUT_BUFFER | DM_IN_PROMPT);
+                if (result == 2)
+                    throw new OperationCanceledException("Printer preferences were cancelled.");
+                if (result != 1)
+                    throw new Win32Exception(Marshal.GetLastWin32Error(), "The printer driver could not return its settings.");
             }
 
             int fields = Marshal.ReadInt32(devMode, 72);
@@ -967,14 +1028,21 @@ public static class PolaroidPrinterNative
         }
         finally
         {
-            if (info != IntPtr.Zero) Marshal.FreeHGlobal(info);
             if (devMode != IntPtr.Zero) Marshal.FreeHGlobal(devMode);
             if (printer != IntPtr.Zero) ClosePrinter(printer);
         }
     }
 }
 '@
-[PolaroidPrinterNative]::Configure($env:POLAROID_PRINTER_NAME, [bool]::Parse($env:POLAROID_SHOW_DIALOG), $env:POLAROID_OWNER_HWND) | ConvertTo-Json -Compress`
+[PolaroidPrinterNative]::Configure(
+  $env:POLAROID_PRINTER_NAME,
+  [bool]::Parse($env:POLAROID_SHOW_DIALOG),
+  $env:POLAROID_OWNER_HWND,
+  $env:POLAROID_PAPER_NAME,
+  [double]::Parse($env:POLAROID_PAPER_WIDTH_MM, [System.Globalization.CultureInfo]::InvariantCulture),
+  [double]::Parse($env:POLAROID_PAPER_HEIGHT_MM, [System.Globalization.CultureInfo]::InvariantCulture),
+  $env:POLAROID_ORIENTATION
+) | ConvertTo-Json -Compress`
 
   const output = await new Promise<string>((resolve, reject) => {
     execFile('powershell.exe', ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-Command', script], {
@@ -982,6 +1050,10 @@ public static class PolaroidPrinterNative
         ...process.env,
         POLAROID_PRINTER_NAME: printerName,
         POLAROID_SHOW_DIALOG: String(showDialog),
+        POLAROID_PAPER_NAME: preferenceInput?.name ?? '',
+        POLAROID_PAPER_WIDTH_MM: String(preferenceInput?.width ?? 0),
+        POLAROID_PAPER_HEIGHT_MM: String(preferenceInput?.height ?? 0),
+        POLAROID_ORIENTATION: preferenceInput?.orientation ?? '',
         POLAROID_OWNER_HWND: ownerWindowHandle
           ? (ownerWindowHandle.length >= 8 ? ownerWindowHandle.readBigUInt64LE(0).toString() : ownerWindowHandle.readUInt32LE(0).toString())
           : '',
@@ -1044,7 +1116,7 @@ ipcMain.handle('get-printer-paper-sizes', async (event, printerName: string) => 
   }
 })
 
-ipcMain.handle('open-printer-preferences', async (event, printerName: string) => {
+ipcMain.handle('open-printer-preferences', async (event, printerName: string, preferenceInput?: PrinterPreferenceInput) => {
   const sourceWindow = BrowserWindow.fromWebContents(event.sender)
   if (!sourceWindow || sourceWindow !== printPreviewWindow || sourceWindow.isDestroyed()) {
     return { ok: false, error: 'The print preview window is no longer available.' }
@@ -1052,17 +1124,38 @@ ipcMain.handle('open-printer-preferences', async (event, printerName: string) =>
   if (typeof printerName !== 'string' || !printerName.trim()) {
     return { ok: false, error: 'Select a printer first.' }
   }
+  if (preferenceInput !== undefined && (
+    typeof preferenceInput.name !== 'string' ||
+    !Number.isFinite(preferenceInput.width) || preferenceInput.width <= 0 || preferenceInput.width > 2000 ||
+    !Number.isFinite(preferenceInput.height) || preferenceInput.height <= 0 || preferenceInput.height > 2000 ||
+    !['portrait', 'landscape'].includes(preferenceInput.orientation)
+  )) {
+    return { ok: false, error: 'The selected paper settings are invalid.' }
+  }
   if (process.platform !== 'win32') {
     return { ok: false, error: 'The printer driver preferences dialog is currently supported on Windows.' }
   }
 
   try {
     const printers = await sourceWindow.webContents.getPrintersAsync()
-    if (!printers.some((printer) => printer.name === printerName)) {
+    const printer = printers.find((item) => item.name === printerName)
+    if (!printer) {
       return { ok: false, error: 'The selected printer is no longer available.' }
     }
 
-    const configuration = await getPrinterConfiguration(printerName, true, sourceWindow.getNativeWindowHandle())
+    let validatedPreferenceInput = preferenceInput
+    if (preferenceInput) {
+      const supportedSizes = await getDriverPaperSizes(printerName, printer.options as Record<string, string>)
+      const selectedSize = supportedSizes.find((size) =>
+        size.name === preferenceInput.name &&
+        Math.abs(size.width - preferenceInput.width) < 0.1 &&
+        Math.abs(size.height - preferenceInput.height) < 0.1,
+      )
+      if (!selectedSize) return { ok: false, error: 'The selected paper size is no longer supported by this printer.' }
+      validatedPreferenceInput = { ...selectedSize, orientation: preferenceInput.orientation }
+    }
+
+    const configuration = await getPrinterConfiguration(printerName, true, sourceWindow.getNativeWindowHandle(), validatedPreferenceInput)
     return { ok: true, configuration }
   } catch (error) {
     return { ok: false, error: error instanceof Error ? error.message : 'Unable to open printer driver preferences.' }
@@ -1228,7 +1321,7 @@ function createPrintPreviewHtml(payload: PrintPreviewPayload): string {
           <button id="printer-preferences" class="button" type="button" onclick="openPrinterPreferences()" disabled>Printer Preferences…</button>
           <label class="field"><span>Copies</span><input id="copies" type="number" min="1" max="999" step="1" value="1"></label>
           <label class="check-row"><input id="grayscale" type="checkbox"> Print in grayscale (black and white)</label>
-          <p class="hint">Printer Preferences opens the manufacturer's driver dialog. Supported paper, orientation, color and duplex defaults are synchronized back into these controls.</p>
+          <p class="hint">Paper sizes and names come from the printer driver. Changes sync between this preview and Printer Preferences for this print job; Windows printer defaults are not changed.</p>
         </section>
         <section class="group">
           <h2 class="group-title">Media</h2>
@@ -1532,7 +1625,12 @@ function createPrintPreviewHtml(payload: PrintPreviewPayload): string {
       printerSelect.disabled = true
       document.getElementById('status').textContent = 'Opening printer driver preferences…'
       try {
-        const result = await window.polaroidEngine.openPrinterPreferences(requestedPrinterName)
+        const result = await window.polaroidEngine.openPrinterPreferences(requestedPrinterName, selectedPaperSize ? {
+          name: selectedPaperSize.name,
+          width: selectedPaperSize.width,
+          height: selectedPaperSize.height,
+          orientation: paperWidth > paperHeight ? 'landscape' : 'portrait',
+        } : undefined)
         if (!result.ok) throw new Error(result.error || 'Unable to open printer driver preferences.')
         if (selectedPrinterName !== requestedPrinterName) return
         const configuration = result.configuration || {}

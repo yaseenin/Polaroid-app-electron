@@ -72,7 +72,12 @@ interface Window {
       }
       error?: string
     }>
-    openPrinterPreferences: (printerName: string) => Promise<{
+    openPrinterPreferences: (printerName: string, preferenceInput?: {
+      name: string
+      width: number
+      height: number
+      orientation: 'portrait' | 'landscape'
+    }) => Promise<{
       ok: boolean
       warning?: string
       error?: string
