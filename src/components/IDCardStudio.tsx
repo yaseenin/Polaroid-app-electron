@@ -20,8 +20,6 @@ type Card = { id: string; name: string; front: Side | null; back: Side | null; q
 type Paper = 'a4' | '4x6'
 type Mode = 'front' | 'back' | 'side' | 'duplex'
 type Profile = { name: string; flip: 'longEdge' | 'shortEdge'; mirrorX: boolean; mirrorY: boolean; rotate: number; scale: number; offsetX: number; offsetY: number; paper: Paper }
-const cardWidth = 84
-const cardHeight = 56
 const DPI = 300
 const mmPx = (mm: number) => Math.round(mm / 25.4 * DPI)
 const makeId = () => crypto.randomUUID()
@@ -900,7 +898,7 @@ export function IDCardStudio({ photos, settingsByPhoto, cropAppliedByPhoto, onCl
         canvas.width = 0; canvas.height = 0
       }
       const bytes = await pdf.save()
-      const blob = new Blob([bytes], { type: 'application/pdf' })
+      const blob = new Blob([new Uint8Array(bytes).buffer], { type: 'application/pdf' })
       const url = URL.createObjectURL(blob); const anchor = document.createElement('a')
       anchor.href = url; anchor.download = 'id-card-sheets.pdf'; anchor.click(); URL.revokeObjectURL(url)
       recordRecentJob('PDF'); setStatus('PDF exported at 300 DPI with exact sheet dimensions.')
