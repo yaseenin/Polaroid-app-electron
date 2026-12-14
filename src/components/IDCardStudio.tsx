@@ -13,7 +13,7 @@ import './IDCardStudio.css'
 ;(pdfjsLib as unknown as { GlobalWorkerOptions: { workerSrc: string } }).GlobalWorkerOptions.workerSrc =
   new URL('pdfjs-dist/legacy/build/pdf.worker.min.mjs', import.meta.url).toString()
 
-type Side = { dataUrl: string; name: string; zoom: number; rotation: number; panX: number; panY: number }
+type Side = { dataUrl: string; name: string; zoom: number; rotation: number; panX: number; panY: number; bleedMm?: number; bleedMode?: 'content-aware' | 'mirror' | 'stretch' }
 type TextLayer = { id: string; text: string; x: number; y: number; size: number; color: string; bold: boolean }
 type CardDesign = { textLayers: TextLayer[]; logo: string | null; qrText: string; barcodeText: string; borderColor: string; borderWidth: number; shape: 'none' | 'rectangle' | 'ellipse'; shapeColor: string }
 type Card = { id: string; name: string; front: Side | null; back: Side | null; quantity: number; notes: string; frontDesign: CardDesign; backDesign: CardDesign; textLayers: TextLayer[]; logo: string | null; qrText: string; barcodeText: string; borderColor: string; borderWidth: number; shape: 'none' | 'rectangle' | 'ellipse'; shapeColor: string }
@@ -96,16 +96,81 @@ async function cropImage(side: Side | null, canvas: HTMLCanvasElement, x: number
   } finally { ctx.restore() }
 }
 
+async function extendCardImage(source: HTMLCanvasElement, bleedPx: number, mode: 'content-aware' | 'mirror' | 'stretch'): Promise<HTMLCanvasElement> {
+  if (bleedPx <= 0) return source
+  const output = document.createElement('canvas')
+  output.width = source.width + bleedPx * 2; output.height = source.height + bleedPx * 2
+  const context = output.getContext('2d')
+  if (!context) throw new Error('Unable to create the bleed canvas.')
+  context.drawImage(source, bleedPx, bleedPx)
+  if (mode === 'stretch') {
+    context.drawImage(source, 0, 0, source.width, 1, bleedPx, 0, source.width, bleedPx)
+    context.drawImage(source, 0, source.height - 1, source.width, 1, bleedPx, bleedPx + source.height, source.width, bleedPx)
+    context.drawImage(source, 0, 0, 1, source.height, 0, bleedPx, bleedPx, source.height)
+    context.drawImage(source, source.width - 1, 0, 1, source.height, bleedPx + source.width, bleedPx, bleedPx, source.height)
+    context.drawImage(source, 0, 0, 1, 1, 0, 0, bleedPx, bleedPx)
+    context.drawImage(source, source.width - 1, 0, 1, 1, bleedPx + source.width, 0, bleedPx, bleedPx)
+    context.drawImage(source, 0, source.height - 1, 1, 1, 0, bleedPx + source.height, bleedPx, bleedPx)
+    context.drawImage(source, source.width - 1, source.height - 1, 1, 1, bleedPx + source.width, bleedPx + source.height, bleedPx, bleedPx)
+    return output
+  }
+  if (mode === 'mirror') {
+    context.save(); context.translate(0, bleedPx * 2 + source.height); context.scale(1, -1)
+    context.drawImage(source, 0, 0, source.width, 1, bleedPx, 0, source.width, bleedPx); context.restore()
+    context.save(); context.translate(0, bleedPx * 2); context.scale(1, -1)
+    context.drawImage(source, 0, source.height - 1, source.width, 1, bleedPx, 0, source.width, bleedPx); context.restore()
+    context.save(); context.translate(bleedPx * 2 + source.width, 0); context.scale(-1, 1)
+    context.drawImage(source, 0, 0, 1, source.height, 0, bleedPx, bleedPx, source.height); context.restore()
+    context.save(); context.translate(bleedPx * 2, 0); context.scale(-1, 1)
+    context.drawImage(source, source.width - 1, 0, 1, source.height, 0, bleedPx, bleedPx, source.height); context.restore()
+    return output
+  }
+  const imported = await import('@techstark/opencv-js')
+  const moduleValue: any = (imported as any).default ?? imported
+  const cv: any = moduleValue instanceof Promise ? await moduleValue : moduleValue.Mat ? moduleValue : await new Promise(resolve => { moduleValue.onRuntimeInitialized = () => resolve(moduleValue) })
+  const maskCanvas = document.createElement('canvas')
+  maskCanvas.width = output.width; maskCanvas.height = output.height
+  const maskContext = maskCanvas.getContext('2d')
+  if (!maskContext) throw new Error('Unable to prepare the content-aware bleed mask.')
+  maskContext.fillStyle = '#fff'; maskContext.fillRect(0, 0, maskCanvas.width, maskCanvas.height)
+  maskContext.fillStyle = '#000'; maskContext.fillRect(bleedPx, bleedPx, source.width, source.height)
+  const rgba = cv.imread(output), maskRgba = cv.imread(maskCanvas), rgb = new cv.Mat(), mask = new cv.Mat(), result = new cv.Mat()
+  try {
+    cv.cvtColor(rgba, rgb, cv.COLOR_RGBA2RGB)
+    cv.cvtColor(maskRgba, mask, cv.COLOR_RGBA2GRAY)
+    cv.inpaint(rgb, mask, result, 5, cv.INPAINT_TELEA)
+    cv.imshow(output, result)
+  } catch (error) {
+    output.width = 0; output.height = 0
+    throw new Error('Content-aware bleed failed: ' + (error instanceof Error ? error.message : String(error)))
+  } finally {
+    rgba.delete(); maskRgba.delete(); rgb.delete(); mask.delete(); result.delete()
+    maskCanvas.width = 0; maskCanvas.height = 0
+  }
+  return output
+}
+
 async function makeCardCanvas(card: Card, side: 'front' | 'back', profile: Profile, cardWidth: number, cardHeight: number): Promise<HTMLCanvasElement> {
-  const canvas = document.createElement('canvas'); canvas.width = mmPx(cardWidth); canvas.height = mmPx(cardHeight)
+  const contentWidth = mmPx(cardWidth), contentHeight = mmPx(cardHeight)
+  const source = document.createElement('canvas'); source.width = contentWidth; source.height = contentHeight
+  const sourceContext = source.getContext('2d')
+  if (!sourceContext) throw new Error('Unable to create card canvas.')
+  await cropImage(card[side], source, 0, 0, contentWidth, contentHeight, side === 'back' ? profile : undefined)
+  const bleedMm = clamp(card[side]?.bleedMm ?? 0, 0, 10)
+  const bleedPx = mmPx(bleedMm)
+  const canvas = document.createElement('canvas'); canvas.width = contentWidth + bleedPx * 2; canvas.height = contentHeight + bleedPx * 2
   const ctx = canvas.getContext('2d')
   if (!ctx) throw new Error('Unable to create card canvas.')
-  await cropImage(card[side], canvas, 0, 0, canvas.width, canvas.height, side === 'back' ? profile : undefined)
+  const extended = await extendCardImage(source, bleedPx, card[side]?.bleedMode ?? 'content-aware')
+  ctx.drawImage(extended, 0, 0)
+  if (extended !== source) { extended.width = 0; extended.height = 0 }
+  source.width = 0; source.height = 0
+  ctx.save(); ctx.translate(bleedPx, bleedPx)
   const design = side === 'front' ? card.frontDesign : card.backDesign
   if (design.logo) {
     const logo = await loadImage(design.logo)
-    const width = canvas.width * .18, height = width * logo.height / logo.width
-    ctx.drawImage(logo, canvas.width - width - 24, 24, width, height)
+    const width = contentWidth * .18, height = width * logo.height / logo.width
+    ctx.drawImage(logo, contentWidth - width - 24, 24, width, height)
   }
   for (const layer of design.textLayers) {
     ctx.save(); ctx.fillStyle = layer.color; ctx.font = (layer.bold ? 'bold ' : '') + Math.max(8, mmPx(layer.size)) + 'px Arial'
@@ -115,18 +180,19 @@ async function makeCardCanvas(card: Card, side: 'front' | 'back', profile: Profi
   if (design.qrText.trim()) {
     const qr = await QRCode.toDataURL(design.qrText, { margin: 1, width: 256 })
     const image = await loadImage(qr); const size = mmPx(15)
-    ctx.drawImage(image, canvas.width - size - 20, canvas.height - size - 20, size, size)
+    ctx.drawImage(image, contentWidth - size - 20, contentHeight - size - 20, size, size)
   }
   if (design.shape !== 'none') {
     ctx.save(); ctx.strokeStyle = design.shapeColor; ctx.lineWidth = mmPx(0.35)
-    if (design.shape === 'ellipse') { ctx.beginPath(); ctx.ellipse(canvas.width / 2, canvas.height / 2, canvas.width * 0.44, canvas.height * 0.42, 0, 0, Math.PI * 2); ctx.stroke() }
-    else ctx.strokeRect(canvas.width * 0.06, canvas.height * 0.06, canvas.width * 0.88, canvas.height * 0.88)
+    if (design.shape === 'ellipse') { ctx.beginPath(); ctx.ellipse(contentWidth / 2, contentHeight / 2, contentWidth * 0.44, contentHeight * 0.42, 0, 0, Math.PI * 2); ctx.stroke() }
+    else ctx.strokeRect(contentWidth * 0.06, contentHeight * 0.06, contentWidth * 0.88, contentHeight * 0.88)
     ctx.restore()
   }
   if (design.borderWidth > 0) {
     ctx.strokeStyle = design.borderColor; ctx.lineWidth = mmPx(design.borderWidth)
-    ctx.strokeRect(ctx.lineWidth / 2, ctx.lineWidth / 2, canvas.width - ctx.lineWidth, canvas.height - ctx.lineWidth)
+    ctx.strokeRect(ctx.lineWidth / 2, ctx.lineWidth / 2, contentWidth - ctx.lineWidth, contentHeight - ctx.lineWidth)
   }
+  ctx.restore()
   return canvas
 }
 
@@ -566,15 +632,15 @@ export function IDCardStudio({ photos, settingsByPhoto, cropAppliedByPhoto, onCl
         const x = mmPx(pos.x + arrayOffsetX + (mode === 'back' ? profile.offsetX : 0)), y = mmPx(pos.y + arrayOffsetY + (mode === 'back' ? profile.offsetY : 0)), w = mmPx(layout.placedWidth), h = mmPx(layout.placedHeight)
         if (mode === 'front' || mode === 'duplex' || mode === 'side') {
           const front = await makeCardCanvas(card, 'front', profile, cardWidth, cardHeight)
-          if (layout.sideRotated) { ctx.save(); ctx.translate(x + w / 2, y + h / 2); ctx.rotate(Math.PI / 2); ctx.drawImage(front, -mmPx(cardWidth) / 2, -mmPx(cardHeight) / 2, mmPx(cardWidth), mmPx(cardHeight)); ctx.restore() }
-          else ctx.drawImage(front, x, y, w, h)
+          if (layout.sideRotated) { ctx.save(); ctx.translate(x + w / 2, y + h / 2); ctx.rotate(Math.PI / 2); ctx.drawImage(front, -front.width / 2, -front.height / 2); ctx.restore() }
+          else ctx.drawImage(front, x - (front.width - mmPx(cardWidth)) / 2, y - (front.height - mmPx(cardHeight)) / 2)
           front.width = 0; front.height = 0
         }
         if (mode === 'back' || mode === 'side') {
           const back = await makeCardCanvas(card, 'back', profile, cardWidth, cardHeight)
-          if (layout.sideRotated) { const bx = x + w + mmPx(gap); ctx.save(); ctx.translate(bx + w / 2, y + h / 2); ctx.rotate(Math.PI / 2); ctx.drawImage(back, -mmPx(cardWidth) / 2, -mmPx(cardHeight) / 2, mmPx(cardWidth), mmPx(cardHeight)); ctx.restore() }
-          else if (mode === 'side') ctx.drawImage(back, x + w + mmPx(gap), y, w, h)
-          else ctx.drawImage(back, x, y, w, h)
+          if (layout.sideRotated) { const bx = x + w + mmPx(gap); ctx.save(); ctx.translate(bx + w / 2, y + h / 2); ctx.rotate(Math.PI / 2); ctx.drawImage(back, -back.width / 2, -back.height / 2); ctx.restore() }
+          else if (mode === 'side') ctx.drawImage(back, x + w + mmPx(gap) - (back.width - mmPx(cardWidth)) / 2, y - (back.height - mmPx(cardHeight)) / 2)
+          else ctx.drawImage(back, x - (back.width - mmPx(cardWidth)) / 2, y - (back.height - mmPx(cardHeight)) / 2)
           back.width = 0; back.height = 0
         }
         if (cutMarks) {
@@ -599,7 +665,7 @@ export function IDCardStudio({ photos, settingsByPhoto, cropAppliedByPhoto, onCl
           const card = batch[i], pos = layout.positions[i]
           const x = mmPx(pos.x + arrayOffsetX + profile.offsetX), y = mmPx(pos.y + arrayOffsetY + profile.offsetY)
           const back = await makeCardCanvas(card, 'back', profile, cardWidth, cardHeight)
-          ctx.drawImage(back, x, y, mmPx(cardWidth), mmPx(cardHeight)); back.width = 0; back.height = 0
+          ctx.drawImage(back, x - (back.width - mmPx(cardWidth)) / 2, y - (back.height - mmPx(cardHeight)) / 2); back.width = 0; back.height = 0
           if (cutMarks) {
             const right = x + mmPx(cardWidth), bottom = y + mmPx(cardHeight)
             ctx.strokeStyle = '#333'; ctx.lineWidth = 1
@@ -851,7 +917,7 @@ async function parseXlsx(file: File): Promise<Array<{filename:string;name:string
           <div className="idcard-sheet-offsets">Array position: X {arrayOffsetX.toFixed(1)} mm · Y {arrayOffsetY.toFixed(1)} mm <button onClick={()=>{setArrayOffsetX(0);setArrayOffsetY(0)}}>Reset position</button></div>
         </div> : <div className="idcard-card-preview">{selected?.[activeSide] ? <img src={selected[activeSide]!.dataUrl} style={{transform:'translate('+selected[activeSide]!.panX*8+'%, '+selected[activeSide]!.panY*8+'%) rotate('+selected[activeSide]!.rotation+'deg) scale('+selected[activeSide]!.zoom+')'}}/> : <div><strong>{activeSide.toUpperCase()}</strong><span>Import an image or PDF page</span></div>}</div>}
         {activePanel === "cards" && <>
-        <div className="idcard-side-controls"><button disabled={!selected?.[activeSide]} onClick={()=>setShowPerspectiveCrop(true)}>Perspective crop</button><button disabled={!selected?.[activeSide]||busy} onClick={()=>void enhanceActiveSide('enhance')}>Auto enhance</button><button disabled={!selected?.[activeSide]||busy} onClick={()=>void enhanceActiveSide('shadows')}>Reduce shadows</button><button onClick={()=>sideInputRef.current?.click()}>Assign file to this card</button><button onClick={()=>inputRef.current?.click()}>Import {activeSide} as new cards</button><button disabled={!selected?.[activeSide]} onClick={()=>updateSide(activeSide,{rotation:((selected[activeSide]?.rotation??0)+90)%360})}>Rotate 90°</button><label>Zoom <input type="range" min="1" max="2.5" step="0.05" value={selected?.[activeSide]?.zoom??1} disabled={!selected?.[activeSide]} onChange={event=>updateSide(activeSide,{zoom:Number(event.target.value)})}/></label><label>Pan X <input type="range" min="-1" max="1" step="0.05" value={selected?.[activeSide]?.panX??0} disabled={!selected?.[activeSide]} onChange={event=>updateSide(activeSide,{panX:Number(event.target.value)})}/></label><label>Pan Y <input type="range" min="-1" max="1" step="0.05" value={selected?.[activeSide]?.panY??0} disabled={!selected?.[activeSide]} onChange={event=>updateSide(activeSide,{panY:Number(event.target.value)})}/></label><button disabled={!selected?.[activeSide]} onClick={()=>updateCard(selected.id,{[activeSide]:null})}>Clear side</button></div>
+        <div className="idcard-side-controls"><button disabled={!selected?.[activeSide]} onClick={()=>setShowPerspectiveCrop(true)}>Perspective crop</button><button disabled={!selected?.[activeSide]||busy} onClick={()=>void enhanceActiveSide('enhance')}>Auto enhance</button><button disabled={!selected?.[activeSide]||busy} onClick={()=>void enhanceActiveSide('shadows')}>Reduce shadows</button><button onClick={()=>sideInputRef.current?.click()}>Assign file to this card</button><button onClick={()=>inputRef.current?.click()}>Import {activeSide} as new cards</button><button disabled={!selected?.[activeSide]} onClick={()=>updateSide(activeSide,{rotation:((selected[activeSide]?.rotation??0)+90)%360})}>Rotate 90°</button><label>Zoom <input type="range" min="1" max="2.5" step="0.05" value={selected?.[activeSide]?.zoom??1} disabled={!selected?.[activeSide]} onChange={event=>updateSide(activeSide,{zoom:Number(event.target.value)})}/></label><label>Pan X <input type="range" min="-1" max="1" step="0.05" value={selected?.[activeSide]?.panX??0} disabled={!selected?.[activeSide]} onChange={event=>updateSide(activeSide,{panX:Number(event.target.value)})}/></label><label>Pan Y <input type="range" min="-1" max="1" step="0.05" value={selected?.[activeSide]?.panY??0} disabled={!selected?.[activeSide]} onChange={event=>updateSide(activeSide,{panY:Number(event.target.value)})}/></label><button disabled={!selected?.[activeSide]} onClick={()=>updateCard(selected.id,{[activeSide]:null})}>Clear side</button><label>Bleed mm <input type="number" min="0" max="10" step="0.1" value={selected?.[activeSide]?.bleedMm??0} disabled={!selected?.[activeSide]} onChange={event=>selected&&updateSide(activeSide,{bleedMm:clamp(Number(event.target.value)||0,0,10)})}/></label><label>Edge extension <select value={selected?.[activeSide]?.bleedMode??'content-aware'} disabled={!selected?.[activeSide]} onChange={event=>updateSide(activeSide,{bleedMode:event.target.value as NonNullable<Side['bleedMode']>})}><option value="content-aware">Content-aware</option><option value="mirror">Mirror</option><option value="stretch">Edge stretch</option></select></label></div>
         <div className="idcard-properties"><label>Card name<input value={selected?.name??''} onChange={event=>selected&&updateCard(selected.id,{name:event.target.value})}/></label><label>Copies<input type="number" min="1" max="500" value={selected?.quantity??1} onChange={event=>updateQuantity(Number(event.target.value))}/></label><label>Notes<input value={selected?.notes??''} onChange={event=>selected&&updateCard(selected.id,{notes:event.target.value})}/></label></div>
         </>}
         {activePanel === "design" && <section className="idcard-designer"><h3>{activeSide.toUpperCase()} side designer</h3><p className="idcard-designer-note">These overlays belong only to the selected {activeSide} side.</p><div className="idcard-designer-row"><input value={designerText} onChange={event=>setDesignerText(event.target.value)} placeholder="Text / name"/><input type="number" min="2" max="15" value={designerSize} onChange={event=>setDesignerSize(Number(event.target.value))}/><input type="color" value={designerColor} onChange={event=>setDesignerColor(event.target.value)}/><button onClick={addTextLayer}>Add text</button><button onClick={()=>logoRef.current?.click()}>Add logo</button></div><div className="idcard-designer-row"><label>Shape <select value={selectedDesign.shape} onChange={event=>updateDesign({shape:event.target.value as CardDesign['shape']})}><option value="none">None</option><option value="rectangle">Rectangle</option><option value="ellipse">Ellipse</option></select></label><label>Shape color <input type="color" value={selectedDesign.shapeColor} onChange={event=>updateDesign({shapeColor:event.target.value})}/></label></div><div className="idcard-designer-row"><label>Border <input type="color" value={selectedDesign.borderColor} onChange={event=>updateDesign({borderColor:event.target.value})}/></label><label>Width mm <input type="number" min="0" max="2" step="0.1" value={selectedDesign.borderWidth} onChange={event=>updateDesign({borderWidth:clamp(Number(event.target.value),0,2)})}/></label></div><div className="idcard-designer-row"><input value={selectedDesign.qrText} onChange={event=>updateDesign({qrText:event.target.value})} placeholder="QR code content"/><button onClick={()=>updateDesign({qrText:selectedDesign.qrText.trim()})}>Apply QR</button></div><div className="idcard-designer-row"><input value={barcodeText} onChange={event=>setBarcodeText(event.target.value)} placeholder="Code 39 barcode text"/><button onClick={()=>updateDesign({barcodeText:barcodeText.trim()})}>Apply barcode</button></div>{selectedDesign.textLayers.map(layer=><div className="idcard-layer" key={layer.id}><span>{layer.text}</span><label>X <input type="number" value={layer.x} onChange={event=>updateDesign({textLayers:selectedDesign.textLayers.map(item=>item.id===layer.id?{...item,x:Number(event.target.value)}:item)})}/></label><label>Y <input type="number" value={layer.y} onChange={event=>updateDesign({textLayers:selectedDesign.textLayers.map(item=>item.id===layer.id?{...item,y:Number(event.target.value)}:item)})}/></label><button onClick={()=>updateDesign({textLayers:selectedDesign.textLayers.filter(item=>item.id!==layer.id)})}>Remove</button></div>)}</section>}
