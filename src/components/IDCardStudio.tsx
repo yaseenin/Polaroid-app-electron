@@ -411,7 +411,9 @@ async function detectTwoCardCorners(dataUrl: string): Promise<[CropPoint[], Crop
     for (let i = 0; i < contours.size(); i++) {
       const contour = contours.get(i), perimeter = cv.arcLength(contour, true), approx = new cv.Mat(), area = Math.abs(cv.contourArea(contour))
       cv.approxPolyDP(contour, approx, .02 * perimeter, true)
-      if (approx.rows === 4 && area > source.width * source.height * .018 && cv.isContourConvex(approx)) {
+      const bounds = cv.boundingRect(approx)
+      const aspect = bounds.height ? bounds.width / bounds.height : 0
+      if (approx.rows === 4 && area > source.width * source.height * .018 && area < source.width * source.height * .85 && aspect > .4 && aspect < 2.5 && cv.isContourConvex(approx)) {
         const raw: CropPoint[] = []
         for (let j = 0; j < 4; j++) raw.push({ x: approx.data32S[j * 2] / source.width, y: approx.data32S[j * 2 + 1] / source.height })
         const sums = raw.map(p => p.x + p.y), diffs = raw.map(p => p.x - p.y)
