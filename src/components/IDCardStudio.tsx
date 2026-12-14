@@ -246,18 +246,65 @@ async function detectCardCorners(dataUrl: string): Promise<CropPoint[]> {
 async function enhanceSideImage(side: Side, mode: 'enhance'|'shadows'): Promise<string> {
   const image=await loadImage(side.dataUrl),canvas=document.createElement('canvas');canvas.width=image.naturalWidth;canvas.height=image.naturalHeight
   const ctx=canvas.getContext('2d',{willReadFrequently:true});if(!ctx)throw new Error('Unable to process image.')
-  ctx.drawImage(image,0,0);const frame=ctx.getImageData(0,0,canvas.width,canvas.height),pixels=frame.data
-  if(mode==='shadows'){
-    const tile=48,cols=Math.ceil(canvas.width/tile),rows=Math.ceil(canvas.height/tile),sums=new Float64Array(cols*rows),counts=new Uint32Array(cols*rows)
-    for(let y=0;y<canvas.height;y++)for(let x=0;x<canvas.width;x++){const i=(y*canvas.width+x)*4,t=Math.floor(y/tile)*cols+Math.floor(x/tile);sums[t]+=.299*pixels[i]+.587*pixels[i+1]+.114*pixels[i+2];counts[t]++}
-    const means=Array.from(sums,(sum,i)=>sum/Math.max(1,counts[i])).sort((a,b)=>a-b),target=means[Math.floor(means.length*.75)]||150
-    for(let y=0;y<canvas.height;y++)for(let x=0;x<canvas.width;x++){const i=(y*canvas.width+x)*4,t=Math.floor(y/tile)*cols+Math.floor(x/tile),gain=clamp(target/Math.max(45,sums[t]/Math.max(1,counts[t])),.78,1.42);for(let c=0;c<3;c++)pixels[i+c]=clamp(Math.round(pixels[i+c]*gain),0,255)}
+  ctx.drawImage(image,0,0)
+  const frame=ctx.getImageData(0,0,canvas.width,canvas.height),pixels=frame.data
+  const histogram=new Uint32Array(256)
+  for(let i=0;i<pixels.length;i+=4)histogram[Math.round(.299*pixels[i]+.587*pixels[i+1]+.114*pixels[i+2])]++
+  const pixelCount=canvas.width*canvas.height
+  let low=0,high=255,cumulative=0
+  for(let value=0;value<256;value++){cumulative+=histogram[value];if(cumulative>=pixelCount*.01){low=value;break}}
+  cumulative=0
+  for(let value=0;value<256;value++){cumulative+=histogram[value];if(cumulative>=pixelCount*.99){high=value;break}}
+  if(mode==='enhance'){
+    const range=Math.max(32,high-low)
+    for(let i=0;i<pixels.length;i+=4){
+      const luminance=.299*pixels[i]+.587*pixels[i+1]+.114*pixels[i+2]
+      const adjusted=clamp(4+(luminance-low)*248/range,0,255)
+      const scale=adjusted/Math.max(1,luminance)
+      for(let c=0;c<3;c++)pixels[i+c]=clamp(Math.round(pixels[i+c]*scale),0,255)
+    }
+    ctx.putImageData(frame,0,0)
+    const blurredCanvas=document.createElement('canvas');blurredCanvas.width=canvas.width;blurredCanvas.height=canvas.height
+    const blurredContext=blurredCanvas.getContext('2d',{willReadFrequently:true})
+    if(blurredContext){
+      blurredContext.filter='blur(1.1px)'
+      blurredContext.drawImage(canvas,0,0)
+      blurredContext.filter='none'
+      const blurred=blurredContext.getImageData(0,0,canvas.width,canvas.height).data
+      const corrected=ctx.getImageData(0,0,canvas.width,canvas.height),output=corrected.data
+      for(let i=0;i<output.length;i+=4)for(let c=0;c<3;c++){
+        const difference=output[i+c]-blurred[i+c]
+        output[i+c]=clamp(Math.round(output[i+c]+(Math.abs(difference)>4?difference*.38:0)),0,255)
+      }
+      ctx.putImageData(corrected,0,0)
+    }
+    blurredCanvas.width=0;blurredCanvas.height=0
   }else{
-    let min=255,max=0;for(let i=0;i<pixels.length;i+=4){const y=.299*pixels[i]+.587*pixels[i+1]+.114*pixels[i+2];min=Math.min(min,y);max=Math.max(max,y)}
-    const range=Math.max(1,max-min);for(let i=0;i<pixels.length;i+=4)for(let c=0;c<3;c++)pixels[i+c]=clamp(Math.round((pixels[i+c]-min)*255/range*1.08-10),0,255)
+    const scale=Math.min(1,64/Math.max(canvas.width,canvas.height))
+    const lightWidth=Math.max(1,Math.round(canvas.width*scale)),lightHeight=Math.max(1,Math.round(canvas.height*scale))
+    const lightCanvas=document.createElement('canvas');lightCanvas.width=lightWidth;lightCanvas.height=lightHeight
+    const lightContext=lightCanvas.getContext('2d',{willReadFrequently:true})
+    const smoothCanvas=document.createElement('canvas');smoothCanvas.width=canvas.width;smoothCanvas.height=canvas.height
+    const smoothContext=smoothCanvas.getContext('2d',{willReadFrequently:true})
+    if(!lightContext||!smoothContext)throw new Error('Unable to calculate smooth shadow correction.')
+    lightContext.drawImage(canvas,0,0,lightWidth,lightHeight)
+    const blurRadius=Math.max(2,Math.round(Math.min(lightWidth,lightHeight)*.055))
+    lightContext.filter='blur('+blurRadius+'px)'
+    lightContext.drawImage(lightCanvas,0,0)
+    lightContext.filter='none'
+    smoothContext.imageSmoothingEnabled=true;smoothContext.imageSmoothingQuality='high'
+    smoothContext.drawImage(lightCanvas,0,0,canvas.width,canvas.height)
+    const illumination=smoothContext.getImageData(0,0,canvas.width,canvas.height).data
+    const target=clamp(Array.from(histogram).reduce((sum,count,value)=>sum+(value>=0?count*value:0),0)/Math.max(1,pixelCount),90,190)
+    for(let i=0;i<pixels.length;i+=4){
+      const local=.299*illumination[i]+.587*illumination[i+1]+.114*illumination[i+2]
+      const gain=clamp(Math.pow(target/Math.max(35,local),.42),.88,1.3)
+      const correction=1+(gain-1)*.78
+      for(let c=0;c<3;c++)pixels[i+c]=clamp(Math.round(pixels[i+c]*correction),0,255)
+    }
+    lightCanvas.width=0;lightCanvas.height=0;smoothCanvas.width=0;smoothCanvas.height=0
   }
   ctx.putImageData(frame,0,0)
-  if(mode==='enhance'){const original=ctx.getImageData(0,0,canvas.width,canvas.height),sharp=ctx.getImageData(0,0,canvas.width,canvas.height);for(let y=1;y<canvas.height-1;y++)for(let x=1;x<canvas.width-1;x++)for(let c=0;c<3;c++){const i=(y*canvas.width+x)*4+c;sharp.data[i]=clamp(5*original.data[i]-original.data[i-4]-original.data[i+4]-original.data[i-canvas.width*4]-original.data[i+canvas.width*4],0,255)}for(let y=1;y<canvas.height-1;y++)for(let x=1;x<canvas.width-1;x++)sharp.data[(y*canvas.width+x)*4+3]=255;ctx.putImageData(sharp,0,0)}
   const result=canvas.toDataURL('image/png');canvas.width=0;canvas.height=0;return result
 }
 
