@@ -115,14 +115,18 @@ async function extendCardImage(source: HTMLCanvasElement, bleedPx: number, mode:
     return output
   }
   if (mode === 'mirror') {
-    context.save(); context.translate(0, bleedPx * 2 + source.height); context.scale(1, -1)
-    context.drawImage(source, 0, 0, source.width, 1, bleedPx, 0, source.width, bleedPx); context.restore()
-    context.save(); context.translate(0, bleedPx * 2); context.scale(1, -1)
-    context.drawImage(source, 0, source.height - 1, source.width, 1, bleedPx, 0, source.width, bleedPx); context.restore()
-    context.save(); context.translate(bleedPx * 2 + source.width, 0); context.scale(-1, 1)
-    context.drawImage(source, 0, 0, 1, source.height, 0, bleedPx, bleedPx, source.height); context.restore()
-    context.save(); context.translate(bleedPx * 2, 0); context.scale(-1, 1)
-    context.drawImage(source, source.width - 1, 0, 1, source.height, 0, bleedPx, bleedPx, source.height); context.restore()
+    context.save(); context.translate(0, bleedPx); context.scale(1, -1)
+    context.drawImage(source, 0, 0, source.width, bleedPx, bleedPx, 0, source.width, bleedPx); context.restore()
+    context.save(); context.translate(0, 2 * (source.height + bleedPx)); context.scale(1, -1)
+    context.drawImage(source, 0, source.height - bleedPx, source.width, bleedPx, bleedPx, source.height, source.width, bleedPx); context.restore()
+    context.save(); context.translate(bleedPx, 0); context.scale(-1, 1)
+    context.drawImage(source, 0, 0, bleedPx, source.height, 0, bleedPx, bleedPx, source.height); context.restore()
+    context.save(); context.translate(2 * (source.width + bleedPx), 0); context.scale(-1, 1)
+    context.drawImage(source, source.width - bleedPx, 0, bleedPx, source.height, source.width, bleedPx, bleedPx, source.height); context.restore()
+    context.drawImage(source, 0, 0, 1, 1, 0, 0, bleedPx, bleedPx)
+    context.drawImage(source, source.width - 1, 0, 1, 1, source.width + bleedPx, 0, bleedPx, bleedPx)
+    context.drawImage(source, 0, source.height - 1, 1, 1, 0, source.height + bleedPx, bleedPx, bleedPx)
+    context.drawImage(source, source.width - 1, source.height - 1, 1, 1, source.width + bleedPx, source.height + bleedPx, bleedPx, bleedPx)
     return output
   }
   const imported = await import('@techstark/opencv-js')
@@ -618,7 +622,8 @@ export function IDCardStudio({ photos, settingsByPhoto, cropAppliedByPhoto, onCl
     if (missingFiles.length) throw new Error('Missing files from CSV list: ' + missingFiles.slice(0, 10).join(', '))
     if (!layout.capacity) throw new Error('The selected card size does not fit this paper with the selected margins and orientation.')
     if (layout.pages > 200) throw new Error('This job would create more than 200 sheets. Reduce quantities.')
-    const maxBleed = Math.max(0, ...cards.flatMap(card => [card.front?.bleedMm ?? 0, card.back?.bleedMm ?? 0]))
+    const bleedSides = mode === 'front' ? ['front'] as const : mode === 'back' ? ['back'] as const : ['front', 'back'] as const
+    const maxBleed = Math.max(0, ...cards.flatMap(card => bleedSides.map(side => card[side]?.bleedMm ?? 0)))
     if (maxBleed > margin) throw new Error('Page margin must be at least as large as the maximum bleed (' + maxBleed.toFixed(1) + ' mm).')
     if (maxBleed * 2 > gap) throw new Error('Card gap must be at least twice the maximum bleed (' + (maxBleed * 2).toFixed(1) + ' mm) to prevent neighboring bleed areas from overlapping.')
     const expanded = cards.flatMap(card => Array.from({ length: card.quantity }, () => card))
