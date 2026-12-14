@@ -845,7 +845,7 @@ async function getDriverPaperSizes(printerName: string, printerOptions: object):
 async function getPrinterConfiguration(printerName: string, showDialog = false, ownerWindowHandle?: Buffer): Promise<PrinterConfiguration> {
   if (process.platform !== 'win32') return {}
 
-  const script = String.raw\`$ErrorActionPreference = 'Stop'
+  const script = String.raw`$ErrorActionPreference = 'Stop'
 Add-Type -TypeDefinition @'
 using System;
 using System.ComponentModel;
@@ -951,7 +951,7 @@ public static class PolaroidPrinterNative
             short colorValue = Marshal.ReadInt16(devMode, 92);
             short duplexValue = Marshal.ReadInt16(devMode, 94);
             string formName = (fields & DM_FORMNAME) != 0
-                ? (Marshal.PtrToStringUni(IntPtr.Add(devMode, 102), 32) ?? "") .TrimEnd('\0', ' ')
+                ? (Marshal.PtrToStringUni(IntPtr.Add(devMode, 102), 32) ?? "").TrimEnd('\0', ' ')
                 : "";
 
             return new PolaroidPrinterConfig
@@ -974,7 +974,7 @@ public static class PolaroidPrinterNative
     }
 }
 '@
-[PolaroidPrinterNative]::Configure($env:POLAROID_PRINTER_NAME, [bool]::Parse($env:POLAROID_SHOW_DIALOG), $env:POLAROID_OWNER_HWND) | ConvertTo-Json -Compress\`
+[PolaroidPrinterNative]::Configure($env:POLAROID_PRINTER_NAME, [bool]::Parse($env:POLAROID_SHOW_DIALOG), $env:POLAROID_OWNER_HWND) | ConvertTo-Json -Compress`
 
   const output = await new Promise<string>((resolve, reject) => {
     execFile('powershell.exe', ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-Command', script], {
