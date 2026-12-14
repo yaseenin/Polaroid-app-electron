@@ -445,6 +445,7 @@ export function IDCardStudio({ photos, settingsByPhoto, cropAppliedByPhoto, onCl
   const [projectName, setProjectName] = useState('Untitled ID card project')
   const [showCalibration, setShowCalibration] = useState(false)
   const [showPerspectiveCrop, setShowPerspectiveCrop] = useState(false)
+  const [bleedPreviewUrl, setBleedPreviewUrl] = useState('')
   const [recentJobs, setRecentJobs] = useState<Array<{ id: string; date: string; format: string; mode: Mode; paper: Paper; copies: number; pages: number }>>(() => { try { return JSON.parse(localStorage.getItem('polaroid-idcard-recent-jobs') || '[]') } catch { return [] } })
   useEffect(() => {
     const pendingPhotos = photos.filter(photo => !importedMainPhotoIdsRef.current.has(photo.id))
@@ -525,6 +526,17 @@ export function IDCardStudio({ photos, settingsByPhoto, cropAppliedByPhoto, onCl
   }
 
   const selected = cards.find(card => card.id === selectedId) ?? cards[0]
+  useEffect(() => {
+    let cancelled = false
+    const side = selected?.[activeSide]
+    if (!side || !(side.bleedMm ?? 0)) { setBleedPreviewUrl(''); return }
+    void makeCardCanvas(selected, activeSide, profile, cardWidth, cardHeight).then(canvas => {
+      const url = canvas.toDataURL('image/png')
+      canvas.width = 0; canvas.height = 0
+      if (!cancelled) setBleedPreviewUrl(url)
+    }).catch(() => { if (!cancelled) setBleedPreviewUrl('') })
+    return () => { cancelled = true }
+  }, [selected, activeSide, profile, cardWidth, cardHeight])
   const selectedDesign = selected ? (activeSide === 'front' ? selected.frontDesign : selected.backDesign) : emptyDesign()
   const updateDesign = (patch: Partial<CardDesign>) => { if (!selected) return; const key = activeSide === 'front' ? 'frontDesign' : 'backDesign'; updateCard(selected.id,{[key]:{...selectedDesign,...patch}} as Partial<Card>) }
   useEffect(() => { setBarcodeText(selectedDesign.barcodeText ?? '') }, [selectedId, activeSide, selectedDesign.barcodeText])
@@ -923,7 +935,7 @@ async function parseXlsx(file: File): Promise<Array<{filename:string;name:string
             </g>
           </svg>
           <div className="idcard-sheet-offsets">Array position: X {arrayOffsetX.toFixed(1)} mm · Y {arrayOffsetY.toFixed(1)} mm <button onClick={()=>{setArrayOffsetX(0);setArrayOffsetY(0)}}>Reset position</button></div>
-        </div> : <div className="idcard-card-preview">{selected?.[activeSide] ? <img src={selected[activeSide]!.dataUrl} style={{transform:'translate('+selected[activeSide]!.panX*8+'%, '+selected[activeSide]!.panY*8+'%) rotate('+selected[activeSide]!.rotation+'deg) scale('+selected[activeSide]!.zoom+')'}}/> : <div><strong>{activeSide.toUpperCase()}</strong><span>Import an image or PDF page</span></div>}</div>}
+        </div> : <div className="idcard-card-preview">{selected?.[activeSide] ? (bleedPreviewUrl && (selected[activeSide]!.bleedMm ?? 0) > 0 ? <div className="idcard-bleed-preview"><img src={bleedPreviewUrl}/><span style={{inset:(mmPx(selected[activeSide]!.bleedMm ?? 0)/(mmPx(cardHeight)+2*mmPx(selected[activeSide]!.bleedMm ?? 0))*100)+'% '+(mmPx(selected[activeSide]!.bleedMm ?? 0)/(mmPx(cardWidth)+2*mmPx(selected[activeSide]!.bleedMm ?? 0))*100)+'%'}}/></div> : <img src={selected[activeSide]!.dataUrl} style={{transform:'translate('+selected[activeSide]!.panX*8+'%, '+selected[activeSide]!.panY*8+'%) rotate('+selected[activeSide]!.rotation+'deg) scale('+selected[activeSide]!.zoom+')'}}/>) : <div><strong>{activeSide.toUpperCase()}</strong><span>Import an image or PDF page</span></div>}</div>}
         {activePanel === "cards" && <>
         <div className="idcard-side-controls"><button disabled={!selected?.[activeSide]} onClick={()=>setShowPerspectiveCrop(true)}>Perspective crop</button><button disabled={!selected?.[activeSide]||busy} onClick={()=>void enhanceActiveSide('enhance')}>Auto enhance</button><button disabled={!selected?.[activeSide]||busy} onClick={()=>void enhanceActiveSide('shadows')}>Reduce shadows</button><button onClick={()=>sideInputRef.current?.click()}>Assign file to this card</button><button onClick={()=>inputRef.current?.click()}>Import {activeSide} as new cards</button><button disabled={!selected?.[activeSide]} onClick={()=>updateSide(activeSide,{rotation:((selected[activeSide]?.rotation??0)+90)%360})}>Rotate 90°</button><label>Zoom <input type="range" min="1" max="2.5" step="0.05" value={selected?.[activeSide]?.zoom??1} disabled={!selected?.[activeSide]} onChange={event=>updateSide(activeSide,{zoom:Number(event.target.value)})}/></label><label>Pan X <input type="range" min="-1" max="1" step="0.05" value={selected?.[activeSide]?.panX??0} disabled={!selected?.[activeSide]} onChange={event=>updateSide(activeSide,{panX:Number(event.target.value)})}/></label><label>Pan Y <input type="range" min="-1" max="1" step="0.05" value={selected?.[activeSide]?.panY??0} disabled={!selected?.[activeSide]} onChange={event=>updateSide(activeSide,{panY:Number(event.target.value)})}/></label><button disabled={!selected?.[activeSide]} onClick={()=>updateCard(selected.id,{[activeSide]:null})}>Clear side</button><label>Bleed mm <input type="number" min="0" max="10" step="0.1" value={selected?.[activeSide]?.bleedMm??0} disabled={!selected?.[activeSide]} onChange={event=>selected&&updateSide(activeSide,{bleedMm:clamp(Number(event.target.value)||0,0,10)})}/></label><label>Edge extension <select value={selected?.[activeSide]?.bleedMode??'content-aware'} disabled={!selected?.[activeSide]} onChange={event=>updateSide(activeSide,{bleedMode:event.target.value as NonNullable<Side['bleedMode']>})}><option value="content-aware">Content-aware</option><option value="mirror">Mirror</option><option value="stretch">Edge stretch</option></select></label></div>
         <div className="idcard-properties"><label>Card name<input value={selected?.name??''} onChange={event=>selected&&updateCard(selected.id,{name:event.target.value})}/></label><label>Copies<input type="number" min="1" max="500" value={selected?.quantity??1} onChange={event=>updateQuantity(Number(event.target.value))}/></label><label>Notes<input value={selected?.notes??''} onChange={event=>selected&&updateCard(selected.id,{notes:event.target.value})}/></label></div>
