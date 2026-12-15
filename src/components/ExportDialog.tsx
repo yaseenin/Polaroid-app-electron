@@ -340,7 +340,7 @@ export function ExportDialog({
                 />
               </div>
 
-              <div className="toggle-row">
+              <div className="toggle-row job-card-toggle">
                 <label>Auto rotation</label>
                 <input title="Auto rotate images" type="checkbox" checked={autoRotate} onChange={(event) => onAutoRotateChange(event.target.checked)} />
               </div>
@@ -356,7 +356,7 @@ export function ExportDialog({
                 />
               </div>
 
-              <div className="toggle-row">
+              <div className="toggle-row job-card-toggle">
                 <label>Fill background with blur</label>
                 <input title="Fill background with blurred image" type="checkbox" checked={fillBlur} onChange={(event) => onFillBlurChange(event.target.checked)} />
               </div>
