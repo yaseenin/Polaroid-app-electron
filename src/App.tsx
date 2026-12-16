@@ -14,6 +14,8 @@ import resetIcon from '../assets/reset.png'
 import importIcon from '../assets/import.png'
 import cropIcon from '../assets/crop.png'
 import polaroidIcon from '../assets/polaroid.png'
+import idIcon from '../assets/id.png'
+import passportIcon from '../assets/passport.png'
 import imposeIcon from '../assets/impose.png'
 import collageIcon from '../assets/collage.png'
 import deleteIcon from '../assets/delete.png'
@@ -27,6 +29,7 @@ import {
   createExportJobCardQr,
   getSheetCell,
   getSheetGridDimensions,
+  getSheetPhotoRange,
   renderSheet,
   type AdjustmentSettings,
   type ExportFillOrder,
@@ -1442,6 +1445,7 @@ function App() {
       const maxImagesPerPage = layout.cols * layout.rows
       const minimumPages = Math.ceil(photos.length / maxImagesPerPage)
       const pageCount = Math.min(photos.length, Math.max(minimumPages, exportPageCount))
+      const fillToCapacity = exportPageCount <= minimumPages
       // PDF pages use JPEG: embedding is a straight copy (PNG must be decoded) and the file stays far smaller.
       const mime = exportFormat === 'png' ? 'image/png' : exportFormat === 'webp' ? 'image/webp' : 'image/jpeg'
       const fileName = `${PRESETS[preset].label.toLowerCase().replace(/\s+/g, '-')}-sheet-${formatDateTimeForFilename(processedAt)}.${exportFormat}`
@@ -1450,8 +1454,13 @@ function App() {
       if (exportFormat === 'pdf' && bridge?.saveExport) {
         const pdfPages: SheetPagePayload[] = []
         for (let pageIndex = 0; pageIndex < pageCount; pageIndex += 1) {
-          const startIndex = Math.floor(pageIndex * photos.length / pageCount)
-          const endIndex = Math.floor((pageIndex + 1) * photos.length / pageCount)
+          const { start: startIndex, end: endIndex } = getSheetPhotoRange(
+            pageIndex,
+            photos.length,
+            pageCount,
+            maxImagesPerPage,
+            fillToCapacity,
+          )
           const pageCapacity = endIndex - startIndex
           setStatus(`Processing page ${pageIndex + 1} of ${pageCount}…`)
           const pageImages = await buildExportPageCards(startIndex, pageCapacity, photoW, photoH)
@@ -1494,8 +1503,13 @@ function App() {
 
       const buffers: ArrayBuffer[] = []
       for (let pageIndex = 0; pageIndex < pageCount; pageIndex += 1) {
-        const startIndex = Math.floor(pageIndex * photos.length / pageCount)
-        const endIndex = Math.floor((pageIndex + 1) * photos.length / pageCount)
+        const { start: startIndex, end: endIndex } = getSheetPhotoRange(
+          pageIndex,
+          photos.length,
+          pageCount,
+          maxImagesPerPage,
+          fillToCapacity,
+        )
         const pageCapacity = endIndex - startIndex
         setStatus(`Processing page ${pageIndex + 1} of ${pageCount}…`)
         const pageImages = await buildExportPageCards(startIndex, pageCapacity, photoW, photoH)
@@ -1584,10 +1598,16 @@ function App() {
       const maxImagesPerPage = layout.cols * layout.rows
       const minimumPages = Math.ceil(photos.length / maxImagesPerPage)
       const pageCount = Math.min(photos.length, Math.max(minimumPages, exportPageCount))
+      const fillToCapacity = exportPageCount <= minimumPages
       const pages: SheetPagePayload[] = []
       for (let pageIndex = 0; pageIndex < pageCount; pageIndex += 1) {
-        const startIndex = Math.floor(pageIndex * photos.length / pageCount)
-        const endIndex = Math.floor((pageIndex + 1) * photos.length / pageCount)
+        const { start: startIndex, end: endIndex } = getSheetPhotoRange(
+          pageIndex,
+          photos.length,
+          pageCount,
+          maxImagesPerPage,
+          fillToCapacity,
+        )
         const pageCapacity = endIndex - startIndex
         setStatus(`Preparing print page ${pageIndex + 1} of ${pageCount}…`)
         const pageImages = await buildExportPageCards(startIndex, pageCapacity, photoW, photoH)
@@ -1947,10 +1967,10 @@ function App() {
                 <img className="tool-icon" src={polaroidIcon} alt="" />
               </button>
               <button title="Passport & Visa Studio" className="tool-button" aria-label="Passport & Visa Studio" onClick={() => setShowPassportStudio(true)}>
-                <span className="passport-tool-glyph">ID</span>
+                <img className="tool-icon" src={passportIcon} alt="" />
               </button>
               <button title="ID Card Studio" className="tool-button" aria-label="ID Card Studio" onClick={() => setShowIDCardStudio(true)}>
-                <span className="passport-tool-glyph">CARD</span>
+                <img className="tool-icon" src={idIcon} alt="" />
               </button>
               <button title="Imposition Builder" className="tool-button" aria-label="Imposition Builder" onClick={handleImpositionBuilder}>
                 <img className="tool-icon" src={imposeIcon} alt="" />

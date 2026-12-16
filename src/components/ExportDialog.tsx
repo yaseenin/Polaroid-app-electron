@@ -6,6 +6,7 @@ import {
   drawExportJobCard,
   getSheetCell,
   getSheetGridDimensions,
+  getSheetPhotoRange,
   renderSheet,
   type ExportFillOrder,
   type PaperSizeKey,
@@ -144,8 +145,13 @@ export function ExportDialog({
   const minimumPages = Math.max(1, Math.ceil(photos.length / maxImagesPerPage))
   const totalPages = Math.max(1, Math.min(Math.max(1, photos.length), Math.max(minimumPages, pageCount)))
   const currentPage = Math.min(previewPage, totalPages - 1)
-  const currentStart = Math.floor(currentPage * photos.length / totalPages)
-  const currentEnd = Math.floor((currentPage + 1) * photos.length / totalPages)
+  const { start: currentStart, end: currentEnd } = getSheetPhotoRange(
+    currentPage,
+    photos.length,
+    totalPages,
+    maxImagesPerPage,
+    pageCount <= minimumPages,
+  )
   const photosOnCurrentSheet = currentEnd - currentStart
 
   useEffect(() => {
@@ -173,8 +179,13 @@ export function ExportDialog({
     const render = async () => {
       const cards: HTMLCanvasElement[] = []
       try {
-        const startIndex = Math.floor(currentPage * previewPhotos.length / totalPages)
-        const endIndex = Math.floor((currentPage + 1) * previewPhotos.length / totalPages)
+        const { start: startIndex, end: endIndex } = getSheetPhotoRange(
+          currentPage,
+          previewPhotos.length,
+          totalPages,
+          maxImagesPerPage,
+          pageCount <= minimumPages,
+        )
         const pagePhotos = previewPhotos.slice(startIndex, endIndex)
         const pageReceivedAt = pagePhotos.map((photo) => photo.receivedAt)
         const base = PRESETS[preset]

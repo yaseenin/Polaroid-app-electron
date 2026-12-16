@@ -1,11 +1,11 @@
-import { useEffect, useMemo, useRef, useState, type ChangeEvent, type MouseEvent, type PointerEvent } from 'react'
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ChangeEvent, type MouseEvent, type PointerEvent } from 'react'
 import type { Photo } from '../types'
 import type { AdjustmentSettings } from '../engine/polaroidEngine'
 import { NEUTRAL_SETTINGS } from '../lib/editorConstants'
 import { renderProcessedImageAsync } from '../engine/renderProcessed'
 import { getBridge, type SheetPagePayload } from '../lib/bridge'
 import { detectPupilCenters, type PupilCenters } from '../lib/passportFaceDetection'
-import { composePhotoWithBackground, createPersonMask } from '../lib/passportBackgroundRemoval'
+import { composePhotoWithBackground, createPersonMask, eraseConnectedColorFromMask } from '../lib/passportBackgroundRemoval'
 import './PassportStudio.css'
 
 const PRESETS = [
@@ -87,14 +87,14 @@ function layoutFor(pw:number, ph:number, fw:number, fh:number, count:number, mar
   return {cols, rows, capacity, pages, positions, gapX, gapY}
 }
 
-function createPhotoCanvas(photo:Photo,fw:number,fh:number,settings:AdjustmentSettings,zoom=1,pan={x:0,y:0},mask?:HTMLCanvasElement,backgroundColor='#ffffff',edgeSoftness=0):Promise<HTMLCanvasElement> {
+function createPhotoCanvas(photo:Photo,fw:number,fh:number,settings:AdjustmentSettings,zoom=1,pan={x:0,y:0},mask?:HTMLCanvasElement,backgroundColor='#ffffff',edgeSoftness=0,maskContraction=0):Promise<HTMLCanvasElement> {
   return new Promise((resolve,reject)=>{
     const img=new Image();img.decoding='async'
     img.onload=async()=>{
       let processed:HTMLCanvasElement|null=null
       try{
         processed=await renderProcessedImageAsync(img,settings,{channel:'export'})
-        const composed=composePhotoWithBackground(processed,mask,backgroundColor,edgeSoftness)
+        const composed=composePhotoWithBackground(processed,mask,backgroundColor,edgeSoftness,maskContraction)
         const canvas=document.createElement('canvas');canvas.width=px(fw);canvas.height=px(fh)
         const ctx=canvas.getContext('2d')
         if(!ctx){reject(new Error('Unable to prepare photo '+photo.name));return}
@@ -159,6 +159,7 @@ function drawEdgeToEdgeTicks(ctx:CanvasRenderingContext2D,positions:Array<{x:num
 
 export function PassportStudio({photos,settingsByPhoto,onAddPhotos,onClose}:{photos:Photo[];settingsByPhoto:Record<number,AdjustmentSettings>;onAddPhotos:(files:File[])=>void;onClose:()=>void}) {
   const fileRef=useRef<HTMLInputElement>(null)
+  const cropStageRef=useRef<HTMLDivElement>(null)
   const cropRef=useRef<HTMLCanvasElement>(null)
   const sheetRef=useRef<HTMLCanvasElement>(null)
   const dragRef=useRef<{id:number;x:number;y:number;pan:{x:number;y:number}}|null>(null)
@@ -185,14 +186,19 @@ export function PassportStudio({photos,settingsByPhoto,onAddPhotos,onClose}:{pho
   const [manualPupilSelection,setManualPupilSelection]=useState(false)
   const [manualPupilPoints,setManualPupilPoints]=useState<Array<{x:number;y:number}>>([])
   const [image,setImage]=useState<HTMLImageElement|null>(null)
+  const [cropFrameSize,setCropFrameSize]=useState<{width:number;height:number}|null>(null)
   const [processedImage,setProcessedImage]=useState<HTMLCanvasElement|null>(null)
   const [backgroundMasks,setBackgroundMasks]=useState<Map<number,HTMLCanvasElement>>(new Map())
   const [backgroundHistory,setBackgroundHistory]=useState<Map<number,HTMLCanvasElement[]>>(new Map())
   const [backgroundBusy,setBackgroundBusy]=useState(false)
   const [backgroundColor,setBackgroundColor]=useState('#ffffff')
   const [edgeSoftness,setEdgeSoftness]=useState(1)
+  const [maskContraction,setMaskContraction]=useState(0)
   const [maskBrushMode,setMaskBrushMode]=useState<'restore'|'erase'|null>(null)
   const [maskBrushSize,setMaskBrushSize]=useState(35)
+  const [maskBrushCursor,setMaskBrushCursor]=useState<{x:number;y:number}|null>(null)
+  const [maskBucketMode,setMaskBucketMode]=useState(false)
+  const [maskColorTolerance,setMaskColorTolerance]=useState(32)
   const [loading,setLoading]=useState(false)
   const [busy,setBusy]=useState(false)
   const [status,setStatus]=useState('Choose a photo to begin.')
@@ -242,6 +248,24 @@ export function PassportStudio({photos,settingsByPhoto,onAddPhotos,onClose}:{pho
   const positionsForPage=(pageIndex:number)=>(layout.positions[pageIndex]??[]).map((pos,index)=>customSheetPositions[pageIndex*layout.capacity+index]??pos)
   const ratio=validSize?fw/fh:35/45
   const visibleCrop=image?cropRect(image.naturalWidth,image.naturalHeight,ratio,zoom,pan):null
+  const brushCursorDiameter=visibleCrop&&cropFrameSize?maskBrushSize*cropFrameSize.width/visibleCrop.w:0
+
+  useLayoutEffect(()=>{
+    const stage=cropStageRef.current
+    if(!stage||!validSize){setCropFrameSize(null);return}
+    const updateSize=()=>{
+      const availableWidth=Math.max(0,Math.min(420,stage.clientWidth-36))
+      const availableHeight=Math.max(0,stage.clientHeight-36)
+      const scale=Math.min(availableWidth/fw,availableHeight/fh)
+      if(!Number.isFinite(scale)||scale<=0)return
+      const next={width:fw*scale,height:fh*scale}
+      setCropFrameSize(current=>current&&Math.abs(current.width-next.width)<.5&&Math.abs(current.height-next.height)<.5?current:next)
+    }
+    updateSize()
+    const observer=new ResizeObserver(updateSize)
+    observer.observe(stage)
+    return()=>observer.disconnect()
+  },[fw,fh,validSize])
 
   useEffect(()=>{
     setCustomSheetPositions({})
@@ -267,6 +291,8 @@ export function PassportStudio({photos,settingsByPhoto,onAddPhotos,onClose}:{pho
       dragRef.current=null
       maskBrushRef.current=null
       setMaskBrushMode(null)
+      setMaskBucketMode(false)
+      setMaskBrushCursor(null)
       setManualPupilSelection(false)
       setManualPupilPoints([])
       const saved=photoId===null?undefined:cropSettings[photoId]
@@ -293,11 +319,11 @@ export function PassportStudio({photos,settingsByPhoto,onAddPhotos,onClose}:{pho
   useEffect(()=>{
     if(!validSize)return
     let cancelled=false
-    Promise.all(photos.map(async p=>[p.id,await createPhotoCanvas(p,fw,fh,settingsByPhoto[p.id]??NEUTRAL_SETTINGS,cropSettings[p.id]?.zoom??1,cropSettings[p.id]?.pan??{x:0,y:0},backgroundMasks.get(p.id),backgroundColor,edgeSoftness)] as const))
+    Promise.all(photos.map(async p=>[p.id,await createPhotoCanvas(p,fw,fh,settingsByPhoto[p.id]??NEUTRAL_SETTINGS,cropSettings[p.id]?.zoom??1,cropSettings[p.id]?.pan??{x:0,y:0},backgroundMasks.get(p.id),backgroundColor,edgeSoftness,maskContraction)] as const))
       .then(entries=>{if(!cancelled)setPhotoCanvases(new Map(entries))})
       .catch(error=>{if(!cancelled)setStatus(error instanceof Error?error.message:'Unable to prepare imported photos.')})
     return()=>{cancelled=true}
-  },[photos,fw,fh,validSize,cropSettings,settingsByPhoto,backgroundMasks,backgroundColor,edgeSoftness])
+  },[photos,fw,fh,validSize,cropSettings,settingsByPhoto,backgroundMasks,backgroundColor,edgeSoftness,maskContraction])
 
   useEffect(()=>{
     if(!image){setProcessedImage(null);return}
@@ -315,13 +341,13 @@ export function PassportStudio({photos,settingsByPhoto,onAddPhotos,onClose}:{pho
     if(!canvas||!image||!processedImage||!validSize)return
     canvas.width=px(fw);canvas.height=px(fh)
     const ctx=canvas.getContext('2d');if(!ctx)return
-    const composed=composePhotoWithBackground(processedImage,photoId===null?undefined:backgroundMasks.get(photoId),backgroundColor,edgeSoftness)
+    const composed=composePhotoWithBackground(processedImage,photoId===null?undefined:backgroundMasks.get(photoId),backgroundColor,edgeSoftness,maskContraction)
     ctx.fillStyle=backgroundColor==='transparent'?'#ffffff':backgroundColor;ctx.fillRect(0,0,canvas.width,canvas.height)
     const r=cropRect(image.naturalWidth,image.naturalHeight,ratio,zoom,pan)
     ctx.imageSmoothingEnabled=true;ctx.imageSmoothingQuality='high'
     ctx.drawImage(composed,r.x,r.y,r.w,r.h,0,0,canvas.width,canvas.height)
     composed.width=0;composed.height=0
-  },[image,processedImage,photoId,backgroundMasks,backgroundColor,edgeSoftness,fw,fh,ratio,zoom,pan,validSize])
+  },[image,processedImage,photoId,backgroundMasks,backgroundColor,edgeSoftness,maskContraction,fw,fh,ratio,zoom,pan,validSize])
 
   useEffect(()=>{
     const canvas=sheetRef.current,photoCanvas=cropRef.current
@@ -354,6 +380,8 @@ export function PassportStudio({photos,settingsByPhoto,onAddPhotos,onClose}:{pho
       setBackgroundMasks(current=>new Map(current).set(sourcePhotoId,mask))
       setBackgroundHistory(current=>{const next=new Map(current);next.delete(sourcePhotoId);return next})
       setMaskBrushMode(null)
+      setMaskBucketMode(false)
+      setMaskBrushCursor(null)
       setStatus('Background removed. Choose a background colour or refine the mask.')
     }catch(error){
       setStatus(error instanceof Error?error.message:'Unable to remove the background.')
@@ -364,6 +392,8 @@ export function PassportStudio({photos,settingsByPhoto,onAddPhotos,onClose}:{pho
     setBackgroundMasks(current=>{const next=new Map(current);next.delete(photoId);return next})
     setBackgroundHistory(current=>{const next=new Map(current);next.delete(photoId);return next})
     setMaskBrushMode(null)
+    setMaskBucketMode(false)
+    setMaskBrushCursor(null)
     setStatus('Original photo background restored.')
   }
   const undoMaskBrush=()=>{
@@ -375,13 +405,39 @@ export function PassportStudio({photos,settingsByPhoto,onAddPhotos,onClose}:{pho
     setBackgroundHistory(current=>{const next=new Map(current);next.set(photoId,history.slice(0,-1));return next})
     setStatus('Last mask-brush stroke undone.')
   }
+  const getMaskBrushPosition=(event:PointerEvent<HTMLDivElement>)=>{
+    if(!visibleCrop)return null
+    const bounds=event.currentTarget.getBoundingClientRect()
+    const xRatio=Math.max(0,Math.min(1,(event.clientX-bounds.left)/Math.max(1,bounds.width)))
+    const yRatio=Math.max(0,Math.min(1,(event.clientY-bounds.top)/Math.max(1,bounds.height)))
+    return {xRatio,yRatio,x:visibleCrop.x+xRatio*visibleCrop.w,y:visibleCrop.y+yRatio*visibleCrop.h}
+  }
+  const saveMaskHistory=(sourcePhotoId:number,mask:HTMLCanvasElement)=>{
+    const snapshot=document.createElement('canvas')
+    snapshot.width=mask.width
+    snapshot.height=mask.height
+    snapshot.getContext('2d')?.drawImage(mask,0,0)
+    setBackgroundHistory(current=>{const next=new Map(current);next.set(sourcePhotoId,[...(next.get(sourcePhotoId)??[]),snapshot].slice(-20));return next})
+  }
+  const eraseColorFillAt=(event:PointerEvent<HTMLDivElement>)=>{
+    if(!image||photoId===null)return
+    const position=getMaskBrushPosition(event)
+    const mask=backgroundMasks.get(photoId)
+    if(!position||!mask)return
+    saveMaskHistory(photoId,mask)
+    try{
+      eraseConnectedColorFromMask(image,mask,position.x,position.y,maskColorTolerance)
+      setBackgroundMasks(current=>new Map(current))
+      setStatus('Connected color region erased. Undo the last stroke to restore it.')
+    }catch(error){
+      setStatus(error instanceof Error?error.message:'Unable to erase the color region.')
+    }
+  }
   const brushMaskAt=(event:PointerEvent<HTMLDivElement>,continueStroke:boolean)=>{
     const active=maskBrushRef.current
     const mask=active?backgroundMasks.get(active.photoId):undefined
-    if(!active||!mask||!visibleCrop)return
-    const bounds=event.currentTarget.getBoundingClientRect()
-    const x=visibleCrop.x+Math.max(0,Math.min(1,(event.clientX-bounds.left)/Math.max(1,bounds.width)))*visibleCrop.w
-    const y=visibleCrop.y+Math.max(0,Math.min(1,(event.clientY-bounds.top)/Math.max(1,bounds.height)))*visibleCrop.h
+    const position=getMaskBrushPosition(event)
+    if(!active||!mask||!position)return
     const context=mask.getContext('2d')
     if(!context)return
     context.save()
@@ -392,11 +448,11 @@ export function PassportStudio({photos,settingsByPhoto,onAddPhotos,onClose}:{pho
     context.lineCap='round'
     context.lineJoin='round'
     context.beginPath()
-    if(continueStroke){context.moveTo(active.lastX,active.lastY);context.lineTo(x,y)}
-    else{context.moveTo(x,y);context.lineTo(x+.01,y)}
+    if(continueStroke){context.moveTo(active.lastX,active.lastY);context.lineTo(position.x,position.y)}
+    else{context.moveTo(position.x,position.y);context.lineTo(position.x+.01,position.y)}
     context.stroke()
     context.restore()
-    active.lastX=x;active.lastY=y
+    active.lastX=position.x;active.lastY=position.y
   }
   const updateActiveCrop=(nextZoom:number,nextPan:{x:number;y:number})=>{
     setZoom(nextZoom)
@@ -467,16 +523,18 @@ export function PassportStudio({photos,settingsByPhoto,onAddPhotos,onClose}:{pho
   const onFiles=(event:ChangeEvent<HTMLInputElement>)=>{onAddPhotos(Array.from(event.target.files??[]));event.target.value=''}
   const pointerDown=(event:PointerEvent<HTMLDivElement>)=>{
     if(!image||manualPupilSelection)return
+    if(maskBucketMode&&photoId!==null&&backgroundMasks.has(photoId)){
+      eraseColorFillAt(event)
+      return
+    }
     if(maskBrushMode&&photoId!==null&&backgroundMasks.has(photoId)){
+      const position=getMaskBrushPosition(event)
+      if(!position)return
       event.currentTarget.setPointerCapture(event.pointerId)
       const mask=backgroundMasks.get(photoId)!
-      const snapshot=document.createElement('canvas');snapshot.width=mask.width;snapshot.height=mask.height
-      snapshot.getContext('2d')?.drawImage(mask,0,0)
-      setBackgroundHistory(current=>{const next=new Map(current);next.set(photoId,[...(next.get(photoId)??[]),snapshot].slice(-20));return next})
-      const bounds=event.currentTarget.getBoundingClientRect()
-      const x=visibleCrop!.x+Math.max(0,Math.min(1,(event.clientX-bounds.left)/Math.max(1,bounds.width)))*visibleCrop!.w
-      const y=visibleCrop!.y+Math.max(0,Math.min(1,(event.clientY-bounds.top)/Math.max(1,bounds.height)))*visibleCrop!.h
-      maskBrushRef.current={pointerId:event.pointerId,photoId,lastX:x,lastY:y}
+      saveMaskHistory(photoId,mask)
+      setMaskBrushCursor({x:position.xRatio,y:position.yRatio})
+      maskBrushRef.current={pointerId:event.pointerId,photoId,lastX:position.x,lastY:position.y}
       brushMaskAt(event,false)
       return
     }
@@ -484,6 +542,12 @@ export function PassportStudio({photos,settingsByPhoto,onAddPhotos,onClose}:{pho
     dragRef.current={id:event.pointerId,x:event.clientX,y:event.clientY,pan}
   }
   const pointerMove=(event:PointerEvent<HTMLDivElement>)=>{
+    if(maskBrushMode&&photoId!==null&&backgroundMasks.has(photoId)){
+      const position=getMaskBrushPosition(event)
+      setMaskBrushCursor(position?{x:position.xRatio,y:position.yRatio}:null)
+    }else if(!maskBrushRef.current){
+      setMaskBrushCursor(null)
+    }
     if(maskBrushRef.current?.pointerId===event.pointerId){brushMaskAt(event,true);return}
     const d=dragRef.current;if(!d||d.id!==event.pointerId)return
     const b=event.currentTarget.getBoundingClientRect()
@@ -677,12 +741,6 @@ export function PassportStudio({photos,settingsByPhoto,onAddPhotos,onClose}:{pho
           <div className="passport-guidance"><strong>Photo guidance</strong><p>{preset?.note??'Enter the exact dimensions required by the issuing authority.'}</p>{preset&&<a href={preset.source} target="_blank" rel="noreferrer">Official requirements ↗</a>}</div>
         </section>
         <section><h2><span>02</span> Crop &amp; position</h2><div className="passport-pupil-tools"><div className="passport-zoom-label"><label htmlFor="passport-pupil-distance">Pupil-to-pupil distance</label><output>{pupilTargetMm.toFixed(1)} mm</output></div><input id="passport-pupil-distance" type="range" min="5" max="20" step=".5" value={pupilTargetMm} onChange={e=>{const value=Number(e.target.value);if(photoId!==null)setPupilTargets(current=>({...current,[photoId]:value}));if(pupilPoints&&photoId!==null)applyPupilDistance(pupilPoints,value)}}/><button className="passport-secondary" disabled={!image||detectingPupils||!validSize} onClick={()=>void autoAlignPupils()}>{detectingPupils?"Detecting eyes…":"Detect pupils & auto-align"}</button><p className="passport-help">10 mm default. Face detection locates the eyes; OpenCV estimates pupil centres. Results depend on lighting, eye visibility and glasses.</p>{manualPupilSelection&&<div className="passport-manual-prompt"><strong>Select pupils on the photo</strong><p>Click the centre of the first pupil, then the centre of the second pupil.</p><button className="passport-secondary" onClick={()=>{setManualPupilSelection(false);setManualPupilPoints([]);setStatus('Manual pupil selection canceled.')}}>Cancel manual selection</button></div>}{pupilPoints&&<button className="passport-secondary" onClick={()=>{if(photoId!==null)setPupilPointsByPhoto(current=>{const next={...current};delete next[photoId];return next});setManualPupilPoints([]);setManualPupilSelection(true);setStatus('Click the centre of the first pupil, then the second pupil.')}}>Select pupils manually / adjust points</button>}</div><div className="passport-zoom-label"><label htmlFor="passport-zoom">Zoom</label><output>{zoom.toFixed(2)}×</output></div><input id="passport-zoom" type="range" min="1" max="3" step=".01" value={zoom} onChange={e=>updateActiveCrop(Number(e.target.value),pan)}/><p className="passport-help">Drag the photo to reposition it. The crop keeps the selected physical aspect ratio.</p><button className="passport-link" onClick={()=>updateActiveCrop(1,{x:0,y:0})}>Reset crop position</button></section>
-      </aside>
-      <main className="passport-photo">
-        <div className="passport-panel-title"><div><h2>Photo preparation</h2><p>Crop preview · Manual face positioning</p></div>{image&&<span className="passport-loaded">● Photo loaded</span>}</div>
-        <div className="passport-crop-stage">
-          {loading?<div className="passport-empty">Loading photo…</div>:image?<div className="passport-crop-frame" style={{aspectRatio:String(fw)+' / '+String(fh),cursor:manualPupilSelection||maskBrushMode?'crosshair':undefined}} onPointerDown={pointerDown} onPointerMove={pointerMove} onPointerUp={pointerUp} onPointerCancel={pointerUp} onClick={selectManualPupil}><canvas ref={cropRef}/>{visibleCrop&&manualPupilPoints.map((point,index)=><span key={index} className="passport-pupil-marker" style={{left:((point.x-visibleCrop.x)/visibleCrop.w*100)+'%',top:((point.y-visibleCrop.y)/visibleCrop.h*100)+'%'}}>{index+1}</span>)}<div className="passport-guides"><i/><i/><b/><b/></div></div>:<div className="passport-empty"><strong>Choose a photo to get started</strong><p>Import a portrait or select one from your existing photo library.</p><button className="passport-primary" onClick={()=>fileRef.current?.click()}>Import photo</button></div>}
-        </div>
         <section className="passport-background-tools">
           <h2><span>03</span> Background removal</h2>
           <button className="passport-primary" disabled={!image||backgroundBusy} onClick={()=>void removeActiveBackground()}>{backgroundBusy?'Removing background…':'Remove background'}</button>
@@ -697,14 +755,62 @@ export function PassportStudio({photos,settingsByPhoto,onAddPhotos,onClose}:{pho
             <label>Edge softness <output>{edgeSoftness.toFixed(1)} px</output><input type="range" min="0" max="6" step=".5" value={edgeSoftness} onChange={e=>setEdgeSoftness(Number(e.target.value))}/></label>
             <div className="passport-mask-brush">
               <strong>Mask refinement</strong>
-              <div><button type="button" className={maskBrushMode==='restore'?'passport-primary':'passport-secondary'} onClick={()=>setMaskBrushMode(maskBrushMode==='restore'?null:'restore')}>Restore subject</button><button type="button" className={maskBrushMode==='erase'?'passport-primary':'passport-secondary'} onClick={()=>setMaskBrushMode(maskBrushMode==='erase'?null:'erase')}>Erase subject</button></div>
+              <div>
+                <button type="button" className={maskBrushMode==='restore'?'passport-primary':'passport-secondary'} onClick={()=>{setMaskBucketMode(false);setMaskBrushCursor(null);setMaskBrushMode(maskBrushMode==='restore'?null:'restore')}}>Restore subject</button>
+                <button type="button" className={maskBrushMode==='erase'?'passport-primary':'passport-secondary'} onClick={()=>{setMaskBucketMode(false);setMaskBrushCursor(null);setMaskBrushMode(maskBrushMode==='erase'?null:'erase')}}>Erase subject</button>
+                <button type="button" className={maskBucketMode?'passport-primary':'passport-secondary'} onClick={()=>{setMaskBrushMode(null);setMaskBrushCursor(null);setMaskBucketMode(current=>!current)}}>Bucket erase</button>
+              </div>
               <label>Brush size <output>{maskBrushSize} px</output><input type="range" min="5" max="150" step="1" value={maskBrushSize} onChange={e=>setMaskBrushSize(Number(e.target.value))}/></label>
+              {maskBucketMode&&<label>Color tolerance <output>{maskColorTolerance}</output><input type="range" min="0" max="100" step="1" value={maskColorTolerance} onChange={e=>setMaskColorTolerance(Number(e.target.value))}/></label>}
+              <label>Mask contraction <output>{maskContraction} px</output><input type="range" min="0" max="10" step="1" value={maskContraction} onChange={e=>setMaskContraction(Number(e.target.value))}/></label>
               <button type="button" className="passport-secondary" disabled={!(backgroundHistory.get(photoId??-1)?.length)} onClick={undoMaskBrush}>Undo last stroke</button>
-              <p className="passport-help">{maskBrushMode?'Paint directly on the photo. '+(maskBrushMode==='restore'?'Restore missed subject areas.':'Erase leftover background areas.'):'Choose Restore or Erase to refine the selection.'}</p>
+              <p className="passport-help">{maskBucketMode?'Click a color to erase its connected region. Increase tolerance to include nearby shades.':maskBrushMode?'Paint directly on the photo. '+(maskBrushMode==='restore'?'Restore missed subject areas.':'Erase leftover background areas.'):'Choose a brush or bucket erase to refine the selection. Contract the mask to remove background fringe.'}</p>
             </div>
           </>}
           <p className="passport-help">Runs locally on this device. Your original photo is preserved. The edited background is included in the sheet, PDF, PNG and print preview.</p>
         </section>
+      </aside>
+      <main className="passport-photo">
+        <div className="passport-panel-title"><div><h2>Photo preparation</h2><p>Crop preview · Manual face positioning</p></div>{image&&<span className="passport-loaded">● Photo loaded</span>}</div>
+        <div className="passport-crop-stage" ref={cropStageRef}>
+          {loading ? (
+            <div className="passport-empty">Loading photo…</div>
+          ) : image ? (
+            <div
+              className="passport-crop-frame"
+              style={{
+                width: cropFrameSize ? `${cropFrameSize.width}px` : undefined,
+                height: cropFrameSize ? `${cropFrameSize.height}px` : undefined,
+                aspectRatio: `${fw} / ${fh}`,
+                cursor: manualPupilSelection || maskBrushMode || maskBucketMode ? 'crosshair' : undefined,
+              }}
+              onPointerDown={pointerDown}
+              onPointerMove={pointerMove}
+              onPointerUp={pointerUp}
+              onPointerCancel={pointerUp}
+              onPointerLeave={() => setMaskBrushCursor(null)}
+              onClick={selectManualPupil}
+            >
+              <canvas ref={cropRef}/>
+              {visibleCrop&&manualPupilPoints.map((point,index)=><span key={index} className="passport-pupil-marker" style={{left:((point.x-visibleCrop.x)/visibleCrop.w*100)+'%',top:((point.y-visibleCrop.y)/visibleCrop.h*100)+'%'}}>{index+1}</span>)}
+              {maskBrushMode&&photoId!==null&&backgroundMasks.has(photoId)&&maskBrushCursor&&brushCursorDiameter>0&&(
+                <span
+                  aria-hidden="true"
+                  className="passport-mask-brush-cursor"
+                  style={{
+                    left: `${maskBrushCursor.x*100}%`,
+                    top: `${maskBrushCursor.y*100}%`,
+                    width: `${brushCursorDiameter}px`,
+                    height: `${brushCursorDiameter}px`,
+                  }}
+                />
+              )}
+              <div className="passport-guides"><i/><i/><b/><b/></div>
+            </div>
+          ) : (
+            <div className="passport-empty"><strong>Choose a photo to get started</strong><p>Import a portrait or select one from your existing photo library.</p><button className="passport-primary" onClick={()=>fileRef.current?.click()}>Import photo</button></div>
+          )}
+        </div>
         <div className="passport-photo-meta"><span>{photo?.name??'No photo selected'}</span><span>{validSize?fw+' × '+fh+' mm · 300 DPI output':'Enter valid dimensions'}</span></div>
         <p className="passport-disclaimer">Automatic pupil alignment is an estimate, not a document-authority certification. Review the crop before printing.</p>
       </main>

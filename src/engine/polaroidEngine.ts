@@ -282,6 +282,24 @@ export interface GridOffset {
   offsetY: number
 }
 
+export function getSheetPhotoRange(
+  pageIndex: number,
+  photoCount: number,
+  pageCount: number,
+  pageCapacity: number,
+  fillToCapacity: boolean,
+): { start: number; end: number } {
+  if (fillToCapacity) {
+    const start = pageIndex * pageCapacity
+    return { start, end: Math.min(photoCount, start + pageCapacity) }
+  }
+
+  return {
+    start: Math.floor(pageIndex * photoCount / pageCount),
+    end: Math.floor((pageIndex + 1) * photoCount / pageCount),
+  }
+}
+
 export function getSheetGridDimensions(
   imageCount: number,
   layout: { cols: number; rows: number },
