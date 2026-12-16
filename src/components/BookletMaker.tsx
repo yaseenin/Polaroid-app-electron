@@ -50,6 +50,7 @@ export function BookletMaker({ onClose }: { onClose: () => void }) {
   const [spread, setSpread] = useState(0)
   const [sheetIndex, setSheetIndex] = useState(0)
   const [turning, setTurning] = useState(false)
+  const [turnDirection, setTurnDirection] = useState<-1 | 1>(1)
   const [busy, setBusy] = useState(false)
   const [status, setStatus] = useState('Import a PDF to create a saddle-stitched booklet.')
 
@@ -159,6 +160,7 @@ export function BookletMaker({ onClose }: { onClose: () => void }) {
 
   const turnPage = (direction: -1 | 1) => {
     if (turning) return
+    setTurnDirection(direction)
     setTurning(true)
     window.setTimeout(() => {
       setSpread(value => Math.max(0, Math.min(spreadCount - 1, value + direction)))
@@ -168,6 +170,8 @@ export function BookletMaker({ onClose }: { onClose: () => void }) {
 
   const leftPreview = previews[spread * 2]
   const rightPreview = previews[spread * 2 + 1]
+  const turnFront = turnDirection === 1 ? rightPreview : leftPreview
+  const turnBack = previews[Math.max(0, Math.min(pageCount - 1, (spread + turnDirection) * 2))]
   const sheetPreview = pairs[sheetIndex]
 
   return (
@@ -196,6 +200,8 @@ export function BookletMaker({ onClose }: { onClose: () => void }) {
                 <div className="booklet-spine" />
                 <div className="booklet-page booklet-left">{leftPreview ? <img src={leftPreview.image} alt={`Page ${leftPreview.number}`}/> : <span>Inside cover</span>}</div>
                 <div className="booklet-page booklet-right">{rightPreview ? <img src={rightPreview.image} alt={`Page ${rightPreview.number}`}/> : <span>Blank page</span>}</div>
+
+                {turning && turnFront && <div className={"booklet-turn-leaf " + (turnDirection === 1 ? "forward" : "backward")}><img src={turnFront.image} alt="Turning page"/><div className="booklet-turn-back">{turnBack && <img src={turnBack.image} alt="Reverse of turning page"/>}</div></div>}
                 <div className="booklet-page-thickness" />
               </div>
             </div>
@@ -205,9 +211,14 @@ export function BookletMaker({ onClose }: { onClose: () => void }) {
         ) : (
           <section className="booklet-sheet-panel">
             <div className="booklet-sheet-info"><strong>Sheet {sheetIndex + 1} of {pairs.length}</strong><span>Landscape {paperSize} · Front and back · Fold at center</span></div>
-            <div className="booklet-sheet" key={spread}>
-              <div><strong>FRONT</strong><span>{sheetPreview ? sheetPreview.front.map(n => n < pageCount ? n + 1 : 'Blank').join('  |  ') : '—'}</span></div>
-              <div><strong>BACK</strong><span>{sheetPreview ? sheetPreview.back.map(n => n < pageCount ? n + 1 : 'Blank').join('  |  ') : '—'}</span></div>
+            <div className="booklet-sheet" key={sheetIndex}>
+              {(["front", "back"] as const).map(side => <div className="booklet-sheet-side" key={side}>
+                <strong>{side.toUpperCase()}</strong>
+                <div className="booklet-sheet-pages">{(sheetPreview?.[side] ?? [-1, -1]).map((pageNumber, position) => <div className="booklet-sheet-page" key={position}>
+                  {pageNumber >= 0 && pageNumber < pageCount ? <img src={previews[pageNumber]?.image} alt={"Page " + (pageNumber + 1)}/> : <span>Blank</span>}
+                  <small>{pageNumber >= 0 && pageNumber < pageCount ? "Page " + (pageNumber + 1) : "Blank page"}</small>
+                </div>)}</div>
+              </div>)}
             </div>
             <div className="booklet-page-controls"><button onClick={() => setSheetIndex(value => Math.max(0, value - 1))} disabled={sheetIndex === 0}>‹ Previous sheet</button><span>Sheet {sheetIndex + 1} / {pairs.length}</span><button onClick={() => setSheetIndex(value => Math.min(pairs.length - 1, value + 1))} disabled={sheetIndex >= pairs.length - 1}>Next sheet ›</button></div>
           </section>
