@@ -1,4 +1,4 @@
-import { app, BrowserWindow, dialog, ipcMain, Menu, protocol, net, type MenuItemConstructorOptions } from 'electron'
+import { app, BrowserWindow, dialog, ipcMain, Menu, protocol, net, session, type MenuItemConstructorOptions } from 'electron'
 import { PDFDocument, degrees, rgb } from 'pdf-lib'
 import { execFile, spawn, spawnSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
@@ -775,6 +775,31 @@ function paperSizeFromDimensions(width: number, height: number): PrinterPaperSiz
   return null
 }
 
+function formatDriverPaperSizeName(rawName: string, width: number, height: number): string {
+  const name = rawName.trim()
+  if (!name || /^(?:unknown|custom)$/i.test(name)) {
+    return `${width} × ${height} mm`
+  }
+
+  const isJis = /^JIS(?=[A-Z]\d)/i.test(name)
+  const formatted = name
+    .replace(/^NorthAmerica/i, '')
+    .replace(/^(?:ISO|JIS)(?=[A-Z]\d)/i, '')
+  return isJis ? `${formatted} (JIS)` : formatted
+}
+
+function isDriverPaperSize(entry: unknown): entry is PrinterPaperSize {
+  if (!entry || typeof entry !== 'object') return false
+  const candidate = entry as Record<string, unknown>
+  return typeof candidate.name === 'string'
+    && typeof candidate.width === 'number'
+    && Number.isFinite(candidate.width)
+    && candidate.width > 0
+    && typeof candidate.height === 'number'
+    && Number.isFinite(candidate.height)
+    && candidate.height > 0
+}
+
 async function getDriverPaperSizes(printerName: string, printerOptions: object): Promise<PrinterPaperSize[]> {
   let candidates: string[] = []
 
@@ -798,17 +823,15 @@ async function getDriverPaperSizes(printerName: string, printerOptions: object):
     const entries = Array.isArray(parsed) ? parsed : [parsed]
     const sizes = new Map<string, PrinterPaperSize>()
     entries
-      .filter((entry): entry is { name: string; width: number; height: number } =>
-        Boolean(entry) && typeof entry === 'object' &&
-        typeof (entry as { name?: unknown }).name === 'string' &&
-        typeof (entry as { width?: unknown }).width === 'number' &&
-        typeof (entry as { height?: unknown }).height === 'number',
-      )
+      .filter(isDriverPaperSize)
       .forEach((entry) => {
         const known = paperSizeFromName(entry.name) ?? paperSizeFromDimensions(entry.width, entry.height)
         const driverName = entry.name.trim()
+        const name = driverName && !/^(?:unknown|custom)$/i.test(driverName)
+          ? formatDriverPaperSizeName(driverName, entry.width, entry.height)
+          : known?.name ?? formatDriverPaperSizeName(driverName, entry.width, entry.height)
         const size = {
-          name: driverName || known?.name || 'Custom',
+          name,
           width: Math.min(entry.width, entry.height),
           height: Math.max(entry.width, entry.height),
         }
@@ -2161,7 +2184,43 @@ function buildAppMenu() {
     },
     { role: 'viewMenu' },
     { role: 'windowMenu' },
-    { label: 'Help', submenu: [{ role: 'toggleDevTools' }] },
+    {
+      label: 'Help',
+      submenu: [
+        {
+          label: 'Clear Cache…',
+          click: async () => {
+            const confirmation = await dialog.showMessageBox({
+              type: 'question',
+              buttons: ['Clear Cache', 'Cancel'],
+              defaultId: 1,
+              cancelId: 1,
+              message: 'Clear the app cache?',
+              detail: 'This removes temporary Chromium cache files only. Projects and autosaves are not affected.',
+            })
+            if (confirmation.response !== 0) return
+
+            try {
+              await session.defaultSession.clearCache()
+              await dialog.showMessageBox({
+                type: 'info',
+                buttons: ['OK'],
+                message: 'Cache cleared.',
+              })
+            } catch (error) {
+              await dialog.showMessageBox({
+                type: 'error',
+                buttons: ['OK'],
+                message: 'Unable to clear the cache.',
+                detail: error instanceof Error ? error.message : String(error),
+              })
+            }
+          },
+        },
+        { type: 'separator' },
+        { role: 'toggleDevTools' },
+      ],
+    },
   ]
 
   Menu.setApplicationMenu(Menu.buildFromTemplate(template))

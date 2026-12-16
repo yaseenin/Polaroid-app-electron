@@ -121,6 +121,7 @@ const JOB_CARD_HEIGHT = 300
 const JOB_CARD_GAP = 16
 const JOB_CARD_PADDING = 16
 const JOB_CARD_EDGE_MARGIN = 80
+const JOB_CARD_BOTTOM_MARGIN = 40
 const JOB_CARD_QR_SIZE = 240
 const CONTACT_CARD_VCARD = [
   'BEGIN:VCARD',
@@ -171,7 +172,7 @@ export function createExportJobCard(
   customerPhoneNumber = '',
 ): ExportJobCard {
   const x = layout.sheetW - JOB_CARD_EDGE_MARGIN - JOB_CARD_WIDTH
-  const y = layout.sheetH - JOB_CARD_EDGE_MARGIN - JOB_CARD_HEIGHT
+  const y = layout.sheetH - JOB_CARD_BOTTOM_MARGIN - JOB_CARD_HEIGHT
   const textX = x + JOB_CARD_PADDING
   const qr = {
     x: x + JOB_CARD_WIDTH - JOB_CARD_PADDING - JOB_CARD_QR_SIZE,
@@ -389,21 +390,32 @@ export function buildSheetLayout(
     }
   }
 
+  const markLength = 40
+  if (includeJobCard) {
+    cols = Math.min(
+      cols,
+      Math.max(1, Math.floor((sheetW - 80 - 2 * Math.abs(offset.offsetX)) / preset.frameW)),
+    )
+    rows = Math.min(
+      rows,
+      Math.max(
+        1,
+        Math.floor(
+          (sheetH - (2 * markLength + JOB_CARD_GAP + JOB_CARD_HEIGHT + JOB_CARD_BOTTOM_MARGIN))
+          / preset.frameH,
+        ),
+      ),
+    )
+  }
   const gridW = cols * preset.frameW
   const gridH = rows * preset.frameH
-  const markLength = 40
-  const minimumMarginY = includeJobCard
-    ? markLength + JOB_CARD_GAP + JOB_CARD_HEIGHT + JOB_CARD_EDGE_MARGIN
-    : 40
-  let resolvedSheetW = Math.max(sheetW, gridW + 80)
-  let resolvedSheetH = Math.max(
-    sheetH,
-    gridH + 80,
-    gridH + 2 * (minimumMarginY + Math.max(0, offset.offsetY)),
-  )
-  if (orientation === 'portrait' && resolvedSheetW >= resolvedSheetH) {
+  let resolvedSheetW = includeJobCard ? sheetW : Math.max(sheetW, gridW + 80)
+  let resolvedSheetH = includeJobCard
+    ? sheetH
+    : Math.max(sheetH, gridH + 80, gridH + 80 + 2 * Math.max(0, offset.offsetY))
+  if (!includeJobCard && orientation === 'portrait' && resolvedSheetW >= resolvedSheetH) {
     resolvedSheetH = resolvedSheetW + 1
-  } else if (orientation === 'landscape' && resolvedSheetH >= resolvedSheetW) {
+  } else if (!includeJobCard && orientation === 'landscape' && resolvedSheetH >= resolvedSheetW) {
     resolvedSheetW = resolvedSheetH + 1
   }
 
@@ -413,7 +425,12 @@ export function buildSheetLayout(
     sheetW: resolvedSheetW,
     sheetH: resolvedSheetH,
     marginX: (resolvedSheetW - gridW) / 2 + offset.offsetX,
-    marginY: (resolvedSheetH - gridH) / 2 + offset.offsetY,
+    marginY: includeJobCard
+      ? Math.min(
+        Math.max((resolvedSheetH - gridH) / 2 + offset.offsetY, markLength),
+        resolvedSheetH - JOB_CARD_BOTTOM_MARGIN - JOB_CARD_HEIGHT - JOB_CARD_GAP - markLength - gridH,
+      )
+      : (resolvedSheetH - gridH) / 2 + offset.offsetY,
     markLength,
   }
 }
