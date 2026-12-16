@@ -48,6 +48,7 @@ export function BookletMaker({ onClose }: { onClose: () => void }) {
   const [showFoldLine, setShowFoldLine] = useState(true)
   const [activeTab, setActiveTab] = useState<'book' | 'sheets'>('book')
   const [spread, setSpread] = useState(0)
+  const [sheetIndex, setSheetIndex] = useState(0)
   const [turning, setTurning] = useState(false)
   const [busy, setBusy] = useState(false)
   const [status, setStatus] = useState('Import a PDF to create a saddle-stitched booklet.')
@@ -70,10 +71,10 @@ export function BookletMaker({ onClose }: { onClose: () => void }) {
     try {
       const bytes = new Uint8Array(await file.arrayBuffer())
       const loading = pdfjsLib.getDocument({ data: bytes.slice(), useSystemFonts: true })
-      const document = await loading.promise
+      const pdfDocument = await loading.promise
       const nextPreviews: PreviewPage[] = []
-      for (let number = 1; number <= document.numPages; number++) {
-        const page = await document.getPage(number)
+      for (let number = 1; number <= pdfDocument.numPages; number++) {
+        const page = await pdfDocument.getPage(number)
         const viewport = page.getViewport({ scale: 0.42 })
         const canvas = document.createElement('canvas')
         canvas.width = Math.max(1, Math.round(viewport.width))
@@ -85,7 +86,7 @@ export function BookletMaker({ onClose }: { onClose: () => void }) {
         canvas.width = 0
         canvas.height = 0
       }
-      await document.destroy()
+      await pdfDocument.destroy()
       setPreviews(nextPreviews)
       setSourceBytes(bytes)
       setFileName(file.name)
@@ -103,14 +104,13 @@ export function BookletMaker({ onClose }: { onClose: () => void }) {
 
   const buildBookletPdf = async () => {
     if (!sourceBytes || !pageCount) throw new Error('Import a PDF first.')
-    const source = await PDFDocument.load(sourceBytes, { ignoreEncryption: false })
     const output = await PDFDocument.create()
     const [sheetWidth, sheetHeight] = POINTS[paperSize]
     const halfWidth = sheetWidth / 2
     const gutter = gutterMm * 72 / 25.4
-    const contentWidth = halfWidth - gutter
+    const contentWidth = halfWidth - gutter / 2
     const { pairs: sheetPairs } = getSheetPairs(pageCount)
-    const indices = Array.from({ length: source.getPageCount() }, (_, index) => index)
+    const indices = Array.from({ length: pageCount }, (_, index) => index)
     const embeddedPages = await output.embedPdf(sourceBytes, indices)
 
     for (const pair of sheetPairs) {
@@ -120,7 +120,7 @@ export function BookletMaker({ onClose }: { onClose: () => void }) {
           if (sourceIndex < 0 || sourceIndex >= pageCount) return
           const page = embeddedPages[sourceIndex]
           if (!page) return
-          const x = position === 0 ? 0 : halfWidth + gutter
+          const x = position === 0 ? 0 : halfWidth + gutter / 2
           const box = fitPage(page.width, page.height, x, 0, contentWidth, sheetHeight)
           sheet.drawPage(page, box)
         })
@@ -168,7 +168,7 @@ export function BookletMaker({ onClose }: { onClose: () => void }) {
 
   const leftPreview = previews[spread * 2]
   const rightPreview = previews[spread * 2 + 1]
-  const sheetPreview = pairs[spread % Math.max(1, pairs.length)]
+  const sheetPreview = pairs[sheetIndex]
 
   return (
     <div className="booklet-maker">
@@ -186,7 +186,7 @@ export function BookletMaker({ onClose }: { onClose: () => void }) {
         <label className="booklet-check"><input type="checkbox" checked={showFoldLine} onChange={event => setShowFoldLine(event.target.checked)}/> Show fold guide in PDF</label>
         <span className="booklet-file-name">{fileName || 'No PDF selected'}</span>
       </div>
-      <nav className="booklet-tabs"><button className={activeTab === 'book' ? 'active' : ''} onClick={() => setActiveTab('book')}>3D Book Preview</button><button className={activeTab === 'sheets' ? 'active' : ''} onClick={() => setActiveTab('sheets')}>Print Sheet Preview</button></nav>
+      <nav className="booklet-tabs"><button className={activeTab === 'book' ? 'active' : ''} onClick={() => { setSpread(0); setActiveTab('book') }}>3D Book Preview</button><button className={activeTab === 'sheets' ? 'active' : ''} onClick={() => { setSheetIndex(0); setActiveTab('sheets') }}>Print Sheet Preview</button></nav>
       <main className="booklet-workspace">
         {!pageCount ? <button className="booklet-empty" onClick={() => inputRef.current?.click()} disabled={busy}><span>＋</span><strong>Import a PDF</strong><small>Your pages will be arranged automatically for saddle stitching.</small></button> : activeTab === 'book' ? (
           <section className="booklet-book-panel">
@@ -204,12 +204,12 @@ export function BookletMaker({ onClose }: { onClose: () => void }) {
           </section>
         ) : (
           <section className="booklet-sheet-panel">
-            <div className="booklet-sheet-info"><strong>Sheet {spread + 1} of {pairs.length}</strong><span>Landscape {paperSize} · Front and back · Fold at center</span></div>
+            <div className="booklet-sheet-info"><strong>Sheet {sheetIndex + 1} of {pairs.length}</strong><span>Landscape {paperSize} · Front and back · Fold at center</span></div>
             <div className="booklet-sheet" key={spread}>
               <div><strong>FRONT</strong><span>{sheetPreview ? sheetPreview.front.map(n => n < pageCount ? n + 1 : 'Blank').join('  |  ') : '—'}</span></div>
               <div><strong>BACK</strong><span>{sheetPreview ? sheetPreview.back.map(n => n < pageCount ? n + 1 : 'Blank').join('  |  ') : '—'}</span></div>
             </div>
-            <div className="booklet-page-controls"><button onClick={() => setSpread(value => Math.max(0, value - 1))} disabled={spread === 0}>‹ Previous sheet</button><span>Sheet {spread + 1} / {pairs.length}</span><button onClick={() => setSpread(value => Math.min(pairs.length - 1, value + 1))} disabled={spread >= pairs.length - 1}>Next sheet ›</button></div>
+            <div className="booklet-page-controls"><button onClick={() => setSheetIndex(value => Math.max(0, value - 1))} disabled={sheetIndex === 0}>‹ Previous sheet</button><span>Sheet {sheetIndex + 1} / {pairs.length}</span><button onClick={() => setSheetIndex(value => Math.min(pairs.length - 1, value + 1))} disabled={sheetIndex >= pairs.length - 1}>Next sheet ›</button></div>
           </section>
         )}
         <aside className="booklet-summary">
