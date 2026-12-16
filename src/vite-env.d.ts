@@ -13,6 +13,7 @@ declare global {
         error?: string
       }>
       saveProject?: (project: unknown) => Promise<{ ok: boolean; canceled?: boolean; filePath?: string }>
+      saveBookletPdf?: (payload: { bytes: ArrayBuffer; defaultName: string; openAfterSave: boolean }) => Promise<{ ok: boolean; canceled?: boolean; filePath?: string; error?: string }>
       saveExport?: (payload: {
         buffers?: ArrayBuffer[]
         dataUrls?: string[]
