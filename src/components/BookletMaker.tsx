@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { PDFDocument } from 'pdf-lib'
+import { PDFDocument, rgb } from 'pdf-lib'
 import * as pdfjsLib from 'pdfjs-dist/legacy/build/pdf.mjs'
 import { getBridge } from '../lib/bridge'
 import './BookletMaker.css'
@@ -110,25 +110,22 @@ export function BookletMaker({ onClose }: { onClose: () => void }) {
     const gutter = gutterMm * 72 / 25.4
     const contentWidth = halfWidth - gutter
     const { pairs: sheetPairs } = getSheetPairs(pageCount)
-    const embedded = new Map<number, Awaited<ReturnType<typeof output.embedPdf>>[number]>()
     const indices = Array.from({ length: source.getPageCount() }, (_, index) => index)
     const embeddedPages = await output.embedPdf(sourceBytes, indices)
-    embeddedPages.forEach((page, index) => embedded.set(index, page))
 
     for (const pair of sheetPairs) {
       for (const side of [pair.front, pair.back]) {
         const sheet = output.addPage([sheetWidth, sheetHeight])
-        sheet.drawRectangle({ x: 0, y: 0, width: sheetWidth, height: sheetHeight, color: { type: 'RGB', red: 1, green: 1, blue: 1 } as never })
         side.forEach((sourceIndex, position) => {
           if (sourceIndex < 0 || sourceIndex >= pageCount) return
-          const page = embedded.get(sourceIndex)
+          const page = embeddedPages[sourceIndex]
           if (!page) return
           const x = position === 0 ? 0 : halfWidth + gutter
           const box = fitPage(page.width, page.height, x, 0, contentWidth, sheetHeight)
           sheet.drawPage(page, box)
         })
         if (showFoldLine) {
-          sheet.drawLine({ start: { x: halfWidth, y: 0 }, end: { x: halfWidth, y: sheetHeight }, thickness: 0.35, color: { type: 'RGB', red: 0.72, green: 0.72, blue: 0.72 } as never, dashArray: [3, 3] })
+          sheet.drawLine({ start: { x: halfWidth, y: 0 }, end: { x: halfWidth, y: sheetHeight }, thickness: 0.35, color: rgb(0.72, 0.72, 0.72), dashArray: [3, 3] })
         }
       }
     }
