@@ -508,25 +508,29 @@ ipcMain.handle(
 )
 
 ipcMain.handle('save-project', async (_event, project: unknown) => {
-  const { canceled, filePath } = await dialog.showSaveDialog({
-    title: 'Save Polaroid project',
-    defaultPath: `Polaroid Project ${formatDateTimeForFilename()}.json`,
-    filters: [
-      { name: 'JSON Project', extensions: ['json'] },
-      { name: 'Polaroid Project', extensions: ['polaroid'] },
-    ],
-  })
+  try {
+    const { canceled, filePath } = await dialog.showSaveDialog({
+      title: 'Save Polaroid project',
+      defaultPath: `Polaroid Project ${formatDateTimeForFilename()}.json`,
+      filters: [
+        { name: 'JSON Project', extensions: ['json'] },
+        { name: 'Polaroid Project', extensions: ['polaroid'] },
+      ],
+    })
 
-  if (canceled || !filePath) {
-    return { ok: false, canceled: true }
+    if (canceled || !filePath) {
+      return { ok: false, canceled: true }
+    }
+
+    const lowerPath = filePath.toLowerCase()
+    const normalizedPath =
+      lowerPath.endsWith('.json') || lowerPath.endsWith('.polaroid') ? filePath : `${filePath}.json`
+    await fs.promises.writeFile(normalizedPath, JSON.stringify(project, null, 2), 'utf8')
+    addRecentFile(normalizedPath)
+    return { ok: true, filePath: normalizedPath }
+  } catch (error) {
+    return { ok: false, error: error instanceof Error ? error.message : 'Unable to save the project.' }
   }
-
-  const lowerPath = filePath.toLowerCase()
-  const normalizedPath =
-    lowerPath.endsWith('.json') || lowerPath.endsWith('.polaroid') ? filePath : `${filePath}.json`
-  await fs.promises.writeFile(normalizedPath, JSON.stringify(project, null, 2), 'utf8')
-  addRecentFile(normalizedPath)
-  return { ok: true, filePath: normalizedPath }
 })
 
 ipcMain.handle('autosave-project', async (_event, payload: { dir: string; fileName: string; project: unknown }) => {
@@ -554,116 +558,138 @@ function pdfColorFromHex(value?: string) {
 }
 
 ipcMain.handle('save-export', async (_event, payload: SaveExportPayload) => {
-  const format = payload.format ?? 'png'
-  const extension = format === 'jpeg' ? 'jpg' : format === 'pdf' ? 'pdf' : format === 'webp' ? 'webp' : 'png'
-  const defaultName = payload.defaultName.endsWith(`.${extension}`) ? payload.defaultName : `${payload.defaultName.replace(/\.[^.]+$/, '') || 'export'}.${extension}`
+  try {
+    const format = payload.format ?? 'png'
+    const extension = format === 'jpeg' ? 'jpg' : format === 'pdf' ? 'pdf' : format === 'webp' ? 'webp' : 'png'
+    const defaultName = payload.defaultName.endsWith(`.${extension}`) ? payload.defaultName : `${payload.defaultName.replace(/\.[^.]+$/, '') || 'export'}.${extension}`
 
-  const { canceled, filePath } = await dialog.showSaveDialog({
-    title: 'Save print sheet',
-    defaultPath: defaultName,
-    filters: [{
-      name: format === 'pdf' ? 'PDF Document' : format === 'jpeg' ? 'JPEG Image' : format === 'webp' ? 'WebP Image' : 'PNG Image',
-      extensions: [extension],
-    }],
-  })
-
-  if (canceled || !filePath) {
-    return { ok: false, canceled: true }
-  }
-
-  const normalizedPath = filePath.toLowerCase().endsWith(`.${extension}`) ? filePath : `${filePath}.${extension}`
-  
-  // Convert buffers or dataUrls into Buffer array
-  let nodeBuffers: Buffer[] = []
-  if (Array.isArray(payload.buffers) && payload.buffers.length > 0) {
-    nodeBuffers = payload.buffers.map((buf) => Buffer.from(buf))
-  } else if (Array.isArray(payload.dataUrls) && payload.dataUrls.length > 0) {
-    nodeBuffers = payload.dataUrls.map((dataUrl) => {
-      const matches = dataUrl.match(/^data:image\/[^;]+;base64,(.+)$/)
-      const base64 = matches ? matches[1] : dataUrl.replace(/^data:image\/.*;base64,/, '')
-      return Buffer.from(base64, 'base64')
+    const { canceled, filePath } = await dialog.showSaveDialog({
+      title: 'Save print sheet',
+      defaultPath: defaultName,
+      filters: [{
+        name: format === 'pdf' ? 'PDF Document' : format === 'jpeg' ? 'JPEG Image' : format === 'webp' ? 'WebP Image' : 'PNG Image',
+        extensions: [extension],
+      }],
     })
-  }
 
-  if (nodeBuffers.length === 0 && !(format === 'pdf' && payload.pdfPages?.length)) {
-    return { ok: false, error: 'No image data to save.' }
-  }
+    if (canceled || !filePath) {
+      return { ok: false, canceled: true }
+    }
 
-  if (format === 'pdf') {
-    const pdfDoc = await PDFDocument.create()
-    pdfDoc.setTitle(payload.defaultName.replace(/\.pdf$/i, ''))
-    pdfDoc.setCreator('Polaroid Imposition Builder')
-    pdfDoc.setProducer('Polaroid App')
-    const pointsPerPixel = 72 / Math.max(1, payload.dpi ?? 300)
+    const normalizedPath = filePath.toLowerCase().endsWith(`.${extension}`) ? filePath : `${filePath}.${extension}`
 
-    if (payload.pdfPages?.length) {
-      for (const pageData of payload.pdfPages) {
-        const pageWidth = pageData.width * pointsPerPixel
-        const pageHeight = pageData.height * pointsPerPixel
-        const page = pdfDoc.addPage([pageWidth, pageHeight])
-        page.drawRectangle({
-          x: 0,
-          y: 0,
-          width: pageWidth,
-          height: pageHeight,
-          color: rgb(1, 1, 1),
-        })
+    // Convert buffers or dataUrls into Buffer array
+    let nodeBuffers: Buffer[] = []
+    if (Array.isArray(payload.buffers) && payload.buffers.length > 0) {
+      nodeBuffers = payload.buffers.map((buf) => Buffer.from(buf))
+    } else if (Array.isArray(payload.dataUrls) && payload.dataUrls.length > 0) {
+      nodeBuffers = payload.dataUrls.map((dataUrl) => {
+        const matches = dataUrl.match(/^data:image\/[^;]+;base64,(.+)$/)
+        const base64 = matches ? matches[1] : dataUrl.replace(/^data:image\/.*;base64,/, '')
+        return Buffer.from(base64, 'base64')
+      })
+    }
 
-        for (const imageData of pageData.images) {
-          const imageBuffer = Buffer.from(imageData.buffer)
-          const image = imageBuffer[0] === 0x89 && imageBuffer[1] === 0x50
-            ? await pdfDoc.embedPng(imageBuffer)
-            : await pdfDoc.embedJpg(imageBuffer)
-          const rotation = -(imageData.rotationDeg ?? 0) * Math.PI / 180
-          const imageWidth = imageData.width * pointsPerPixel
-          const imageHeight = imageData.height * pointsPerPixel
-          const centerX = (imageData.x + imageData.width / 2) * pointsPerPixel
-          const centerY = pageHeight - (imageData.y + imageData.height / 2) * pointsPerPixel
-          page.drawImage(image, {
-            x: centerX - (imageWidth / 2 * Math.cos(rotation) - imageHeight / 2 * Math.sin(rotation)),
-            y: centerY - (imageWidth / 2 * Math.sin(rotation) + imageHeight / 2 * Math.cos(rotation)),
-            width: imageWidth,
-            height: imageHeight,
-            rotate: degrees(-(imageData.rotationDeg ?? 0)),
-          })
-        }
+    if (nodeBuffers.length === 0 && !(format === 'pdf' && payload.pdfPages?.length)) {
+      return { ok: false, error: 'No image data to save.' }
+    }
 
-        for (const line of pageData.lines) {
-          page.drawLine({
-            start: { x: line.x1 * pointsPerPixel, y: pageHeight - line.y1 * pointsPerPixel },
-            end: { x: line.x2 * pointsPerPixel, y: pageHeight - line.y2 * pointsPerPixel },
-            thickness: line.width * pointsPerPixel,
-            color: pdfColorFromHex(line.color),
-            dashArray: line.dashArray?.map((value) => value * pointsPerPixel),
-          })
-        }
-        for (const vector of pageData.vectors ?? []) {
-          page.drawSvgPath(vector.path, {
+    if (format === 'pdf') {
+      const pdfDoc = await PDFDocument.create()
+      pdfDoc.setTitle(payload.defaultName.replace(/\.pdf$/i, ''))
+      pdfDoc.setCreator('Polaroid Imposition Builder')
+      pdfDoc.setProducer('Polaroid App')
+      const pointsPerPixel = 72 / Math.max(1, payload.dpi ?? 300)
+
+      if (payload.pdfPages?.length) {
+        for (const pageData of payload.pdfPages) {
+          const pageWidth = pageData.width * pointsPerPixel
+          const pageHeight = pageData.height * pointsPerPixel
+          const page = pdfDoc.addPage([pageWidth, pageHeight])
+          page.drawRectangle({
             x: 0,
-            y: pageHeight,
-            scale: pointsPerPixel,
-            color: vector.fill ? pdfColorFromHex(vector.fill) : undefined,
-            borderColor: vector.stroke ? pdfColorFromHex(vector.stroke) : undefined,
-            borderWidth: vector.stroke ? vector.strokeWidth * pointsPerPixel : undefined,
-            borderDashArray: vector.dashArray?.map((value) => value * pointsPerPixel),
+            y: 0,
+            width: pageWidth,
+            height: pageHeight,
+            color: rgb(1, 1, 1),
           })
+
+          for (const imageData of pageData.images) {
+            const imageBuffer = Buffer.from(imageData.buffer)
+            const image = imageBuffer[0] === 0x89 && imageBuffer[1] === 0x50
+              ? await pdfDoc.embedPng(imageBuffer)
+              : await pdfDoc.embedJpg(imageBuffer)
+            const rotation = -(imageData.rotationDeg ?? 0) * Math.PI / 180
+            const imageWidth = imageData.width * pointsPerPixel
+            const imageHeight = imageData.height * pointsPerPixel
+            const centerX = (imageData.x + imageData.width / 2) * pointsPerPixel
+            const centerY = pageHeight - (imageData.y + imageData.height / 2) * pointsPerPixel
+            page.drawImage(image, {
+              x: centerX - (imageWidth / 2 * Math.cos(rotation) - imageHeight / 2 * Math.sin(rotation)),
+              y: centerY - (imageWidth / 2 * Math.sin(rotation) + imageHeight / 2 * Math.cos(rotation)),
+              width: imageWidth,
+              height: imageHeight,
+              rotate: degrees(-(imageData.rotationDeg ?? 0)),
+            })
+          }
+
+          for (const line of pageData.lines) {
+            page.drawLine({
+              start: { x: line.x1 * pointsPerPixel, y: pageHeight - line.y1 * pointsPerPixel },
+              end: { x: line.x2 * pointsPerPixel, y: pageHeight - line.y2 * pointsPerPixel },
+              thickness: line.width * pointsPerPixel,
+              color: pdfColorFromHex(line.color),
+              dashArray: line.dashArray?.map((value) => value * pointsPerPixel),
+            })
+          }
+          for (const vector of pageData.vectors ?? []) {
+            page.drawSvgPath(vector.path, {
+              x: 0,
+              y: pageHeight,
+              scale: pointsPerPixel,
+              color: vector.fill ? pdfColorFromHex(vector.fill) : undefined,
+              borderColor: vector.stroke ? pdfColorFromHex(vector.stroke) : undefined,
+              borderWidth: vector.stroke ? vector.strokeWidth * pointsPerPixel : undefined,
+              borderDashArray: vector.dashArray?.map((value) => value * pointsPerPixel),
+            })
+          }
+          for (const text of pageData.text ?? []) {
+            const angle = text.rotationDeg * Math.PI / 180
+            const centerX = text.centerX * pointsPerPixel
+            const centerY = pageHeight - text.centerY * pointsPerPixel
+            const x = text.x * pointsPerPixel
+            const y = pageHeight - text.y * pointsPerPixel
+            const dx = x - centerX
+            const dy = y - centerY
+            page.drawText(text.text, {
+              x: centerX + dx * Math.cos(angle) + dy * Math.sin(angle),
+              y: centerY - dx * Math.sin(angle) + dy * Math.cos(angle),
+              size: text.fontSize * pointsPerPixel,
+              color: pdfColorFromHex(text.color),
+              rotate: degrees(-text.rotationDeg),
+            })
+          }
         }
-        for (const text of pageData.text ?? []) {
-          const angle = text.rotationDeg * Math.PI / 180
-          const centerX = text.centerX * pointsPerPixel
-          const centerY = pageHeight - text.centerY * pointsPerPixel
-          const x = text.x * pointsPerPixel
-          const y = pageHeight - text.y * pointsPerPixel
-          const dx = x - centerX
-          const dy = y - centerY
-          page.drawText(text.text, {
-            x: centerX + dx * Math.cos(angle) + dy * Math.sin(angle),
-            y: centerY - dx * Math.sin(angle) + dy * Math.cos(angle),
-            size: text.fontSize * pointsPerPixel,
-            color: pdfColorFromHex(text.color),
-            rotate: degrees(-text.rotationDeg),
-          })
-        }
+
+        const pdfBytes = await pdfDoc.save()
+        await fs.promises.writeFile(normalizedPath, pdfBytes)
+        return { ok: true, filePath: normalizedPath }
+      }
+
+      for (const imageBytes of nodeBuffers) {
+        // Check if image is PNG or JPEG by magic bytes or fallback
+        const isPng = imageBytes[0] === 0x89 && imageBytes[1] === 0x50
+        const image = isPng ? await pdfDoc.embedPng(imageBytes) : await pdfDoc.embedJpg(imageBytes)
+        const page = pdfDoc.addPage([image.width * pointsPerPixel, image.height * pointsPerPixel])
+        const scale = Math.min(page.getWidth() / image.width, page.getHeight() / image.height)
+        const width = image.width * scale
+        const height = image.height * scale
+        page.drawImage(image, {
+          x: (page.getWidth() - width) / 2,
+          y: (page.getHeight() - height) / 2,
+          width,
+          height,
+        })
       }
 
       const pdfBytes = await pdfDoc.save()
@@ -671,36 +697,18 @@ ipcMain.handle('save-export', async (_event, payload: SaveExportPayload) => {
       return { ok: true, filePath: normalizedPath }
     }
 
-    for (const imageBytes of nodeBuffers) {
-      // Check if image is PNG or JPEG by magic bytes or fallback
-      const isPng = imageBytes[0] === 0x89 && imageBytes[1] === 0x50
-      const image = isPng ? await pdfDoc.embedPng(imageBytes) : await pdfDoc.embedJpg(imageBytes)
-      const page = pdfDoc.addPage([image.width * pointsPerPixel, image.height * pointsPerPixel])
-      const scale = Math.min(page.getWidth() / image.width, page.getHeight() / image.height)
-      const width = image.width * scale
-      const height = image.height * scale
-      page.drawImage(image, {
-        x: (page.getWidth() - width) / 2,
-        y: (page.getHeight() - height) / 2,
-        width,
-        height,
-      })
+    const dpi = Math.max(1, payload.dpi ?? 300)
+
+    for (let i = 0; i < nodeBuffers.length; i++) {
+      const p = nodeBuffers.length === 1 ? normalizedPath : normalizedPath.replace(new RegExp(`\\.${extension}$`, 'i'), `-${i + 1}.${extension}`)
+      const buffer = format === 'png' ? injectPngDpi(nodeBuffers[i], dpi) : format === 'jpeg' ? injectJpegDpi(nodeBuffers[i], dpi) : nodeBuffers[i]
+      await fs.promises.writeFile(p, buffer)
     }
 
-    const pdfBytes = await pdfDoc.save()
-    await fs.promises.writeFile(normalizedPath, pdfBytes)
     return { ok: true, filePath: normalizedPath }
+  } catch (error) {
+    return { ok: false, error: error instanceof Error ? error.message : 'Unable to export the file.' }
   }
-
-  const dpi = Math.max(1, payload.dpi ?? 300)
-
-  for (let i = 0; i < nodeBuffers.length; i++) {
-    const p = nodeBuffers.length === 1 ? normalizedPath : normalizedPath.replace(new RegExp(`\\.${extension}$`, 'i'), `-${i + 1}.${extension}`)
-    const buffer = format === 'png' ? injectPngDpi(nodeBuffers[i], dpi) : format === 'jpeg' ? injectJpegDpi(nodeBuffers[i], dpi) : nodeBuffers[i]
-    await fs.promises.writeFile(p, buffer)
-  }
-
-  return { ok: true, filePath: normalizedPath }
 })
 
 function runCommand(executable: string, args: string[], env?: NodeJS.ProcessEnv): Promise<string> {
@@ -1992,6 +2000,7 @@ function createPrintPreviewHtml(payload: PrintPreviewPayload): string {
 
 ipcMain.handle('open-print-preview', async (_event, payload: PrintPreviewPayload) => {
   let directory: string | null = null
+  let previewWindow: BrowserWindow | null = null
   try {
     const html = createPrintPreviewHtml(payload)
     if (printPreviewWindow && !printPreviewWindow.isDestroyed()) {
@@ -1999,10 +2008,11 @@ ipcMain.handle('open-print-preview', async (_event, payload: PrintPreviewPayload
     }
 
     directory = await fs.promises.mkdtemp(path.join(os.tmpdir(), 'polaroid-print-preview-'))
-    const previewPath = path.join(directory, 'preview.html')
+    const previewDirectory = directory
+    const previewPath = path.join(previewDirectory, 'preview.html')
     await fs.promises.writeFile(previewPath, html, 'utf8')
 
-    const previewWindow = new BrowserWindow({
+    previewWindow = new BrowserWindow({
       width: 1100,
       height: 850,
       minWidth: 700,
@@ -2014,18 +2024,26 @@ ipcMain.handle('open-print-preview', async (_event, payload: PrintPreviewPayload
         preload: path.join(__dirname, 'preload.mjs'),
       },
     })
-    printPreviewWindow = previewWindow
-    previewWindow.webContents.setWindowOpenHandler(() => ({ action: 'deny' }))
-    previewWindow.on('closed', () => {
-      if (printPreviewWindow === previewWindow) {
+    const openedWindow = previewWindow
+    printPreviewWindow = openedWindow
+    openedWindow.webContents.setWindowOpenHandler(() => ({ action: 'deny' }))
+    openedWindow.on('closed', () => {
+      if (printPreviewWindow === openedWindow) {
         printPreviewWindow = null
       }
-      if (directory) void fs.promises.rm(directory, { recursive: true, force: true })
+      void fs.promises.rm(previewDirectory, { recursive: true, force: true })
     })
-    await previewWindow.loadFile(previewPath)
-    previewWindow.show()
+    await openedWindow.loadFile(previewPath)
+    openedWindow.show()
     return { ok: true }
   } catch (error) {
+    if (previewWindow && !previewWindow.isDestroyed()) {
+      previewWindow.close()
+      previewWindow.destroy()
+    }
+    if (printPreviewWindow === previewWindow) {
+      printPreviewWindow = null
+    }
     if (directory) await fs.promises.rm(directory, { recursive: true, force: true })
     return { ok: false, error: error instanceof Error ? error.message : 'Unable to open print preview.' }
   }

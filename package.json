@@ -1,3 +1,4 @@
+
 {
   "name": "polaroid-app",
   "private": true,
@@ -38,5 +39,24 @@
     "vite-plugin-electron": "^0.28.6",
     "vite-plugin-electron-renderer": "^0.14.5"
   },
-  "main": "dist-electron/main.js"
+  "main": "dist-electron/main.js",
+  "build": {
+    "appId": "com.bmsprints.polaroid",
+    "productName": "Polaroid",
+    "directories": {
+      "output": "release"
+    },
+    "win": {
+      "target": [
+        {
+          "target": "portable",
+          "arch": ["x64"]
+        }
+      ],
+      "icon": "assets/Polaroid icon.ico"
+    },
+    "portable": {
+      "artifactName": "Polaroid-Portable.exe"
+    }
+  }
 }
