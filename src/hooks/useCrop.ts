@@ -66,6 +66,10 @@ export function useCrop({
   const cropRect = activePhotoId !== undefined ? cropRectByPhoto[activePhotoId] ?? null : null
   const cropApplied = activePhotoId !== undefined ? cropAppliedByPhoto[activePhotoId] ?? null : null
   cropRectRef.current = cropRect
+  const currentAspect = () => {
+    const aspect = getAspectValue(cropAspect, customAspectRatio)
+    return aspect && cropRotation % 180 !== 0 ? 1 / aspect : aspect
+  }
 
   const setCropRectFor = useCallback(
     (photoId: number, rect: CropRect | null, aspectBase = rect) => {
@@ -97,18 +101,20 @@ export function useCrop({
     setCropAspect(aspect)
 
     const ratio = getAspectValue(aspect, customAspectRatio)
+    const adjustedRatio = ratio && cropRotation % 180 !== 0 ? 1 / ratio : ratio
     if (activePhotoId === undefined || !cropRect) return
     const aspectBase = cropAspect === 'Free'
       ? cropRect
       : cropAspectBaseByPhotoRef.current[activePhotoId] ?? cropRect
-    const nextRect = aspect === 'Free' ? aspectBase : fitCropRectToAspect(aspectBase, ratio)
+    const nextRect = aspect === 'Free' ? aspectBase : fitCropRectToAspect(aspectBase, adjustedRatio)
     setCropRectFor(activePhotoId, nextRect, aspectBase)
   }
 
   useEffect(() => {
     if (cropAspect !== 'Custom' || activePhotoId === undefined || !cropRect) return
     const aspectBase = cropAspectBaseByPhotoRef.current[activePhotoId] ?? cropRect
-    const nextRect = fitCropRectToAspect(aspectBase, customAspectRatio)
+    const ratio = cropRotation % 180 !== 0 ? 1 / customAspectRatio : customAspectRatio
+    const nextRect = fitCropRectToAspect(aspectBase, ratio)
     if (
       Math.abs(nextRect.x - cropRect.x) < 0.5 &&
       Math.abs(nextRect.y - cropRect.y) < 0.5 &&
@@ -137,7 +143,7 @@ export function useCrop({
     const canvas = previewCanvasRef.current
     const source = processedPreviewCanvasRef.current
     if (!cropMode || !canvas || !source) return
-    const rotatedSource = createRotatedCanvas(source, cropStraighten, true)
+    const rotatedSource = createRotatedCanvas(source, cropStraighten + cropRotation, true)
     const scale = Math.min(MAX_PREVIEW_CANVAS / rotatedSource.width, MAX_PREVIEW_CANVAS / rotatedSource.height, 1)
     const width = Math.max(1, Math.round(rotatedSource.width * scale))
     const height = Math.max(1, Math.round(rotatedSource.height * scale))
@@ -167,7 +173,7 @@ export function useCrop({
         displayRect,
         width,
         height,
-        getAspectValue(cropAspect, customAspectRatio),
+        currentAspect(),
       )
     }
 
@@ -290,7 +296,7 @@ export function useCrop({
       return
     }
 
-    const aspectRatio = getAspectValue(cropAspect, customAspectRatio)
+    const aspectRatio = currentAspect()
     let nextRect: CropRect
     let aspectBase: CropRect
 
@@ -350,7 +356,7 @@ export function useCrop({
     if (source) {
       drawCropOverlay(
         canvas,
-        createRotatedCanvas(source, cropStraighten, true),
+        createRotatedCanvas(source, cropStraighten + cropRotation, true),
         nextRect,
         true,
         cropAspect,
@@ -376,6 +382,14 @@ export function useCrop({
   /* ---- Actions ---- */
   const handleCropRotate = (delta: number) => {
     recordHistory()
+    const canvas = previewCanvasRef.current
+    if (canvas && activePhotoId !== undefined && cropRect && Math.abs(delta) % 180 === 90) {
+      const rotateRect = (rect: CropRect): CropRect => delta > 0
+        ? { x: canvas.height - rect.y - rect.height, y: rect.x, width: rect.height, height: rect.width }
+        : { x: rect.y, y: canvas.width - rect.x - rect.width, width: rect.height, height: rect.width }
+      setCropRectFor(activePhotoId, rotateRect(cropRect), rotateRect(cropAspectBaseByPhotoRef.current[activePhotoId] ?? cropRect))
+      cropCanvasSizeByPhotoRef.current[activePhotoId] = { width: canvas.height, height: canvas.width }
+    }
     setCropRotation((current) => (current + delta + 360) % 360)
   }
 
@@ -416,13 +430,10 @@ export function useCrop({
         y: cropRect.y / canvasHeight,
         width: cropRect.width / canvasWidth,
         height: cropRect.height / canvasHeight,
-        rotation: cropStraighten,
+        rotation: cropStraighten + cropRotation,
         expand: true,
       },
     ]
-    if (cropRotation % 360 !== 0) {
-      steps.push({ x: 0, y: 0, width: 1, height: 1, rotation: cropRotation, expand: true })
-    }
     setCropAppliedFor(activePhotoId, {
       ...base,
       steps,
