@@ -1275,8 +1275,8 @@ function createPrintPreviewHtml(payload: PrintPreviewPayload): string {
     .paper { position: relative; overflow: hidden; background: white; box-shadow: 0 5px 25px #000a; }
     .artwork { position: absolute; left: 0; top: 0; background: #fff; transform-origin: top left; touch-action: none; cursor: grab; }
     .artwork.dragging { cursor: grabbing; }
-    .artwork img { position: absolute; display: block; object-fit: fill; }
-    .artwork svg { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; }
+    .artwork img, .print-artwork img { position: absolute; display: block; object-fit: fill; }
+    .artwork svg, .print-artwork svg { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; }
     .statusbar { display: flex; align-items: center; padding: 0 12px; border-top: 1px solid #34373d; color: #92959b; font-size: 10px; }
     .settings { min-height: 0; overflow: auto; background: #292c31; border-left: 1px solid #111318; }
     .settings-heading { padding: 15px 16px 12px; border-bottom: 1px solid #41444a; font-size: 13px; font-weight: 650; }
