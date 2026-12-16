@@ -265,6 +265,8 @@ export function PassportStudio({photos,settingsByPhoto,onAddPhotos,onClose}:{pho
       if(previousPhotoIdRef.current!==null)setCropSettings(current=>({...current,[previousPhotoIdRef.current as number]:{zoom,pan}}))
       previousPhotoIdRef.current=photoId
       dragRef.current=null
+      maskBrushRef.current=null
+      setMaskBrushMode(null)
       setManualPupilSelection(false)
       setManualPupilPoints([])
       const saved=photoId===null?undefined:cropSettings[photoId]
