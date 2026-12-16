@@ -1,0 +1,232 @@
+import { useEffect, useMemo, useRef, useState } from 'react'
+import { PDFDocument } from 'pdf-lib'
+import * as pdfjsLib from 'pdfjs-dist/legacy/build/pdf.mjs'
+import { getBridge } from '../lib/bridge'
+import './BookletMaker.css'
+
+;(pdfjsLib as unknown as { GlobalWorkerOptions: { workerSrc: string } }).GlobalWorkerOptions.workerSrc =
+  new URL('pdfjs-dist/legacy/build/pdf.worker.min.mjs', import.meta.url).toString()
+
+type PreviewPage = { number: number; image: string }
+type SheetPair = { front: [number, number]; back: [number, number] }
+type PaperSize = 'A4' | 'A3'
+
+const POINTS: Record<PaperSize, [number, number]> = {
+  A4: [841.8898, 595.2756],
+  A3: [1190.551, 841.8898],
+}
+
+function getSheetPairs(pageCount: number): { paddedCount: number; pairs: SheetPair[] } {
+  const paddedCount = Math.ceil(pageCount / 4) * 4
+  const pairs: SheetPair[] = []
+  for (let sheet = 0; sheet < paddedCount / 4; sheet++) {
+    const first = sheet * 2
+    const last = paddedCount - 1 - sheet * 2
+    pairs.push({
+      front: [last, first],
+      back: [first + 1, last - 1],
+    })
+  }
+  return { paddedCount, pairs }
+}
+
+function fitPage(width: number, height: number, x: number, y: number, boxWidth: number, boxHeight: number) {
+  const scale = Math.min(boxWidth / width, boxHeight / height)
+  const drawWidth = width * scale
+  const drawHeight = height * scale
+  return { x: x + (boxWidth - drawWidth) / 2, y: y + (boxHeight - drawHeight) / 2, width: drawWidth, height: drawHeight }
+}
+
+export function BookletMaker({ onClose }: { onClose: () => void }) {
+  const inputRef = useRef<HTMLInputElement>(null)
+  const [sourceBytes, setSourceBytes] = useState<Uint8Array | null>(null)
+  const [fileName, setFileName] = useState('')
+  const [pageCount, setPageCount] = useState(0)
+  const [previews, setPreviews] = useState<PreviewPage[]>([])
+  const [paperSize, setPaperSize] = useState<PaperSize>('A4')
+  const [gutterMm, setGutterMm] = useState(0)
+  const [showFoldLine, setShowFoldLine] = useState(true)
+  const [activeTab, setActiveTab] = useState<'book' | 'sheets'>('book')
+  const [spread, setSpread] = useState(0)
+  const [turning, setTurning] = useState(false)
+  const [busy, setBusy] = useState(false)
+  const [status, setStatus] = useState('Import a PDF to create a saddle-stitched booklet.')
+
+  const { paddedCount, pairs } = useMemo(() => getSheetPairs(pageCount), [pageCount])
+  const spreadCount = Math.max(1, Math.ceil(pageCount / 2))
+
+  useEffect(() => {
+    return () => { previews.forEach(page => URL.revokeObjectURL(page.image)) }
+  }, [previews])
+
+  const importPdf = async (file?: File) => {
+    if (!file) return
+    if (!file.name.toLowerCase().endsWith('.pdf') && file.type !== 'application/pdf') {
+      setStatus('Please select a PDF file.')
+      return
+    }
+    setBusy(true)
+    setStatus('Reading PDF and preparing page previews…')
+    try {
+      const bytes = new Uint8Array(await file.arrayBuffer())
+      const loading = pdfjsLib.getDocument({ data: bytes.slice(), useSystemFonts: true })
+      const document = await loading.promise
+      const nextPreviews: PreviewPage[] = []
+      for (let number = 1; number <= document.numPages; number++) {
+        const page = await document.getPage(number)
+        const viewport = page.getViewport({ scale: 0.42 })
+        const canvas = document.createElement('canvas')
+        canvas.width = Math.max(1, Math.round(viewport.width))
+        canvas.height = Math.max(1, Math.round(viewport.height))
+        const context = canvas.getContext('2d')
+        if (!context) throw new Error('Unable to create the PDF preview.')
+        await page.render({ canvasContext: context, viewport }).promise
+        nextPreviews.push({ number, image: canvas.toDataURL('image/jpeg', 0.82) })
+        canvas.width = 0
+        canvas.height = 0
+      }
+      await document.destroy()
+      setPreviews(nextPreviews)
+      setSourceBytes(bytes)
+      setFileName(file.name)
+      setPageCount(nextPreviews.length)
+      setSpread(0)
+      setActiveTab('book')
+      setStatus(`${nextPreviews.length} PDF pages imported. ${Math.ceil(nextPreviews.length / 4) * 4} pages will be imposed across ${Math.ceil(nextPreviews.length / 4)} sheet(s).`)
+    } catch (error) {
+      setStatus(error instanceof Error ? error.message : 'Unable to read this PDF.')
+    } finally {
+      setBusy(false)
+      if (inputRef.current) inputRef.current.value = ''
+    }
+  }
+
+  const buildBookletPdf = async () => {
+    if (!sourceBytes || !pageCount) throw new Error('Import a PDF first.')
+    const source = await PDFDocument.load(sourceBytes, { ignoreEncryption: false })
+    const output = await PDFDocument.create()
+    const [sheetWidth, sheetHeight] = POINTS[paperSize]
+    const halfWidth = sheetWidth / 2
+    const gutter = gutterMm * 72 / 25.4
+    const contentWidth = halfWidth - gutter
+    const { pairs: sheetPairs } = getSheetPairs(pageCount)
+    const embedded = new Map<number, Awaited<ReturnType<typeof output.embedPdf>>[number]>()
+    const indices = Array.from({ length: source.getPageCount() }, (_, index) => index)
+    const embeddedPages = await output.embedPdf(sourceBytes, indices)
+    embeddedPages.forEach((page, index) => embedded.set(index, page))
+
+    for (const pair of sheetPairs) {
+      for (const side of [pair.front, pair.back]) {
+        const sheet = output.addPage([sheetWidth, sheetHeight])
+        sheet.drawRectangle({ x: 0, y: 0, width: sheetWidth, height: sheetHeight, color: { type: 'RGB', red: 1, green: 1, blue: 1 } as never })
+        side.forEach((sourceIndex, position) => {
+          if (sourceIndex < 0 || sourceIndex >= pageCount) return
+          const page = embedded.get(sourceIndex)
+          if (!page) return
+          const x = position === 0 ? 0 : halfWidth + gutter
+          const box = fitPage(page.width, page.height, x, 0, contentWidth, sheetHeight)
+          sheet.drawPage(page, box)
+        })
+        if (showFoldLine) {
+          sheet.drawLine({ start: { x: halfWidth, y: 0 }, end: { x: halfWidth, y: sheetHeight }, thickness: 0.35, color: { type: 'RGB', red: 0.72, green: 0.72, blue: 0.72 } as never, dashArray: [3, 3] })
+        }
+      }
+    }
+    output.setTitle(`${fileName.replace(/\.pdf$/i, '')} - Booklet`)
+    output.setSubject('Saddle-stitched booklet imposition')
+    output.setCreator('Polaroid Booklet Maker')
+    return await output.save({ useObjectStreams: true })
+  }
+
+  const exportPdf = async (openAfterSave: boolean) => {
+    if (!sourceBytes || busy) return
+    setBusy(true)
+    setStatus(openAfterSave ? 'Preparing booklet for printing…' : 'Creating high-quality imposed PDF…')
+    try {
+      const bytes = await buildBookletPdf()
+      const bridge = getBridge()
+      if (!bridge?.saveBookletPdf) throw new Error('Booklet PDF saving is not available. Update the app bridge first.')
+      const result = await bridge.saveBookletPdf({
+        bytes: bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength),
+        defaultName: `${fileName.replace(/\.pdf$/i, '') || 'Booklet'}-booklet.pdf`,
+        openAfterSave,
+      })
+      if (!result.ok && !result.canceled) throw new Error(result.error || 'Unable to save the booklet PDF.')
+      if (result.ok) setStatus(openAfterSave ? 'Booklet PDF opened in your default PDF viewer. Print it using duplex, flip on short edge.' : `High-quality booklet PDF saved: ${result.filePath || ''}`)
+    } catch (error) {
+      setStatus(error instanceof Error ? error.message : 'Unable to create the booklet PDF.')
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  const turnPage = (direction: -1 | 1) => {
+    if (turning) return
+    setTurning(true)
+    window.setTimeout(() => {
+      setSpread(value => Math.max(0, Math.min(spreadCount - 1, value + direction)))
+      setTurning(false)
+    }, 260)
+  }
+
+  const leftPreview = previews[spread * 2]
+  const rightPreview = previews[spread * 2 + 1]
+  const sheetPreview = pairs[spread % Math.max(1, pairs.length)]
+
+  return (
+    <div className="booklet-maker">
+      <header className="booklet-header">
+        <div><strong>Booklet Maker</strong><small>Saddle stitch · PDF imposition · A4 → A5</small></div>
+        <div className="booklet-header-actions">
+          <button onClick={() => inputRef.current?.click()} disabled={busy}>Import PDF</button>
+          <button className="booklet-close" onClick={onClose}>Close workspace</button>
+        </div>
+      </header>
+      <input ref={inputRef} type="file" accept="application/pdf,.pdf" hidden onChange={event => void importPdf(event.target.files?.[0])} />
+      <div className="booklet-toolbar">
+        <label>Print sheet <select value={paperSize} onChange={event => setPaperSize(event.target.value as PaperSize)}><option value="A4">A4 landscape (A5 booklet)</option><option value="A3">A3 landscape (A4 booklet)</option></select></label>
+        <label>Center gutter <input type="number" min="0" max="10" step="0.5" value={gutterMm} onChange={event => setGutterMm(Math.max(0, Math.min(10, Number(event.target.value) || 0)))}/> mm</label>
+        <label className="booklet-check"><input type="checkbox" checked={showFoldLine} onChange={event => setShowFoldLine(event.target.checked)}/> Show fold guide in PDF</label>
+        <span className="booklet-file-name">{fileName || 'No PDF selected'}</span>
+      </div>
+      <nav className="booklet-tabs"><button className={activeTab === 'book' ? 'active' : ''} onClick={() => setActiveTab('book')}>3D Book Preview</button><button className={activeTab === 'sheets' ? 'active' : ''} onClick={() => setActiveTab('sheets')}>Print Sheet Preview</button></nav>
+      <main className="booklet-workspace">
+        {!pageCount ? <button className="booklet-empty" onClick={() => inputRef.current?.click()} disabled={busy}><span>＋</span><strong>Import a PDF</strong><small>Your pages will be arranged automatically for saddle stitching.</small></button> : activeTab === 'book' ? (
+          <section className="booklet-book-panel">
+            <div className="booklet-book-stage">
+              <div className={`booklet-book ${turning ? 'turning' : ''}`}>
+                <div className="booklet-cover-edge" />
+                <div className="booklet-spine" />
+                <div className="booklet-page booklet-left">{leftPreview ? <img src={leftPreview.image} alt={`Page ${leftPreview.number}`}/> : <span>Inside cover</span>}</div>
+                <div className="booklet-page booklet-right">{rightPreview ? <img src={rightPreview.image} alt={`Page ${rightPreview.number}`}/> : <span>Blank page</span>}</div>
+                <div className="booklet-page-thickness" />
+              </div>
+            </div>
+            <div className="booklet-page-controls"><button onClick={() => turnPage(-1)} disabled={spread === 0 || turning}>‹ Previous</button><span>Pages {spread * 2 + 1}–{Math.min(pageCount, spread * 2 + 2)} of {pageCount}</span><button onClick={() => turnPage(1)} disabled={spread >= spreadCount - 1 || turning}>Next ›</button></div>
+            <small className="booklet-hint">Drag-style page turning is simulated with a physical-book animation. This preview is for appearance; print output uses the original PDF page content.</small>
+          </section>
+        ) : (
+          <section className="booklet-sheet-panel">
+            <div className="booklet-sheet-info"><strong>Sheet {spread + 1} of {pairs.length}</strong><span>Landscape {paperSize} · Front and back · Fold at center</span></div>
+            <div className="booklet-sheet" key={spread}>
+              <div><strong>FRONT</strong><span>{sheetPreview ? sheetPreview.front.map(n => n < pageCount ? n + 1 : 'Blank').join('  |  ') : '—'}</span></div>
+              <div><strong>BACK</strong><span>{sheetPreview ? sheetPreview.back.map(n => n < pageCount ? n + 1 : 'Blank').join('  |  ') : '—'}</span></div>
+            </div>
+            <div className="booklet-page-controls"><button onClick={() => setSpread(value => Math.max(0, value - 1))} disabled={spread === 0}>‹ Previous sheet</button><span>Sheet {spread + 1} / {pairs.length}</span><button onClick={() => setSpread(value => Math.min(pairs.length - 1, value + 1))} disabled={spread >= pairs.length - 1}>Next sheet ›</button></div>
+          </section>
+        )}
+        <aside className="booklet-summary">
+          <h3>Booklet details</h3>
+          <div><span>Original pages</span><strong>{pageCount}</strong></div>
+          <div><span>Pages after padding</span><strong>{paddedCount}</strong></div>
+          <div><span>Physical sheets</span><strong>{pairs.length}</strong></div>
+          <div><span>Finished size</span><strong>{paperSize === 'A4' ? 'A5' : 'A4'}</strong></div>
+          <p>Print double-sided, flip on the short edge, then fold the sheets in half and staple along the crease. For printers without duplex, print front sides first and then re-feed the stack for the backs.</p>
+        </aside>
+      </main>
+      <footer className="booklet-footer"><span role="status">{busy ? 'Working…' : status}</span><div><button disabled={!pageCount || busy} onClick={() => void exportPdf(false)}>Export high-quality PDF</button><button className="booklet-print" disabled={!pageCount || busy} onClick={() => void exportPdf(true)}>Print booklet</button></div></footer>
+    </div>
+  )
+}
+
+export default BookletMaker
