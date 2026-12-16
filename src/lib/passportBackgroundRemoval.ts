@@ -31,7 +31,7 @@ export async function createPersonMask(image: HTMLImageElement): Promise<HTMLCan
   const segmenter = await getSegmenter()
   const result = segmenter.segment(image)
   try {
-    const personMask = result.confidenceMasks?.[1]
+    const personMask = result.confidenceMasks?.[0]
     if (!personMask) throw new Error('The segmentation model did not return a person mask.')
     const values = personMask.getAsFloat32Array()
     const canvas = document.createElement('canvas')
