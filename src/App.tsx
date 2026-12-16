@@ -43,6 +43,7 @@ import { ExportDialog } from './components/ExportDialog'
 import { ImpositionBuilder } from './components/ImpositionBuilder'
 import { PassportStudio } from './components/PassportStudio'
 import { IDCardStudio } from './components/IDCardStudio'
+import { BookletMaker } from './components/BookletMaker'
 import { SliderControl } from './components/SliderControl'
 
 import { useAutosave } from './hooks/useAutosave'
@@ -307,6 +308,7 @@ function App() {
   const [showCollageEditor, setShowCollageEditor] = useState(false)
   const [showPassportStudio, setShowPassportStudio] = useState(false)
   const [showIDCardStudio, setShowIDCardStudio] = useState(false)
+  const [showBookletMaker, setShowBookletMaker] = useState(false)
 
   /* ---- Editor UI state ---- */
   const [showOriginalPreview, setShowOriginalPreview] = useState(false)
@@ -1894,7 +1896,9 @@ function App() {
   const operationSummary = buildAdjustmentOperations(activeSettings)
   const stageLabel = activePhoto ? `${photos.length} photo${photos.length === 1 ? '' : 's'} | ${activePhoto.name}` : ''
 
-  return showIDCardStudio ? (
+  return showBookletMaker ? (
+    <BookletMaker onClose={() => setShowBookletMaker(false)} />
+  ) : showIDCardStudio ? (
     <IDCardStudio photos={photos} settingsByPhoto={settingsByPhoto} cropAppliedByPhoto={cropAppliedByPhoto} onClose={() => setShowIDCardStudio(false)} />
   ) : showPassportStudio ? (
     <PassportStudio photos={photos} settingsByPhoto={settingsByPhoto} onAddPhotos={appendFiles} onClose={() => setShowPassportStudio(false)} />
@@ -1971,6 +1975,9 @@ function App() {
               </button>
               <button title="ID Card Studio" className="tool-button" aria-label="ID Card Studio" onClick={() => setShowIDCardStudio(true)}>
                 <img className="tool-icon" src={idIcon} alt="" />
+              </button>
+              <button title="Booklet Maker" className="tool-button" aria-label="Booklet Maker" onClick={() => setShowBookletMaker(true)}>
+                <span aria-hidden="true" style={{ fontSize: 18, fontWeight: 700 }}>▤</span>
               </button>
               <button title="Imposition Builder" className="tool-button" aria-label="Imposition Builder" onClick={handleImpositionBuilder}>
                 <img className="tool-icon" src={imposeIcon} alt="" />
