@@ -1,4 +1,4 @@
-import { app, BrowserWindow, dialog, ipcMain, Menu, protocol, net, session, type MenuItemConstructorOptions } from 'electron'
+import { app, BrowserWindow, dialog, ipcMain, Menu, protocol, net, session, shell, type MenuItemConstructorOptions } from 'electron'
 import { PDFDocument, degrees, rgb } from 'pdf-lib'
 import { execFile, spawn, spawnSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
@@ -1997,6 +1997,32 @@ function createPrintPreviewHtml(payload: PrintPreviewPayload): string {
 </body>
 </html>`
 }
+
+ipcMain.handle('save-booklet-pdf', async (_event, payload: { bytes: ArrayBuffer; defaultName: string; openAfterSave: boolean }) => {
+  try {
+    if (!payload || !(payload.bytes instanceof ArrayBuffer) || payload.bytes.byteLength < 8 || payload.bytes.byteLength > 500 * 1024 * 1024) {
+      return { ok: false, error: 'The booklet PDF data is invalid or too large.' }
+    }
+    const defaultName = typeof payload.defaultName === 'string' && payload.defaultName.trim()
+      ? payload.defaultName.replace(/[<>:"/\\|?*]/g, '_')
+      : 'Booklet.pdf'
+    const { canceled, filePath } = await dialog.showSaveDialog({
+      title: payload.openAfterSave ? 'Save booklet PDF for printing' : 'Export booklet PDF',
+      defaultPath: defaultName.toLowerCase().endsWith('.pdf') ? defaultName : `${defaultName}.pdf`,
+      filters: [{ name: 'PDF Document', extensions: ['pdf'] }],
+    })
+    if (canceled || !filePath) return { ok: false, canceled: true }
+    const normalizedPath = filePath.toLowerCase().endsWith('.pdf') ? filePath : `${filePath}.pdf`
+    await fs.promises.writeFile(normalizedPath, Buffer.from(payload.bytes))
+    if (payload.openAfterSave) {
+      const openError = await shell.openPath(normalizedPath)
+      if (openError) return { ok: false, filePath: normalizedPath, error: `PDF saved, but could not open it: ${openError}` }
+    }
+    return { ok: true, filePath: normalizedPath }
+  } catch (error) {
+    return { ok: false, error: error instanceof Error ? error.message : 'Unable to save booklet PDF.' }
+  }
+})
 
 ipcMain.handle('open-print-preview', async (_event, payload: PrintPreviewPayload) => {
   let directory: string | null = null
