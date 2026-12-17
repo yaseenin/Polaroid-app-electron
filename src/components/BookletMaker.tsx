@@ -74,6 +74,8 @@ export function BookletMaker({ onClose }: { onClose: () => void }) {
   const [turnActive, setTurnActive] = useState(false)
   const [turnDirection, setTurnDirection] = useState<-1 | 1>(1)
   const [busy, setBusy] = useState(false)
+  const [isImporting, setIsImporting] = useState(false)
+  const [importProgress, setImportProgress] = useState<number | null>(null)
   const [status, setStatus] = useState('Import a PDF to create a saddle-stitched booklet.')
 
   const { paddedCount, pairs } = useMemo(() => getSheetPairs(pageCount), [pageCount])
@@ -101,12 +103,15 @@ export function BookletMaker({ onClose }: { onClose: () => void }) {
       return
     }
     setBusy(true)
+    setIsImporting(true)
+    setImportProgress(null)
     setStatus('Reading PDF and preparing page previews…')
     try {
       const bytes = new Uint8Array(await file.arrayBuffer())
       const loading = pdfjsLib.getDocument({ data: bytes.slice(), useSystemFonts: true })
       const pdfDocument = await loading.promise
       const nextPreviews: PreviewPage[] = []
+      setImportProgress(0)
       for (let number = 1; number <= pdfDocument.numPages; number++) {
         const page = await pdfDocument.getPage(number)
         const viewport = page.getViewport({ scale: 0.42 })
@@ -117,6 +122,7 @@ export function BookletMaker({ onClose }: { onClose: () => void }) {
         if (!context) throw new Error('Unable to create the PDF preview.')
         await page.render({ canvasContext: context, viewport }).promise
         nextPreviews.push({ number, image: canvas.toDataURL('image/jpeg', 0.82) })
+        setImportProgress(Math.round((number / pdfDocument.numPages) * 100))
         canvas.width = 0
         canvas.height = 0
       }
@@ -138,6 +144,8 @@ export function BookletMaker({ onClose }: { onClose: () => void }) {
       setStatus(error instanceof Error ? error.message : 'Unable to read this PDF.')
     } finally {
       setBusy(false)
+      setIsImporting(false)
+      setImportProgress(null)
       if (inputRef.current) inputRef.current.value = ''
     }
   }
@@ -519,7 +527,19 @@ export function BookletMaker({ onClose }: { onClose: () => void }) {
         </aside>
       </main>
       <footer className="booklet-footer">
-        <span role="status">{busy ? 'Working…' : status}</span>
+        {isImporting ? (
+          <div className="booklet-progress" role="status" aria-label="PDF import progress">
+            <small>{importProgress === null ? 'Reading PDF…' : `Importing pages… ${importProgress}%`}</small>
+            <div className="booklet-progress-track">
+              <div
+                className={`booklet-progress-fill${importProgress === null ? ' indeterminate' : ''}`}
+                style={importProgress === null ? undefined : { width: `${importProgress}%` }}
+              />
+            </div>
+          </div>
+        ) : (
+          <span role="status">{busy ? 'Working…' : status}</span>
+        )}
         <div className="booklet-export-options">
           <label className="booklet-export-switch">
             <input type="checkbox" checked={rotateBackSides} onChange={event => setRotateBackSides(event.target.checked)} disabled={busy} />
