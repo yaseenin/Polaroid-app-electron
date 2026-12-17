@@ -430,9 +430,9 @@ export function BookletMaker({ onClose }: { onClose: () => void }) {
 
                 {turning && turnFront && (
                   <div className={`booklet-turn-leaf ${turnDirection === 1 ? 'forward' : 'backward'}`}>
-                    <img src={turnFront.image} alt="Turning page" />
+                    {turnFront.image && <img src={turnFront.image} alt="Turning page" />}
                     <div className="booklet-turn-back">
-                      {turnBack && <img src={turnBack.image} alt="Reverse of turning page" />}
+                      {turnBack?.image && <img src={turnBack.image} alt="Reverse of turning page" />}
                     </div>
                   </div>
                 )}
