@@ -173,6 +173,7 @@ export function BookletMaker({ onClose }: { onClose: () => void }) {
   const turnFront = turnDirection === 1 ? rightPreview : leftPreview
   const turnBack = previews[Math.max(0, Math.min(pageCount - 1, (spread + turnDirection) * 2))]
   const sheetPreview = pairs[sheetIndex]
+  const previewGutterPercent = (gutterMm / (paperSize === 'A4' ? 148.5 : 210)) * 100
 
   return (
     <div className="booklet-maker">
@@ -214,7 +215,7 @@ export function BookletMaker({ onClose }: { onClose: () => void }) {
             <div className="booklet-sheet" key={sheetIndex}>
               {(["front", "back"] as const).map(side => <div className="booklet-sheet-side" key={side}>
                 <strong>{side.toUpperCase()}</strong>
-                <div className="booklet-sheet-pages">{(sheetPreview?.[side] ?? [-1, -1]).map((pageNumber, position) => <div className="booklet-sheet-page" key={position}>
+                <div className="booklet-sheet-pages" style={{ columnGap: `${previewGutterPercent}%` }}>{(sheetPreview?.[side] ?? [-1, -1]).map((pageNumber, position) => <div className="booklet-sheet-page" key={position}>
                   {pageNumber >= 0 && pageNumber < pageCount ? <img src={previews[pageNumber]?.image} alt={"Page " + (pageNumber + 1)}/> : <span>Blank</span>}
                   <small>{pageNumber >= 0 && pageNumber < pageCount ? "Page " + (pageNumber + 1) : "Blank page"}</small>
                 </div>)}</div>
