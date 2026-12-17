@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useState } from 'react'
 import { getBridge } from '../lib/bridge'
 import './SkycutCameraCut.css'
 
@@ -215,7 +215,7 @@ export function SkycutCameraCut({ onClose }: { onClose: () => void }) {
     setStatus(\`Loaded \${selected.name}\`)
   }
 
-  const loadCanvas = async () => {
+  const loadCanvas = useCallback(async () => {
     if (!imageUrl) throw new Error('Import an image first.')
     const image = new Image()
     image.src = imageUrl
@@ -230,7 +230,7 @@ export function SkycutCameraCut({ onClose }: { onClose: () => void }) {
     const drawH = image.naturalHeight * scale
     context.drawImage(image, (canvas.width - drawW) / 2, (canvas.height - drawH) / 2, drawW, drawH)
     return canvas
-  }
+  }, [imageUrl, w, h])
 
   useEffect(() => {
     let cancelled = false
@@ -249,7 +249,7 @@ export function SkycutCameraCut({ onClose }: { onClose: () => void }) {
       if (!cancelled) setContourError(error instanceof Error ? error.message : String(error))
     })
     return () => { cancelled = true }
-  }, [imageUrl, w, h, valid])
+  }, [loadCanvas, valid])
 
   const buildPrintPage = async () => {
     if (!valid || !placements.length) throw new Error('The sticker size and sheet settings do not fit any stickers on this page.')
