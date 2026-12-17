@@ -84,6 +84,7 @@ export type Bridge = {
     count?: number
     error?: string
   }>
+  saveBinaryFile?: (payload: { bytes: ArrayBuffer; defaultName: string; extension: 'plt'; filterName: string }) => Promise<SaveResult>
   saveBookletPdf?: (payload: { bytes: ArrayBuffer; defaultName: string; openAfterSave: boolean; additionalFiles?: Array<{ fileName: string; bytes: ArrayBuffer }> }) => Promise<SaveResult>
   saveExport?: (payload: ExportPayload) => Promise<SaveResult>
   openPrintPreview?: (payload: { pages: SheetPagePayload[]; dpi: number; duplexMode?: 'simplex' | 'shortEdge' | 'longEdge' }) => Promise<SaveResult>
