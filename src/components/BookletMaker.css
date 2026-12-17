@@ -123,3 +123,11 @@
 .booklet-export-switch input{accent-color:#5799df}
 @media(max-width:850px){.booklet-footer{align-items:flex-start;flex-direction:column}.booklet-export-options{width:100%;justify-content:flex-start}}
 @media(max-width:560px){.booklet-export-options{gap:8px}.booklet-export-switch{white-space:normal}}
+
+
+.booklet-footer>.booklet-progress{flex:1;min-width:180px;max-width:560px;display:flex;flex-direction:column;gap:5px}
+.booklet-progress small{color:#aeb9c7;font-size:11px}
+.booklet-progress-track{width:100%;height:9px;overflow:hidden;border-radius:6px;background:#111820;border:1px solid #3b4858}
+.booklet-progress-fill{height:100%;border-radius:6px;background:linear-gradient(90deg,#347fc0,#73b8f2);transition:width .16s ease}
+.booklet-progress-fill.indeterminate{width:35%;animation:booklet-progress-slide 1.15s ease-in-out infinite}
+@keyframes booklet-progress-slide{0%{transform:translateX(-110%)}100%{transform:translateX(300%)}}
