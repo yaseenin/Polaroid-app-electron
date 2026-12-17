@@ -103,3 +103,16 @@
 .booklet-page-rail>small{color:#9ca8b7;font-size:10px;line-height:1.4}
 @media(max-width:1100px){.booklet-workspace-editing{grid-template-columns:150px minmax(0,1fr)}.booklet-workspace-editing .booklet-summary{grid-column:1/-1}}
 @media(max-width:850px){.booklet-workspace-editing{grid-template-columns:1fr}.booklet-page-carousel{max-height:190px;flex-direction:row;overflow-x:auto;overflow-y:hidden}.booklet-page-carousel-item{min-width:100px}.booklet-page-thumb{min-height:120px}.booklet-insert-page{white-space:nowrap}}
+
+
+/* Show the front and back covers as individual pages, not as half-empty spreads. */
+.booklet-book-single{width:min(425px,47%,calc(min(410px,48vh) * .707));aspect-ratio:.707}
+.booklet-book-single .booklet-page{flex:0 0 100%;width:100%;border-radius:4px}
+.booklet-book-single .booklet-spine{display:none}
+.booklet-book-single .booklet-left{display:none}
+.booklet-book-single .booklet-right{display:none}
+.booklet-book-single.booklet-book-back .booklet-left{display:grid}
+.booklet-book-single.booklet-book-back .booklet-right{display:none}
+.booklet-book-single.booklet-book-front .booklet-left{display:none}
+.booklet-book-single.booklet-book-front .booklet-right{display:grid}
+.booklet-book-single .booklet-cover-edge{left:-9px}
