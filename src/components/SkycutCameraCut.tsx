@@ -152,10 +152,10 @@ function buildCutPaths(contours: Point[][], placements: Placement[], offsetMm: n
   return paths
 }
 
-function buildHpgl(paths: CutPath[], sheetHeightMm: number): string {
+function buildHpgl(paths: CutPath[], sheetHeightMm: number, pen = 1): string {
   const unitsPerMm = 40
   const height = Math.round(sheetHeightMm * unitsPerMm)
-  const commands = ['IN;', 'SP1;']
+  const commands = ['IN;', `SP${pen};`]
   for (const path of paths) {
     if (path.points.length < 3) continue
     const first = path.points[0]
@@ -179,6 +179,13 @@ export function SkycutCameraCut({ onClose }: { onClose: () => void }) {
   const [gap, setGap] = useState('3')
   const [margin, setMargin] = useState('8')
   const [contourOffset, setContourOffset] = useState('0.5')
+  const [dieCutOffset, setDieCutOffset] = useState('2')
+  const [dieCutEnabled, setDieCutEnabled] = useState(false)
+  const [previewMode, setPreviewMode] = useState<'print' | 'cut'>('print')
+  const [showArtwork, setShowArtwork] = useState(true)
+  const [showOutline, setShowOutline] = useState(true)
+  const [showRegistrationMarks, setShowRegistrationMarks] = useState(true)
+  const [showKissCut, setShowKissCut] = useState(true)
   const [scaleX, setScaleX] = useState('100')
   const [scaleY, setScaleY] = useState('100')
   const [offsetX, setOffsetX] = useState('0')
@@ -194,13 +201,16 @@ export function SkycutCameraCut({ onClose }: { onClose: () => void }) {
   const g = Number(gap)
   const m = Number(margin)
   const border = Number(contourOffset)
+  const dieBorder = Number(dieCutOffset)
   const sx = Number(scaleX) / 100
   const sy = Number(scaleY) / 100
   const ox = Number(offsetX)
   const oy = Number(offsetY)
-  const valid = [w, h, g, m, border, sx, sy, ox, oy].every(Number.isFinite) && w > 0 && h > 0 && g >= 0 && m >= 0 && sx > 0 && sy > 0
+  const valid = [w, h, g, m, border, dieBorder, sx, sy, ox, oy].every(Number.isFinite) && w > 0 && h > 0 && g >= 0 && m >= 0 && sx > 0 && sy > 0
   const placements = useMemo(() => valid ? buildPlacements(dimensions.width, dimensions.height, w, h, g, m) : [], [dimensions, w, h, g, m, valid])
-  const cutPaths = useMemo(() => contours.length && valid ? buildCutPaths(contours, placements, border, sx, sy, ox, oy) : [], [contours, placements, border, sx, sy, ox, oy, valid])
+  const outlinePaths = useMemo(() => contours.length && valid ? buildCutPaths(contours, placements, 0, sx, sy, ox, oy) : [], [contours, placements, sx, sy, ox, oy, valid])
+  const kissCutPaths = useMemo(() => contours.length && valid ? buildCutPaths(contours, placements, border, sx, sy, ox, oy) : [], [contours, placements, border, sx, sy, ox, oy, valid])
+  const dieCutPaths = useMemo(() => contours.length && valid ? buildCutPaths(contours, placements, dieBorder, sx, sy, ox, oy) : [], [contours, placements, dieBorder, sx, sy, ox, oy, valid])
   const previewScale = Math.min(420 / dimensions.width, 520 / dimensions.height)
   const sheetStyle = { width: dimensions.width * previewScale, height: dimensions.height * previewScale }
 
@@ -263,13 +273,7 @@ export function SkycutCameraCut({ onClose }: { onClose: () => void }) {
     const lines: Array<{ x1: number; y1: number; x2: number; y2: number; width: number; color?: string }> = []
     const exportContours = extractAlphaContours(stickerCanvas)
     const exportPaths = buildCutPaths(exportContours, placements, border, sx, sy, ox, oy)
-    for (const path of exportPaths) {
-      for (let i = 0; i < path.points.length; i += 1) {
-        const a = path.points[i]
-        const b = path.points[(i + 1) % path.points.length]
-        lines.push({ x1: px(a.x), y1: px(a.y), x2: px(b.x), y2: px(b.y), width: 1, color: '#000000' })
-      }
-    }
+    // Print PDF keeps cut paths separate; it contains artwork and registration guides only.
     // Experimental generic crosshair marks. These are NOT confirmed Skycut camera marks.
     const mark = px(3)
     const inset = px(4)
@@ -308,9 +312,13 @@ export function SkycutCameraCut({ onClose }: { onClose: () => void }) {
       if (!valid || !placements.length) throw new Error('The sticker size and sheet settings do not fit any stickers on this page.')
       const stickerCanvas = await loadCanvas()
       const exportContours = extractAlphaContours(stickerCanvas)
-      const exportPaths = buildCutPaths(exportContours, placements, border, sx, sy, ox, oy)
-      if (!exportPaths.length) throw new Error('No valid contour paths were detected.')
-      const content = buildHpgl(exportPaths, dimensions.height)
+      const exportKissPaths = showKissCut ? buildCutPaths(exportContours, placements, border, sx, sy, ox, oy) : []
+      const exportDiePaths = dieCutEnabled ? buildCutPaths(exportContours, placements, dieBorder, sx, sy, ox, oy) : []
+      if (!exportKissPaths.length && !exportDiePaths.length) throw new Error('Enable at least one cut layer and ensure valid contour paths are detected.')
+      const content = [
+        ...(exportKissPaths.length ? [buildHpgl(exportKissPaths, dimensions.height, 1)] : []),
+        ...(exportDiePaths.length ? [buildHpgl(exportDiePaths, dimensions.height, 2)] : []),
+      ].join('')
       const encoded = new TextEncoder().encode(content)
       const bytes = encoded.buffer.slice(encoded.byteOffset, encoded.byteOffset + encoded.byteLength) as ArrayBuffer
       const result = await getBridge()?.saveBinaryFile?.({ bytes, defaultName: 'Skycut-Cut-Paths.plt', extension: 'plt', filterName: 'Skycut PLT Plotter File' })
@@ -334,12 +342,22 @@ export function SkycutCameraCut({ onClose }: { onClose: () => void }) {
           <label className="skycut-file">Sticker artwork<input type="file" accept="image/png,image/jpeg,image/webp" onChange={event => handleFile(event.target.files?.[0])} /></label>
           {file && <small>{file.name}</small>}
           <label>Paper<select value={paper} onChange={event => setPaper(event.target.value as PaperKey)}><option value="a4">A4</option><option value="4x6">4 × 6 inch</option></select></label>
+          <label>Preview mode<select value={previewMode} onChange={event => setPreviewMode(event.target.value as 'print' | 'cut')}><option value="print">Print Preview</option><option value="cut">Cut Preview</option></select></label>
+          <div className="skycut-layer-panel">
+            <strong>Layer visibility</strong>
+            <label><input type="checkbox" checked={showArtwork} onChange={event => setShowArtwork(event.target.checked)} /> Artwork</label>
+            <label><input type="checkbox" checked={showOutline} onChange={event => setShowOutline(event.target.checked)} /> Detected outline</label>
+            <label><input type="checkbox" checked={showRegistrationMarks} onChange={event => setShowRegistrationMarks(event.target.checked)} /> Registration mark guides</label>
+            <label><input type="checkbox" checked={showKissCut} onChange={event => setShowKissCut(event.target.checked)} /> Kiss Cut layer</label>
+            <label><input type="checkbox" checked={dieCutEnabled} onChange={event => setDieCutEnabled(event.target.checked)} /> Die Cut layer (enabled)</label>
+          </div>
           <div className="skycut-fields">
             <label>Sticker width (mm)<input type="number" min="1" step="0.5" value={stickerWidth} onChange={event => setStickerWidth(event.target.value)} /></label>
             <label>Sticker height (mm)<input type="number" min="1" step="0.5" value={stickerHeight} onChange={event => setStickerHeight(event.target.value)} /></label>
             <label>Gap (mm)<input type="number" min="0" step="0.5" value={gap} onChange={event => setGap(event.target.value)} /></label>
             <label>Margin (mm)<input type="number" min="0" step="0.5" value={margin} onChange={event => setMargin(event.target.value)} /></label>
-            <label>Contour offset (mm)<input type="number" step="0.1" value={contourOffset} onChange={event => setContourOffset(event.target.value)} /></label>
+            <label>Kiss Cut offset (mm)<input type="number" step="0.1" value={contourOffset} onChange={event => setContourOffset(event.target.value)} /></label>
+            <label>Die Cut offset (mm)<input type="number" step="0.1" value={dieCutOffset} onChange={event => setDieCutOffset(event.target.value)} /></label>
             <label>X scale (%)<input type="number" min="1" step="0.1" value={scaleX} onChange={event => setScaleX(event.target.value)} /></label>
             <label>Y scale (%)<input type="number" min="1" step="0.1" value={scaleY} onChange={event => setScaleY(event.target.value)} /></label>
             <label>X cut offset (mm)<input type="number" step="0.1" value={offsetX} onChange={event => setOffsetX(event.target.value)} /></label>
@@ -349,15 +367,19 @@ export function SkycutCameraCut({ onClose }: { onClose: () => void }) {
           <button disabled={!file || busy || !valid || !placements.length || !!contourError || !contours.length} onClick={exportPdf}>Export print PDF</button>
           <button disabled={!file || busy || !valid || !placements.length || !!contourError || !contours.length} onClick={exportPlt}>Export cut PLT</button>
           <p className="skycut-status">{contourError || status}</p>
-          <p className="skycut-warning">Alpha-transparent artwork is cut around its visible pixels, including enclosed transparent areas. Opaque JPGs produce a rectangular outline. Positive contour offset expands the path; negative offset insets it. X/Y scale is applied around each sticker centre, and X/Y offsets shift the cut only. PDF, preview and PLT use the same generated contours. The four crosshair marks remain experimental and are not confirmed Skycut registration marks. HPGL scale (40 units/mm) is an unverified assumption; machine registration and blade settings are not verified.</p>
+          <p className="skycut-warning">Alpha-transparent artwork is cut around its visible pixels, including enclosed transparent areas. Opaque JPGs produce a rectangular outline. Positive contour offset expands the path; negative offset insets it. X/Y scale is applied around each sticker centre, and X/Y offsets shift the cut only. Print PDF contains artwork and registration guides; Cut Preview displays independent Kiss Cut and Die Cut paths. PLT uses HPGL pen 1 for Kiss Cut and pen 2 for Die Cut; Skycut/SCAL layer interpretation is not yet verified. The four crosshair marks remain experimental and are not confirmed Skycut registration marks. HPGL scale (40 units/mm) is an unverified assumption; machine registration and blade settings are not verified.</p>
         </aside>
         <section className="skycut-preview-area">
           <div className="skycut-sheet" style={sheetStyle}>
-            {imageUrl && placements.map((p, index) => <div key={index} className="skycut-sticker" style={{ left: p.x / dimensions.width * sheetStyle.width, top: p.y / dimensions.height * sheetStyle.height, width: p.width / dimensions.width * sheetStyle.width, height: p.height / dimensions.height * sheetStyle.height, backgroundImage: \`url("\${imageUrl}")\`, backgroundSize: 'contain', backgroundPosition: 'center', backgroundColor: 'transparent' }} />)}
-            {imageUrl && <svg className="skycut-cut-overlay" viewBox={\`0 0 \${dimensions.width} \${dimensions.height}\`} preserveAspectRatio="none">{cutPaths.map((path, index) => <polygon key={index} points={path.points.map(point => \`\${point.x},\${point.y}\`).join(' ')} fill="none" stroke="#e11d48" strokeWidth="0.18" vectorEffect="non-scaling-stroke" />)}</svg>}
-            {imageUrl && <div className="skycut-marks"><i /><i /><i /><i /></div>}
+            {imageUrl && showArtwork && placements.map((p, index) => <div key={index} className="skycut-sticker" style={{ left: p.x / dimensions.width * sheetStyle.width, top: p.y / dimensions.height * sheetStyle.height, width: p.width / dimensions.width * sheetStyle.width, height: p.height / dimensions.height * sheetStyle.height, backgroundImage: 'url("' + imageUrl + '")', backgroundSize: 'contain', backgroundPosition: 'center', backgroundColor: 'transparent' }} />)}
+            {imageUrl && previewMode === 'cut' && <svg className="skycut-cut-overlay" viewBox={'0 0 ' + dimensions.width + ' ' + dimensions.height} preserveAspectRatio="none">
+              {showOutline && outlinePaths.map((path, index) => <polygon key={'outline-' + index} points={path.points.map(point => point.x + ',' + point.y).join(' ')} fill="none" stroke="#64748b" strokeWidth="0.16" strokeDasharray="0.7 0.5" vectorEffect="non-scaling-stroke" />)}
+              {showKissCut && kissCutPaths.map((path, index) => <polygon key={'kiss-' + index} points={path.points.map(point => point.x + ',' + point.y).join(' ')} fill="none" stroke="#e11d48" strokeWidth="0.2" vectorEffect="non-scaling-stroke" />)}
+              {dieCutEnabled && dieCutPaths.map((path, index) => <polygon key={'die-' + index} points={path.points.map(point => point.x + ',' + point.y).join(' ')} fill="none" stroke="#2563eb" strokeWidth="0.2" vectorEffect="non-scaling-stroke" />)}
+            </svg>}
+            {imageUrl && showRegistrationMarks && <div className="skycut-marks"><i /><i /><i /><i /></div>}
           </div>
-          <small>{dimensions.label} · {placements.length} copies · {contours.length} artwork contours · {cutPaths.length} cut paths · 300 DPI</small>
+          <small>{dimensions.label} · {placements.length} copies · {contours.length} artwork contours · {kissCutPaths.length} kiss paths · {dieCutPaths.length} die paths · 300 DPI</small>
         </section>
       </div>
     </div>
