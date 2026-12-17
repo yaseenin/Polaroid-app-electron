@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { getBridge } from '../lib/bridge'
 import './SkycutCameraCut.css'
 
@@ -9,34 +9,165 @@ const PAPERS: Record<PaperKey, { label: string; width: number; height: number }>
 }
 const DPI = 300
 const px = (mm: number) => Math.round(mm * DPI / 25.4)
+const pxToMm = 25.4 / DPI
 
+type Point = { x: number; y: number }
 type Placement = { x: number; y: number; width: number; height: number }
+type CutPath = { points: Point[] }
 
-function buildPlacements(sheetW: number, sheetH: number, stickerW: number, stickerH: number, gap: number, margin: number) {
+function buildPlacements(sheetW: number, sheetH: number, stickerW: number, stickerH: number, gap: number, margin: number): Placement[] {
   const placements: Placement[] = []
   const cols = Math.max(0, Math.floor((sheetW - margin * 2 + gap) / (stickerW + gap)))
   const rows = Math.max(0, Math.floor((sheetH - margin * 2 + gap) / (stickerH + gap)))
   for (let row = 0; row < rows; row += 1) {
     for (let col = 0; col < cols; col += 1) {
-      placements.push({ x: px(margin + col * (stickerW + gap)), y: px(margin + row * (stickerH + gap)), width: px(stickerW), height: px(stickerH) })
+      placements.push({ x: margin + col * (stickerW + gap), y: margin + row * (stickerH + gap), width: stickerW, height: stickerH })
     }
   }
   return placements
 }
 
-function buildHpgl(paths: Placement[], sheetHeightMm: number): string {
+function simplifyLoop(points: Point[]): Point[] {
+  if (points.length < 4) return points
+  const result: Point[] = []
+  for (let i = 0; i < points.length; i += 1) {
+    const previous = points[(i + points.length - 1) % points.length]
+    const current = points[i]
+    const next = points[(i + 1) % points.length]
+    const cross = (current.x - previous.x) * (next.y - current.y) - (current.y - previous.y) * (next.x - current.x)
+    if (Math.abs(cross) > 1e-8) result.push(current)
+  }
+  return result
+}
+
+function extractAlphaContours(canvas: HTMLCanvasElement): Point[][] {
+  const context = canvas.getContext('2d', { willReadFrequently: true })
+  if (!context) throw new Error('Canvas is unavailable for contour detection.')
+  const { data, width, height } = context.getImageData(0, 0, canvas.width, canvas.height)
+  const filled = (x: number, y: number) => x >= 0 && y >= 0 && x < width && y < height && data[(y * width + x) * 4 + 3] >= 16
+  type Edge = { a: Point; b: Point; used: boolean }
+  const edges: Edge[] = []
+  const outgoing = new Map<string, number[]>()
+  const key = (p: Point) => p.x + ',' + p.y
+  const add = (a: Point, b: Point) => {
+    const index = edges.length
+    edges.push({ a, b, used: false })
+    const k = key(a)
+    const list = outgoing.get(k) || []
+    list.push(index)
+    outgoing.set(k, list)
+  }
+  for (let y = 0; y < height; y += 1) {
+    for (let x = 0; x < width; x += 1) {
+      if (!filled(x, y)) continue
+      if (!filled(x, y - 1)) add({ x, y }, { x: x + 1, y })
+      if (!filled(x + 1, y)) add({ x: x + 1, y }, { x: x + 1, y: y + 1 })
+      if (!filled(x, y + 1)) add({ x: x + 1, y: y + 1 }, { x, y: y + 1 })
+      if (!filled(x - 1, y)) add({ x, y: y + 1 }, { x, y })
+    }
+  }
+  const loops: Point[][] = []
+  for (let startIndex = 0; startIndex < edges.length; startIndex += 1) {
+    if (edges[startIndex].used) continue
+    const loop: Point[] = []
+    let index = startIndex
+    let guard = 0
+    while (!edges[index].used && guard <= edges.length + 1) {
+      const edge = edges[index]
+      edge.used = true
+      loop.push(edge.a)
+      const candidates = (outgoing.get(key(edge.b)) || []).filter(candidate => !edges[candidate].used)
+      if (!candidates.length) break
+      const dx = edge.b.x - edge.a.x
+      const dy = edge.b.y - edge.a.y
+      const turnRank = (candidate: number) => {
+        const next = edges[candidate]
+        const ndx = next.b.x - next.a.x
+        const ndy = next.b.y - next.a.y
+        const cross = dx * ndy - dy * ndx
+        const dot = dx * ndx + dy * ndy
+        return cross > 0 ? 0 : dot > 0 ? 1 : cross < 0 ? 2 : 3
+      }
+      candidates.sort((a, b) => turnRank(a) - turnRank(b))
+      index = candidates[0]
+      guard += 1
+      if (key(edges[index].a) === key(loop[0]) && edges[index].used) break
+    }
+    const clean = simplifyLoop(loop)
+    if (clean.length >= 3) loops.push(clean)
+  }
+  return loops
+}
+
+function polygonArea(points: Point[]): number {
+  return points.reduce((sum, point, index) => {
+    const next = points[(index + 1) % points.length]
+    return sum + point.x * next.y - next.x * point.y
+  }, 0) / 2
+}
+
+function offsetPolygon(points: Point[], distance: number): Point[] {
+  if (Math.abs(distance) < 1e-6) return points
+  const result: Point[] = []
+  for (let i = 0; i < points.length; i += 1) {
+    const previous = points[(i + points.length - 1) % points.length]
+    const current = points[i]
+    const next = points[(i + 1) % points.length]
+    const d1 = { x: current.x - previous.x, y: current.y - previous.y }
+    const d2 = { x: next.x - current.x, y: next.y - current.y }
+    const l1 = Math.hypot(d1.x, d1.y)
+    const l2 = Math.hypot(d2.x, d2.y)
+    if (!l1 || !l2) continue
+    const n1 = { x: d1.y / l1, y: -d1.x / l1 }
+    const n2 = { x: d2.y / l2, y: -d2.x / l2 }
+    const p1 = { x: current.x + n1.x * distance, y: current.y + n1.y * distance }
+    const p2 = { x: current.x + n2.x * distance, y: current.y + n2.y * distance }
+    const cross = d1.x * d2.y - d1.y * d2.x
+    if (Math.abs(cross) < 1e-8) {
+      result.push({ x: (p1.x + p2.x) / 2, y: (p1.y + p2.y) / 2 })
+      continue
+    }
+    const t = ((p2.x - p1.x) * d2.y - (p2.y - p1.y) * d2.x) / cross
+    const intersection = { x: p1.x + d1.x * t, y: p1.y + d1.y * t }
+    const miter = Math.hypot(intersection.x - current.x, intersection.y - current.y)
+    if (miter <= Math.abs(distance) * 8 + 0.01) result.push(intersection)
+    else result.push(p1, p2)
+  }
+  return result.length >= 3 ? result : points
+}
+
+function buildCutPaths(contours: Point[][], placements: Placement[], offsetMm: number, scaleX: number, scaleY: number, offsetX: number, offsetY: number): CutPath[] {
+  const paths: CutPath[] = []
+  for (const placement of placements) {
+    for (const contour of contours) {
+      const localMm = contour.map(point => ({ x: point.x * pxToMm, y: point.y * pxToMm }))
+      const adjusted = offsetPolygon(localMm, offsetMm)
+      const points = adjusted.map(point => ({
+        x: placement.x + placement.width / 2 + (point.x - placement.width / 2) * scaleX + offsetX,
+        y: placement.y + placement.height / 2 + (point.y - placement.height / 2) * scaleY + offsetY,
+      }))
+      if (points.length >= 3 && Math.abs(polygonArea(points)) > 0.01) paths.push({ points })
+    }
+  }
+  return paths
+}
+
+function buildHpgl(paths: CutPath[], sheetHeightMm: number): string {
   const unitsPerMm = 40
   const height = Math.round(sheetHeightMm * unitsPerMm)
   const commands = ['IN;', 'SP1;']
   for (const path of paths) {
-    const x1 = Math.round(path.x / DPI * 25.4 * unitsPerMm)
-    const y1 = height - Math.round(path.y / DPI * 25.4 * unitsPerMm)
-    const x2 = x1 + Math.round(path.width / DPI * 25.4 * unitsPerMm)
-    const y2 = y1 - Math.round(path.height / DPI * 25.4 * unitsPerMm)
-    commands.push(`PU${x1},${y1};`, `PD${x2},${y1},${x2},${y2},${x1},${y2},${x1},${y1};`, 'PU;')
+    if (path.points.length < 3) continue
+    const first = path.points[0]
+    const x = Math.round(first.x * unitsPerMm)
+    const y = height - Math.round(first.y * unitsPerMm)
+    commands.push(\`PU\${x},\${y};\`)
+    const coordinates = path.points.slice(1).map(point => \`\${Math.round(point.x * unitsPerMm)},\${height - Math.round(point.y * unitsPerMm)}\`)
+    coordinates.push(\`\${x},\${y}\`)
+    commands.push(\`PD\${coordinates.join(',')};\`, 'PU;')
   }
   commands.push('SP0;', 'IN;')
-  return commands.join('\n') + '\n'
+  return commands.join('\\n') + '\\n'
 }
 
 export function SkycutCameraCut({ onClose }: { onClose: () => void }) {
@@ -47,6 +178,13 @@ export function SkycutCameraCut({ onClose }: { onClose: () => void }) {
   const [stickerHeight, setStickerHeight] = useState('40')
   const [gap, setGap] = useState('3')
   const [margin, setMargin] = useState('8')
+  const [contourOffset, setContourOffset] = useState('0.5')
+  const [scaleX, setScaleX] = useState('100')
+  const [scaleY, setScaleY] = useState('100')
+  const [offsetX, setOffsetX] = useState('0')
+  const [offsetY, setOffsetY] = useState('0')
+  const [contours, setContours] = useState<Point[][]>([])
+  const [contourError, setContourError] = useState('')
   const [status, setStatus] = useState('Import an image to begin.')
   const [busy, setBusy] = useState(false)
 
@@ -55,8 +193,14 @@ export function SkycutCameraCut({ onClose }: { onClose: () => void }) {
   const h = Number(stickerHeight)
   const g = Number(gap)
   const m = Number(margin)
-  const valid = [w, h, g, m].every(Number.isFinite) && w > 0 && h > 0 && g >= 0 && m >= 0
+  const border = Number(contourOffset)
+  const sx = Number(scaleX) / 100
+  const sy = Number(scaleY) / 100
+  const ox = Number(offsetX)
+  const oy = Number(offsetY)
+  const valid = [w, h, g, m, border, sx, sy, ox, oy].every(Number.isFinite) && w > 0 && h > 0 && g >= 0 && m >= 0 && sx > 0 && sy > 0
   const placements = useMemo(() => valid ? buildPlacements(dimensions.width, dimensions.height, w, h, g, m) : [], [dimensions, w, h, g, m, valid])
+  const cutPaths = useMemo(() => contours.length && valid ? buildCutPaths(contours, placements, border, sx, sy, ox, oy) : [], [contours, placements, border, sx, sy, ox, oy, valid])
   const previewScale = Math.min(420 / dimensions.width, 520 / dimensions.height)
   const sheetStyle = { width: dimensions.width * previewScale, height: dimensions.height * previewScale }
 
@@ -66,7 +210,9 @@ export function SkycutCameraCut({ onClose }: { onClose: () => void }) {
     const url = URL.createObjectURL(selected)
     setFile(selected)
     setImageUrl(url)
-    setStatus(`Loaded ${selected.name}`)
+    setContours([])
+    setContourError('')
+    setStatus(\`Loaded \${selected.name}\`)
   }
 
   const loadCanvas = async () => {
@@ -79,14 +225,31 @@ export function SkycutCameraCut({ onClose }: { onClose: () => void }) {
     canvas.height = px(h)
     const context = canvas.getContext('2d')
     if (!context) throw new Error('Canvas is unavailable.')
-    context.fillStyle = '#ffffff'
-    context.fillRect(0, 0, canvas.width, canvas.height)
     const scale = Math.min(canvas.width / image.naturalWidth, canvas.height / image.naturalHeight)
     const drawW = image.naturalWidth * scale
     const drawH = image.naturalHeight * scale
     context.drawImage(image, (canvas.width - drawW) / 2, (canvas.height - drawH) / 2, drawW, drawH)
     return canvas
   }
+
+  useEffect(() => {
+    let cancelled = false
+    if (!imageUrl || !valid) {
+      setContours([])
+      setContourError('')
+      return
+    }
+    setContours([])
+    setContourError('')
+    loadCanvas().then(canvas => {
+      const detected = extractAlphaContours(canvas)
+      if (!detected.length) throw new Error('No visible artwork pixels were found.')
+      if (!cancelled) setContours(detected)
+    }).catch(error => {
+      if (!cancelled) setContourError(error instanceof Error ? error.message : String(error))
+    })
+    return () => { cancelled = true }
+  }, [imageUrl, w, h, valid])
 
   const buildPrintPage = async () => {
     if (!valid || !placements.length) throw new Error('The sticker size and sheet settings do not fit any stickers on this page.')
@@ -96,8 +259,17 @@ export function SkycutCameraCut({ onClose }: { onClose: () => void }) {
     const buffer = await blob.arrayBuffer()
     const sheetWidth = px(dimensions.width)
     const sheetHeight = px(dimensions.height)
-    const images = placements.map(p => ({ buffer, x: p.x, y: p.y, width: p.width, height: p.height }))
+    const images = placements.map(p => ({ buffer, x: px(p.x), y: px(p.y), width: px(p.width), height: px(p.height) }))
     const lines: Array<{ x1: number; y1: number; x2: number; y2: number; width: number; color?: string }> = []
+    const exportContours = extractAlphaContours(stickerCanvas)
+    const exportPaths = buildCutPaths(exportContours, placements, border, sx, sy, ox, oy)
+    for (const path of exportPaths) {
+      for (let i = 0; i < path.points.length; i += 1) {
+        const a = path.points[i]
+        const b = path.points[(i + 1) % path.points.length]
+        lines.push({ x1: px(a.x), y1: px(a.y), x2: px(b.x), y2: px(b.y), width: 1, color: '#000000' })
+      }
+    }
     // Experimental generic crosshair marks. These are NOT confirmed Skycut camera marks.
     const mark = px(3)
     const inset = px(4)
@@ -122,7 +294,7 @@ export function SkycutCameraCut({ onClose }: { onClose: () => void }) {
       const page = await buildPrintPage()
       const result = await getBridge()?.saveExport?.({ defaultName: 'Skycut-Print-Sheet.pdf', format: 'pdf', dpi: DPI, pdfPages: [page] })
       if (!result?.ok && !result?.canceled) throw new Error(result?.error || 'PDF export is unavailable.')
-      setStatus(result.canceled ? 'PDF export cancelled.' : `Print PDF saved. ${placements.length} stickers.`)
+      setStatus(result.canceled ? 'PDF export cancelled.' : \`Print PDF saved. \${placements.length} stickers, \${cutPaths.length} contour paths.\`)
     } catch (error) {
       setStatus(error instanceof Error ? error.message : String(error))
     } finally {
@@ -134,12 +306,16 @@ export function SkycutCameraCut({ onClose }: { onClose: () => void }) {
     setBusy(true)
     try {
       if (!valid || !placements.length) throw new Error('The sticker size and sheet settings do not fit any stickers on this page.')
-      const content = buildHpgl(placements, dimensions.height)
+      const stickerCanvas = await loadCanvas()
+      const exportContours = extractAlphaContours(stickerCanvas)
+      const exportPaths = buildCutPaths(exportContours, placements, border, sx, sy, ox, oy)
+      if (!exportPaths.length) throw new Error('No valid contour paths were detected.')
+      const content = buildHpgl(exportPaths, dimensions.height)
       const encoded = new TextEncoder().encode(content)
       const bytes = encoded.buffer.slice(encoded.byteOffset, encoded.byteOffset + encoded.byteLength) as ArrayBuffer
-      const result = await getBridge()?.saveBinaryFile?.({ bytes: bytes.buffer, defaultName: 'Skycut-Cut-Paths.plt', extension: 'plt', filterName: 'Skycut PLT Plotter File' })
+      const result = await getBridge()?.saveBinaryFile?.({ bytes, defaultName: 'Skycut-Cut-Paths.plt', extension: 'plt', filterName: 'Skycut PLT Plotter File' })
       if (!result?.ok && !result?.canceled) throw new Error(result?.error || 'PLT export is unavailable.')
-      setStatus(result.canceled ? 'PLT export cancelled.' : `PLT cutting paths saved. ${placements.length} rectangular paths.`)
+      setStatus(result.canceled ? 'PLT export cancelled.' : \`PLT cutting paths saved. \${exportPaths.length} contour paths.\`)
     } catch (error) {
       setStatus(error instanceof Error ? error.message : String(error))
     } finally {
@@ -150,7 +326,7 @@ export function SkycutCameraCut({ onClose }: { onClose: () => void }) {
   return (
     <div className="skycut-studio">
       <header className="skycut-header">
-        <div><strong>Skycut Camera Cut · Test Module</strong><small>Experimental PDF + HPGL/PLT exporter</small></div>
+        <div><strong>Skycut Camera Cut · Test Module</strong><small>Software contour / PDF / HPGL prototype</small></div>
         <button onClick={onClose}>Close</button>
       </header>
       <div className="skycut-layout">
@@ -163,19 +339,25 @@ export function SkycutCameraCut({ onClose }: { onClose: () => void }) {
             <label>Sticker height (mm)<input type="number" min="1" step="0.5" value={stickerHeight} onChange={event => setStickerHeight(event.target.value)} /></label>
             <label>Gap (mm)<input type="number" min="0" step="0.5" value={gap} onChange={event => setGap(event.target.value)} /></label>
             <label>Margin (mm)<input type="number" min="0" step="0.5" value={margin} onChange={event => setMargin(event.target.value)} /></label>
+            <label>Contour offset (mm)<input type="number" step="0.1" value={contourOffset} onChange={event => setContourOffset(event.target.value)} /></label>
+            <label>X scale (%)<input type="number" min="1" step="0.1" value={scaleX} onChange={event => setScaleX(event.target.value)} /></label>
+            <label>Y scale (%)<input type="number" min="1" step="0.1" value={scaleY} onChange={event => setScaleY(event.target.value)} /></label>
+            <label>X cut offset (mm)<input type="number" step="0.1" value={offsetX} onChange={event => setOffsetX(event.target.value)} /></label>
+            <label>Y cut offset (mm)<input type="number" step="0.1" value={offsetY} onChange={event => setOffsetY(event.target.value)} /></label>
           </div>
           <p className="skycut-count">Fits on sheet: <b>{placements.length}</b></p>
-          <button disabled={!file || busy || !valid || !placements.length} onClick={exportPdf}>Export print PDF</button>
-          <button disabled={!file || busy || !valid || !placements.length} onClick={exportPlt}>Export cut PLT</button>
-          <p className="skycut-status">{status}</p>
-          <p className="skycut-warning">Important: the four printed crosshair marks are experimental generic marks, not confirmed Skycut registration marks. PLT output currently contains rectangular cut paths only. Camera registration, contour tracing and blade/pressure commands are not yet verified.</p>
+          <button disabled={!file || busy || !valid || !placements.length || !!contourError || !contours.length} onClick={exportPdf}>Export print PDF</button>
+          <button disabled={!file || busy || !valid || !placements.length || !!contourError || !contours.length} onClick={exportPlt}>Export cut PLT</button>
+          <p className="skycut-status">{contourError || status}</p>
+          <p className="skycut-warning">Alpha-transparent artwork is cut around its visible pixels, including enclosed transparent areas. Opaque JPGs produce a rectangular outline. Positive contour offset expands the path; negative offset insets it. X/Y scale is applied around each sticker centre, and X/Y offsets shift the cut only. PDF, preview and PLT use the same generated contours. The four crosshair marks remain experimental and are not confirmed Skycut registration marks. HPGL scale (40 units/mm) is an unverified assumption; machine registration and blade settings are not verified.</p>
         </aside>
         <section className="skycut-preview-area">
           <div className="skycut-sheet" style={sheetStyle}>
-            {imageUrl && placements.map((p, index) => <div key={index} className="skycut-sticker" style={{ left: p.x / px(dimensions.width) * sheetStyle.width, top: p.y / px(dimensions.height) * sheetStyle.height, width: p.width / px(dimensions.width) * sheetStyle.width, height: p.height / px(dimensions.height) * sheetStyle.height, backgroundImage: `url("${imageUrl}")`, backgroundSize: 'contain', backgroundPosition: 'center', backgroundColor: '#ffffff' }} />)}
+            {imageUrl && placements.map((p, index) => <div key={index} className="skycut-sticker" style={{ left: p.x / dimensions.width * sheetStyle.width, top: p.y / dimensions.height * sheetStyle.height, width: p.width / dimensions.width * sheetStyle.width, height: p.height / dimensions.height * sheetStyle.height, backgroundImage: \`url("\${imageUrl}")\`, backgroundSize: 'contain', backgroundPosition: 'center', backgroundColor: 'transparent' }} />)}
+            {imageUrl && <svg className="skycut-cut-overlay" viewBox={\`0 0 \${dimensions.width} \${dimensions.height}\`} preserveAspectRatio="none">{cutPaths.map((path, index) => <polygon key={index} points={path.points.map(point => \`\${point.x},\${point.y}\`).join(' ')} fill="none" stroke="#e11d48" strokeWidth="0.18" vectorEffect="non-scaling-stroke" />)}</svg>}
             {imageUrl && <div className="skycut-marks"><i /><i /><i /><i /></div>}
           </div>
-          <small>{dimensions.label} · {placements.length} copies · 300 DPI</small>
+          <small>{dimensions.label} · {placements.length} copies · {contours.length} artwork contours · {cutPaths.length} cut paths · 300 DPI</small>
         </section>
       </div>
     </div>
