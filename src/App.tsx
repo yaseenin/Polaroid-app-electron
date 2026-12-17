@@ -37,6 +37,7 @@ import {
   type PresetKey,
 } from './engine/polaroidEngine'
 import { isSuperseded, renderProcessedImageAsync } from './engine/renderProcessed'
+import { createWorkerPool } from 'flashraw/worker'
 
 import { CollageEditor } from './components/CollageEditor'
 import { ExportDialog } from './components/ExportDialog'
@@ -335,6 +336,7 @@ function App() {
 
   /* ---- Refs ---- */
   const fileInputRef = useRef<HTMLInputElement>(null)
+  const rawWorkerPoolRef = useRef<ReturnType<typeof createWorkerPool> | null>(null)
   const canvasPanelRef = useRef<HTMLDivElement>(null)
   const previewCanvasRef = useRef<HTMLCanvasElement>(null)
   const processedPreviewCanvasRef = useRef<HTMLCanvasElement | null>(null)
@@ -352,6 +354,26 @@ function App() {
   const activeSettings = activePhoto ? settingsByPhoto[activePhoto.id] ?? NEUTRAL_SETTINGS : NEUTRAL_SETTINGS
 
   const nextPhotoId = () => nextPhotoIdRef.current++
+
+  const decodeRawImage = async (file: Blob): Promise<string> => {
+    const pool = rawWorkerPoolRef.current ?? (rawWorkerPoolRef.current = createWorkerPool({ size: 2 }))
+    const frame = await pool.decode(file, { output: 'rgba8' })
+    const canvas = document.createElement('canvas')
+    canvas.width = frame.width
+    canvas.height = frame.height
+    const context = canvas.getContext('2d')
+    if (!context) throw new Error('Unable to prepare the RAW image preview.')
+    context.putImageData(frame.toImageData(), 0, 0)
+    const jpeg = await new Promise<Blob>((resolve, reject) => {
+      canvas.toBlob((blob) => {
+        if (blob) resolve(blob)
+        else reject(new Error('Unable to encode the RAW image preview.'))
+      }, 'image/jpeg', 0.95)
+    })
+    canvas.width = 0
+    canvas.height = 0
+    return URL.createObjectURL(jpeg)
+  }
 
   /* ---- Image loading / caches ---- */
   const loadImageResource = useCallback((src: string) => {
@@ -614,9 +636,11 @@ function App() {
     )
   }
 
-  const appendFiles = (files: File[]) => {
+  const appendFiles = async (files: File[]) => {
     const images = files.filter(
-      (file) => file.type.startsWith('image/') || /\.(jpe?g|png|webp|heic|heif)$/i.test(file.name),
+      (file) =>
+        file.type.startsWith('image/') ||
+        /\.(jpe?g|png|webp|heic|heif|crw|cr2|cr3|nef|nrw|arw|srf|sr2|raf|rw2|rwl|orf|ori|pef|srw|dng|iiq|3fr|fff|mos|mrw|kdc|dcr|dcs|erf|mef|x3f|ari)$/i.test(file.name),
     )
 
     if (images.length === 0) {
@@ -627,10 +651,10 @@ function App() {
     const bridge = getBridge()
     const incoming: Photo[] = []
     let heicWithoutPath = 0
+    let rawDecodeFailed = 0
 
-    images.forEach((file) => {
+    for (const file of images) {
       let filePath = ''
-
       try {
         filePath = bridge?.getPathForFile?.(file) || (file as File & { path?: string }).path || ''
       } catch {
@@ -638,33 +662,33 @@ function App() {
       }
 
       const isHeic = /\.(heic|heif)$/i.test(file.name)
-
-      // HEIC files must use the main-process conversion pipeline.
+      const isRaw = /\.(crw|cr2|cr3|nef|nrw|arw|srf|sr2|raf|rw2|rwl|orf|ori|pef|srw|dng|iiq|3fr|fff|mos|mrw|kdc|dcr|dcs|erf|mef|x3f|ari)$/i.test(file.name)
       if (isHeic && !filePath) {
         heicWithoutPath++
-        return
+        continue
       }
 
-      incoming.push({
-        id: nextPhotoId(),
-        name: file.name,
-        url: filePath ? toAppFileUrl(filePath) : URL.createObjectURL(file),
-        path: filePath || file.name,
-        receivedAt: file.lastModified,
-      })
-    })
+      let url = filePath ? toAppFileUrl(filePath) : URL.createObjectURL(file)
+      if (isRaw) {
+        try {
+          url = await decodeRawImage(file)
+        } catch {
+          rawDecodeFailed++
+          continue
+        }
+      }
+
+      incoming.push({ id: nextPhotoId(), name: file.name, url, path: filePath || file.name, receivedAt: file.lastModified })
+    }
 
     addPhotos(incoming, ' into the pipeline', files.length - images.length + heicWithoutPath)
-
-    if (heicWithoutPath > 0) {
-      setStatus(
-        `${incoming.length} photo(s) loaded; ${heicWithoutPath} HEIC/HEIF file(s) skipped because their original file paths could not be accessed.`,
-      )
+    if (heicWithoutPath > 0 || rawDecodeFailed > 0) {
+      setStatus(incoming.length + ' photo(s) loaded; ' + heicWithoutPath + ' HEIC/HEIF file(s) skipped because their original file paths could not be accessed; ' + rawDecodeFailed + ' RAW file(s) could not be decoded.')
     }
   }
 
   const handleFilesSelected = (event: React.ChangeEvent<HTMLInputElement>) => {
-    appendFiles(Array.from(event.target.files ?? []))
+    void appendFiles(Array.from(event.target.files ?? []))
     event.target.value = ''
   }
 
@@ -682,14 +706,26 @@ function App() {
       if (!result || result.canceled || !Array.isArray(result.filePaths)) return
 
       // Pixels are streamed from disk through the polaroid-file:// protocol (no base64 over IPC).
-      const incoming: Photo[] = result.filePaths.map((filePath, index) => ({
-        id: nextPhotoId(),
-        name: filePath.split(/[\\/]/).pop() ?? 'photo',
-        url: toAppFileUrl(filePath),
-        path: filePath,
-        receivedAt: result.fileModifiedTimes?.[index] ?? undefined,
-      }))
+      const incoming: Photo[] = []
+      let rawDecodeFailed = 0
+      for (let index = 0; index < result.filePaths.length; index++) {
+        const filePath = result.filePaths[index]
+        const name = filePath.split(/[\\/]/).pop() ?? 'photo'
+        let url = toAppFileUrl(filePath)
+        if (/\.(crw|cr2|cr3|nef|nrw|arw|srf|sr2|raf|rw2|rwl|orf|ori|pef|srw|dng|iiq|3fr|fff|mos|mrw|kdc|dcr|dcs|erf|mef|x3f|ari)$/i.test(name)) {
+          try {
+            const response = await fetch(url)
+            if (!response.ok) throw new Error('Unable to read the selected RAW file.')
+            url = await decodeRawImage(await response.blob())
+          } catch {
+            rawDecodeFailed++
+            continue
+          }
+        }
+        incoming.push({ id: nextPhotoId(), name, url, path: filePath, receivedAt: result.fileModifiedTimes?.[index] ?? undefined })
+      }
       addPhotos(incoming, ' from the native dialog')
+      if (rawDecodeFailed > 0) setStatus(incoming.length + ' photo(s) loaded; ' + rawDecodeFailed + ' RAW file(s) could not be decoded.')
     } catch (error) {
       setStatus(error instanceof Error ? error.message : 'Unable to open the image picker.')
     }
@@ -1932,7 +1968,7 @@ function App() {
         ref={fileInputRef}
         title="Choose image files to add to the editor"
         type="file"
-        accept="image/jpeg,image/png,image/webp,image/heic,image/heif,.heic,.heif"
+        accept="image/jpeg,image/png,image/webp,image/heic,image/heif,.heic,.heif,.crw,.cr2,.cr3,.nef,.nrw,.arw,.srf,.sr2,.raf,.rw2,.rwl,.orf,.ori,.pef,.srw,.dng,.iiq,.3fr,.fff,.mos,.mrw,.kdc,.dcr,.dcs,.erf,.mef,.x3f,.ari"
         multiple
         hidden
         onChange={handleFilesSelected}
