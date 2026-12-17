@@ -75,14 +75,14 @@ export function BookletMaker({ onClose }: { onClose: () => void }) {
   const [status, setStatus] = useState('Import a PDF to create a saddle-stitched booklet.')
 
   const { paddedCount, pairs } = useMemo(() => getSheetPairs(pageCount), [pageCount])
-  const spreadCount = Math.max(1, Math.ceil((pageCount + 1) / 2))
+  const spreadCount = pageCount <= 1 ? 1 : 2 + Math.ceil(Math.max(0, pageCount - 2) / 2)
 
   const getSpreadPages = (spreadIndex: number): { left: number | null; right: number | null } => {
-    if (spreadIndex === 0) return { left: null, right: 0 }
-    if (spreadIndex === spreadCount - 1 && pageCount % 2 === 0) return { left: pageCount - 1, right: null }
-    const leftIndex = spreadIndex * 2 - 1
-    const rightIndex = spreadIndex * 2
-    return { left: leftIndex < pageCount ? leftIndex : null, right: rightIndex < pageCount ? rightIndex : null }
+    if (spreadIndex === 0) return { left: null, right: pageCount > 0 ? 0 : null }
+    if (spreadIndex === spreadCount - 1) return { left: pageCount - 1, right: null }
+    const leftIndex = 1 + (spreadIndex - 1) * 2
+    const rightIndex = leftIndex + 1
+    return { left: leftIndex < pageCount - 1 ? leftIndex : null, right: rightIndex < pageCount - 1 ? rightIndex : null }
   }
 
   useEffect(() => {
@@ -410,7 +410,7 @@ export function BookletMaker({ onClose }: { onClose: () => void }) {
         ) : activeTab === 'book' ? (
           <section className="booklet-book-panel">
             <div className="booklet-book-stage">
-              <div className={`booklet-book ${turnActive ? 'turning' : ''}`}>
+              <div className={`booklet-book ${turnActive ? 'turning' : ''}${spreadCount === 1 || spread === 0 || spread === spreadCount - 1 ? ` booklet-book-single ${spread === 0 ? 'booklet-book-front' : 'booklet-book-back'}` : ''}`}>
                 <div className="booklet-cover-edge" />
                 <div className="booklet-spine" />
                 <div className="booklet-page booklet-left">
@@ -445,9 +445,9 @@ export function BookletMaker({ onClose }: { onClose: () => void }) {
                 {leftPageIndex !== null && rightPageIndex !== null
                   ? `Pages ${leftPageIndex + 1}–${rightPageIndex + 1}`
                   : leftPageIndex !== null
-                    ? `Page ${leftPageIndex + 1}`
+                    ? `Back cover · Page ${leftPageIndex + 1}`
                     : rightPageIndex !== null
-                      ? `Page ${rightPageIndex + 1}`
+                      ? `Front cover · Page ${rightPageIndex + 1}`
                       : ''}{' '}
                 of {pageCount}
               </span>
