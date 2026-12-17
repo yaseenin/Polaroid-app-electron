@@ -2,10 +2,13 @@ import { useCallback, useEffect, useMemo, useState } from 'react'
 import { getBridge } from '../lib/bridge'
 import './SkycutCameraCut.css'
 
-type PaperKey = 'a4' | '4x6'
+type PaperKey = 'a4' | 'a3' | '4x6' | '12x18' | '13x19'
 const PAPERS: Record<PaperKey, { label: string; width: number; height: number }> = {
   a4: { label: 'A4', width: 210, height: 297 },
+  a3: { label: 'A3', width: 297, height: 420 },
   '4x6': { label: '4 × 6 in', width: 101.6, height: 152.4 },
+  '12x18': { label: '12 × 18 in', width: 304.8, height: 457.2 },
+  '13x19': { label: '13 × 19 in', width: 330.2, height: 482.6 },
 }
 const DPI = 300
 const px = (mm: number) => Math.round(mm * DPI / 25.4)
@@ -14,6 +17,34 @@ const pxToMm = 25.4 / DPI
 type Point = { x: number; y: number }
 type Placement = { x: number; y: number; width: number; height: number }
 type CutPath = { points: Point[] }
+type RegistrationLine = { x1: number; y1: number; x2: number; y2: number }
+
+function buildRegistrationMarks(sheetW: number, sheetH: number, placements: Placement[], reference: 'design' | 'page', sizeMm: number, offsetMm: number): RegistrationLine[] {
+  if (!(sizeMm > 0) || !(offsetMm >= 0)) return []
+  let left = offsetMm
+  let top = offsetMm
+  let right = sheetW - offsetMm
+  let bottom = sheetH - offsetMm
+  if (reference === 'design') {
+    if (!placements.length) return []
+    left = Math.min(...placements.map(item => item.x)) - offsetMm
+    top = Math.min(...placements.map(item => item.y)) - offsetMm
+    right = Math.max(...placements.map(item => item.x + item.width)) + offsetMm
+    bottom = Math.max(...placements.map(item => item.y + item.height)) + offsetMm
+  }
+  if (left < 0 || top < 0 || right > sheetW || bottom > sheetH || right <= left || bottom <= top) return []
+  const marks: RegistrationLine[] = []
+  const addL = (x: number, y: number, horizontal: number, vertical: number) => {
+    marks.push({ x1: x, y1: y, x2: x + horizontal * sizeMm, y2: y })
+    marks.push({ x1: x, y1: y, x2: x, y2: y + vertical * sizeMm })
+  }
+  // Four inward-facing L marks: top-left, top-right, bottom-left, bottom-right.
+  addL(left, top, 1, 1)
+  addL(right, top, -1, 1)
+  addL(left, bottom, 1, -1)
+  addL(right, bottom, -1, -1)
+  return marks
+}
 
 function buildPlacements(sheetW: number, sheetH: number, stickerW: number, stickerH: number, gap: number, margin: number): Placement[] {
   const placements: Placement[] = []
@@ -185,6 +216,10 @@ export function SkycutCameraCut({ onClose }: { onClose: () => void }) {
   const [showArtwork, setShowArtwork] = useState(true)
   const [showOutline, setShowOutline] = useState(true)
   const [showRegistrationMarks, setShowRegistrationMarks] = useState(true)
+  const [registrationMarkSize, setRegistrationMarkSize] = useState('15')
+  const [registrationMarkThickness, setRegistrationMarkThickness] = useState('1')
+  const [registrationMarkOffset, setRegistrationMarkOffset] = useState('15')
+  const [registrationMarkReference, setRegistrationMarkReference] = useState<'design' | 'page'>('design')
   const [showKissCut, setShowKissCut] = useState(true)
   const [showDieCut, setShowDieCut] = useState(true)
   const [scaleX, setScaleX] = useState('100')
@@ -207,6 +242,10 @@ export function SkycutCameraCut({ onClose }: { onClose: () => void }) {
   const sy = Number(scaleY) / 100
   const ox = Number(offsetX)
   const oy = Number(offsetY)
+  const markSize = Number(registrationMarkSize)
+  const markThickness = Number(registrationMarkThickness)
+  const markOffset = Number(registrationMarkOffset)
+  const registrationLines = useMemo(() => valid ? buildRegistrationMarks(dimensions.width, dimensions.height, placements, registrationMarkReference, markSize, markOffset) : [], [dimensions, placements, registrationMarkReference, markSize, markOffset, valid])
   const valid = [w, h, g, m, border, dieBorder, sx, sy, ox, oy].every(Number.isFinite) && w > 0 && h > 0 && g >= 0 && m >= 0 && sx > 0 && sy > 0
   const placements = useMemo(() => valid ? buildPlacements(dimensions.width, dimensions.height, w, h, g, m) : [], [dimensions, w, h, g, m, valid])
   const outlinePaths = useMemo(() => contours.length && valid ? buildCutPaths(contours, placements, 0, sx, sy, ox, oy) : [], [contours, placements, sx, sy, ox, oy, valid])
@@ -272,22 +311,10 @@ export function SkycutCameraCut({ onClose }: { onClose: () => void }) {
     const sheetHeight = px(dimensions.height)
     const images = placements.map(p => ({ buffer, x: px(p.x), y: px(p.y), width: px(p.width), height: px(p.height) }))
     const lines: Array<{ x1: number; y1: number; x2: number; y2: number; width: number; color?: string }> = []
-    // Print PDF keeps cut paths separate; it contains artwork and registration guides only.
-    // Experimental generic crosshair marks. These are NOT confirmed Skycut camera marks.
-    const mark = px(3)
-    const inset = px(4)
-    const centers = [
-      { x: inset, y: inset },
-      { x: sheetWidth - inset, y: inset },
-      { x: inset, y: sheetHeight - inset },
-      { x: sheetWidth - inset, y: sheetHeight - inset },
-    ]
+    // Print PDF keeps cut paths separate; it contains artwork and four Skycut-style L registration marks.
     if (showRegistrationMarks) {
-      for (const point of centers) {
-        lines.push(
-          { x1: point.x - mark, y1: point.y, x2: point.x + mark, y2: point.y, width: 1, color: '#000000' },
-          { x1: point.x, y1: point.y - mark, x2: point.x, y2: point.y + mark, width: 1, color: '#000000' },
-        )
+      for (const line of registrationLines) {
+        lines.push({ x1: px(line.x1), y1: px(line.y1), x2: px(line.x2), y2: px(line.y2), width: Math.max(1, px(markThickness)), color: '#000000' })
       }
     }
 
@@ -343,15 +370,22 @@ export function SkycutCameraCut({ onClose }: { onClose: () => void }) {
         <aside className="skycut-controls">
           <label className="skycut-file">Sticker artwork<input type="file" accept="image/png,image/jpeg,image/webp" onChange={event => handleFile(event.target.files?.[0])} /></label>
           {file && <small>{file.name}</small>}
-          <label>Paper<select value={paper} onChange={event => setPaper(event.target.value as PaperKey)}><option value="a4">A4</option><option value="4x6">4 × 6 inch</option></select></label>
+          <label>Paper<select value={paper} onChange={event => setPaper(event.target.value as PaperKey)}><option value="a4">A4</option><option value="a3">A3</option><option value="4x6">4 × 6 inch</option><option value="12x18">12 × 18 inch</option><option value="13x19">13 × 19 inch</option></select></label>
           <label>Preview mode<select value={previewMode} onChange={event => setPreviewMode(event.target.value as 'print' | 'cut')}><option value="print">Print Preview</option><option value="cut">Cut Preview</option></select></label>
           <div className="skycut-layer-panel">
             <strong>Layer visibility</strong>
             <label><input type="checkbox" checked={showArtwork} onChange={event => setShowArtwork(event.target.checked)} /> Artwork</label>
             <label><input type="checkbox" checked={showOutline} onChange={event => setShowOutline(event.target.checked)} /> Detected outline</label>
-            <label><input type="checkbox" checked={showRegistrationMarks} onChange={event => setShowRegistrationMarks(event.target.checked)} /> Registration mark guides</label>
+            <label><input type="checkbox" checked={showRegistrationMarks} onChange={event => setShowRegistrationMarks(event.target.checked)} /> Registration marks</label>
             <label><input type="checkbox" checked={showKissCut} onChange={event => setShowKissCut(event.target.checked)} /> Show Kiss Cut path</label>
             <label><input type="checkbox" checked={showDieCut} onChange={event => setShowDieCut(event.target.checked)} /> Show Die Cut path</label>
+          </div>
+          <div className="skycut-layer-panel">
+            <strong>Skycut C24 registration marks</strong>
+            <label>Mark reference<select value={registrationMarkReference} onChange={event => setRegistrationMarkReference(event.target.value as 'design' | 'page')}><option value="design">Offset around sticker layout</option><option value="page">Inset from paper/page bounds</option></select></label>
+            <label>Mark size (mm)<input type="number" min="5" max="30" step="0.5" value={registrationMarkSize} onChange={event => setRegistrationMarkSize(event.target.value)} /></label>
+            <label>Mark thickness (mm)<input type="number" min="0.75" step="0.05" value={registrationMarkThickness} onChange={event => setRegistrationMarkThickness(event.target.value)} /></label>
+            <label>Mark offset / inset (mm)<input type="number" min="0" step="0.5" value={registrationMarkOffset} onChange={event => setRegistrationMarkOffset(event.target.value)} /></label>
           </div>
           <div className="skycut-layer-panel">
             <strong>Cut operations</strong>
@@ -372,9 +406,9 @@ export function SkycutCameraCut({ onClose }: { onClose: () => void }) {
           </div>
           <p className="skycut-count">Fits on sheet: <b>{placements.length}</b></p>
           <button disabled={!file || busy || !valid || !placements.length || !!contourError || !contours.length} onClick={exportPdf}>Export print PDF</button>
-          <button disabled={!file || busy || !valid || !placements.length || !!contourError || !contours.length || (!kissCutEnabled && !dieCutEnabled)} onClick={exportPlt}
+          <button disabled={!file || busy || !valid || !placements.length || !!contourError || !contours.length || (!kissCutEnabled && !dieCutEnabled)} onClick={exportPlt}>Export cut PLT</button>
           <p className="skycut-status">{contourError || status}</p>
-          <p className="skycut-warning">Alpha-transparent artwork is cut around its visible pixels, including enclosed transparent areas. Opaque JPGs produce a rectangular outline. Positive contour offset expands the path; negative offset insets it. X/Y scale is applied around each sticker centre, and X/Y offsets shift the cut only. Print PDF contains artwork and registration guides; Cut Preview displays independent Kiss Cut and Die Cut paths. PLT uses HPGL pen 1 for Kiss Cut and pen 2 for Die Cut; Skycut/SCAL layer interpretation is not yet verified. The four crosshair marks remain experimental and are not confirmed Skycut registration marks. HPGL scale (40 units/mm) is an unverified assumption; machine registration and blade settings are not verified.</p>
+          <p className="skycut-warning">Alpha-transparent artwork is cut around its visible pixels, including enclosed transparent areas. Opaque JPGs produce a rectangular outline. Positive contour offset expands the path; negative offset insets it. X/Y scale is applied around each sticker centre, and X/Y offsets shift the cut only. Print PDF contains artwork and four inward-facing L registration marks. Mark size, thickness and offset are configurable. The C24 manual documents four corner marks, 15 mm default size and 0.75 mm minimum thickness; camera recognition still needs a physical test. Page-bound marks use the paper dimensions; the app does not yet read a printer driver's printable-area bounds. Cut Preview displays independent Kiss Cut and Die Cut paths. PLT uses HPGL pen 1 for Kiss Cut and pen 2 for Die Cut; Skycut/SCAL layer interpretation is not yet verified. HPGL scale (40 units/mm) is an unverified assumption; machine registration and blade settings are not verified.</p>
         </aside>
         <section className="skycut-preview-area">
           <div className="skycut-sheet" style={sheetStyle}>
@@ -384,9 +418,9 @@ export function SkycutCameraCut({ onClose }: { onClose: () => void }) {
               {showKissCut && kissCutPaths.map((path, index) => <polygon key={'kiss-' + index} points={path.points.map(point => point.x + ',' + point.y).join(' ')} fill="none" stroke="#e11d48" strokeWidth="0.2" vectorEffect="non-scaling-stroke" />)}
               {showDieCut && dieCutPaths.map((path, index) => <polygon key={'die-' + index} points={path.points.map(point => point.x + ',' + point.y).join(' ')} fill="none" stroke="#2563eb" strokeWidth="0.2" vectorEffect="non-scaling-stroke" />)}
             </svg>}
-            {imageUrl && showRegistrationMarks && <div className="skycut-marks"><i /><i /><i /><i /></div>}
+            {imageUrl && showRegistrationMarks && <svg className="skycut-registration-overlay" viewBox={'0 0 ' + dimensions.width + ' ' + dimensions.height} preserveAspectRatio="none">{registrationLines.map((line, index) => <line key={'reg-' + index} x1={line.x1} y1={line.y1} x2={line.x2} y2={line.y2} stroke="#000000" strokeWidth={markThickness} strokeLinecap="butt" vectorEffect="non-scaling-stroke" />)}</svg>}
           </div>
-          <small>{dimensions.label} · {placements.length} copies · {contours.length} artwork contours · {kissCutPaths.length} kiss paths · {dieCutPaths.length} die paths · 300 DPI</small>
+          <small>{dimensions.label} · {placements.length} copies · {contours.length} artwork contours · {kissCutPaths.length} kiss paths · {dieCutPaths.length} die paths · {registrationLines.length / 2} registration marks · 300 DPI</small>
         </section>
       </div>
     </div>
