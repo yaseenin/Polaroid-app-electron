@@ -256,12 +256,15 @@ button {
   flex-direction: column;
   align-items: center;
   padding: 10px 0;
+  overflow-y: auto;
+  overflow-x: hidden;
 }
 
 .tool-group {
   display: flex;
   flex-direction: column;
   gap: 6px;
+  flex-shrink: 0;
 }
 
 .tool-separator {
