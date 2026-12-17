@@ -167,7 +167,6 @@ function buildHpgl(paths: CutPath[], sheetHeightMm: number, pen = 1): string {
     commands.push(`PD${coordinates.join(',')};`, 'PU;')
   }
   return commands.join('\n') + '\n'
-  return commands.join('\\n') + '\\n'
 }
 
 export function SkycutCameraCut({ onClose }: { onClose: () => void }) {
