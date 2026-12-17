@@ -81,3 +81,25 @@
   .booklet-footer>div{justify-content:flex-end}
   .booklet-sheet span{font-size:16px}
 }
+
+
+.booklet-workspace-editing{grid-template-columns:190px minmax(0,1fr) 260px;align-items:stretch}
+.booklet-page-rail{min-width:0;min-height:0;display:flex;flex-direction:column;gap:10px;background:#202630;border:1px solid #303b49;border-radius:8px;padding:10px}
+.booklet-page-rail-heading{display:flex;align-items:center;justify-content:space-between;gap:6px}
+.booklet-page-rail-heading strong{font-size:13px}
+.booklet-page-rail-heading button{padding:5px 7px;font-size:11px;white-space:nowrap}
+.booklet-page-carousel{min-height:0;overflow-y:auto;display:flex;flex-direction:column;gap:7px;padding-right:3px}
+.booklet-page-carousel-item{display:flex;flex-direction:column;gap:5px}
+.booklet-page-thumb{position:relative;min-height:112px;display:flex;align-items:center;justify-content:center;background:#f8f7f1;border:2px solid #465365;border-radius:5px;cursor:grab;overflow:hidden}
+.booklet-page-thumb:active{cursor:grabbing}
+.booklet-page-thumb.dragging{opacity:.45;border-style:dashed}
+.booklet-page-thumb img{display:block;max-width:100%;max-height:150px;object-fit:contain}
+.booklet-page-thumb>span{color:#7c8793;font-size:12px}
+.booklet-page-thumb>strong{position:absolute;left:5px;top:5px;padding:2px 6px;border-radius:3px;background:#202630e8;color:#fff;font-size:11px}
+.booklet-page-thumb .booklet-remove-page{position:absolute;right:4px;top:4px;width:23px;height:23px;padding:0;border:0;border-radius:50%;background:#7d3434;color:white;font-size:17px;line-height:20px}
+.booklet-page-thumb.blank{background:repeating-linear-gradient(135deg,#f8f7f1,#f8f7f1 8px,#e8e7e2 8px,#e8e7e2 16px)}
+.booklet-insert-page{padding:4px 5px!important;border:1px dashed #60758d!important;background:transparent!important;color:#a9c8e8!important;font-size:10px!important}
+.booklet-insert-page:hover:not(:disabled){background:#2b3948!important}
+.booklet-page-rail>small{color:#9ca8b7;font-size:10px;line-height:1.4}
+@media(max-width:1100px){.booklet-workspace-editing{grid-template-columns:150px minmax(0,1fr)}.booklet-workspace-editing .booklet-summary{grid-column:1/-1}}
+@media(max-width:850px){.booklet-workspace-editing{grid-template-columns:1fr}.booklet-page-carousel{max-height:190px;flex-direction:row;overflow-x:auto;overflow-y:hidden}.booklet-page-carousel-item{min-width:100px}.booklet-page-thumb{min-height:120px}.booklet-insert-page{white-space:nowrap}}
