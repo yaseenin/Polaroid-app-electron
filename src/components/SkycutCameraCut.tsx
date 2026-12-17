@@ -135,7 +135,8 @@ export function SkycutCameraCut({ onClose }: { onClose: () => void }) {
     try {
       if (!valid || !placements.length) throw new Error('The sticker size and sheet settings do not fit any stickers on this page.')
       const content = buildHpgl(placements, dimensions.height)
-      const bytes = new TextEncoder().encode(content)
+      const encoded = new TextEncoder().encode(content)
+      const bytes = encoded.buffer.slice(encoded.byteOffset, encoded.byteOffset + encoded.byteLength) as ArrayBuffer
       const result = await getBridge()?.saveBinaryFile?.({ bytes: bytes.buffer, defaultName: 'Skycut-Cut-Paths.plt', extension: 'plt', filterName: 'Skycut PLT Plotter File' })
       if (!result?.ok && !result?.canceled) throw new Error(result?.error || 'PLT export is unavailable.')
       setStatus(result.canceled ? 'PLT export cancelled.' : `PLT cutting paths saved. ${placements.length} rectangular paths.`)
