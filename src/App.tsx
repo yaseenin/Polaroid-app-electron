@@ -17,6 +17,7 @@ import polaroidIcon from '../assets/polaroid.png'
 import idIcon from '../assets/id.png'
 import passportIcon from '../assets/passport.png'
 import imposeIcon from '../assets/impose.png'
+import bookletIcon from '../assets/booklet.png'
 import collageIcon from '../assets/collage.png'
 import deleteIcon from '../assets/delete.png'
 import clearAllIcon from '../assets/clearall.png'
@@ -2029,7 +2030,7 @@ function App() {
                 <img className="tool-icon" src={idIcon} alt="" />
               </button>
               <button title="Booklet Maker" className="tool-button" aria-label="Booklet Maker" onClick={() => setShowBookletMaker(true)}>
-                <span aria-hidden="true" style={{ fontSize: 18, fontWeight: 700 }}>▤</span>
+                <img className="tool-icon" src={bookletIcon} alt="" />
               </button>
               <button title="Imposition Builder" className="tool-button" aria-label="Imposition Builder" onClick={handleImpositionBuilder}>
                 <img className="tool-icon" src={imposeIcon} alt="" />
