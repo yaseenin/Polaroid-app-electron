@@ -1446,8 +1446,8 @@ function App() {
       const layout = buildSheetLayout(PRESETS[preset], 1, paperSize, undefined, exportOrientation, exportJobCard)
       const maxImagesPerPage = layout.cols * layout.rows
       const minimumPages = Math.ceil(photos.length / maxImagesPerPage)
-      const pageCount = Math.min(photos.length, Math.max(minimumPages, exportPageCount))
-      const fillToCapacity = exportPageCount <= minimumPages
+      const pageCount = minimumPages
+      const fillToCapacity = true
       // PDF pages use JPEG: embedding is a straight copy (PNG must be decoded) and the file stays far smaller.
       const mime = exportFormat === 'png' ? 'image/png' : exportFormat === 'webp' ? 'image/webp' : 'image/jpeg'
       const fileName = `${PRESETS[preset].label.toLowerCase().replace(/\s+/g, '-')}-sheet-${formatDateTimeForFilename(processedAt)}.${exportFormat}`
@@ -1599,8 +1599,8 @@ function App() {
       const layout = buildSheetLayout(PRESETS[preset], 1, paperSize, undefined, exportOrientation, exportJobCard)
       const maxImagesPerPage = layout.cols * layout.rows
       const minimumPages = Math.ceil(photos.length / maxImagesPerPage)
-      const pageCount = Math.min(photos.length, Math.max(minimumPages, exportPageCount))
-      const fillToCapacity = exportPageCount <= minimumPages
+      const pageCount = minimumPages
+      const fillToCapacity = true
       const pages: SheetPagePayload[] = []
       for (let pageIndex = 0; pageIndex < pageCount; pageIndex += 1) {
         const { start: startIndex, end: endIndex } = getSheetPhotoRange(

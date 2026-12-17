@@ -143,14 +143,14 @@ export function ExportDialog({
   }, [preset, paperSize, orientation, includeJobCard])
 
   const minimumPages = Math.max(1, Math.ceil(photos.length / maxImagesPerPage))
-  const totalPages = Math.max(1, Math.min(Math.max(1, photos.length), Math.max(minimumPages, pageCount)))
+  const totalPages = minimumPages
   const currentPage = Math.min(previewPage, totalPages - 1)
   const { start: currentStart, end: currentEnd } = getSheetPhotoRange(
     currentPage,
     photos.length,
     totalPages,
     maxImagesPerPage,
-    pageCount <= minimumPages,
+    true,
   )
   const photosOnCurrentSheet = currentEnd - currentStart
 
@@ -184,7 +184,7 @@ export function ExportDialog({
           previewPhotos.length,
           totalPages,
           maxImagesPerPage,
-          pageCount <= minimumPages,
+          true,
         )
         const pagePhotos = previewPhotos.slice(startIndex, endIndex)
         const pageReceivedAt = pagePhotos.map((photo) => photo.receivedAt)
@@ -354,18 +354,6 @@ export function ExportDialog({
                   <option value="columns-first">Column first (top to bottom)</option>
                   <option value="rows-first">Row first (left to right)</option>
                 </select>
-              </div>
-
-              <div className="template-row compact">
-                <label>Pages</label>
-                <input
-                  title="Number of pages"
-                  type="number"
-                  min={1}
-                  max={Math.max(1, photos.length)}
-                  value={pageCount}
-                  onChange={(event) => onPageCountChange(Math.min(Math.max(1, photos.length), Math.max(1, Number(event.target.value) || 1)))}
-                />
               </div>
 
               <div className="toggle-row job-card-toggle">
