@@ -1998,7 +1998,7 @@ function createPrintPreviewHtml(payload: PrintPreviewPayload): string {
 </html>`
 }
 
-ipcMain.handle('save-booklet-pdf', async (_event, payload: { bytes: ArrayBuffer; defaultName: string; openAfterSave: boolean }) => {
+ipcMain.handle('save-booklet-pdf', async (_event, payload: { bytes: ArrayBuffer; defaultName: string; openAfterSave: boolean; additionalFiles?: Array<{ fileName: string; bytes: ArrayBuffer }> }) => {
   try {
     if (!payload || !(payload.bytes instanceof ArrayBuffer) || payload.bytes.byteLength < 8 || payload.bytes.byteLength > 500 * 1024 * 1024) {
       return { ok: false, error: 'The booklet PDF data is invalid or too large.' }
@@ -2006,6 +2006,30 @@ ipcMain.handle('save-booklet-pdf', async (_event, payload: { bytes: ArrayBuffer;
     const defaultName = typeof payload.defaultName === 'string' && payload.defaultName.trim()
       ? payload.defaultName.replace(/[<>:"/\\|?*]/g, '_')
       : 'Booklet.pdf'
+    if (payload.additionalFiles?.length) {
+      if (payload.additionalFiles.some(file => !file || typeof file.fileName !== 'string' || !(file.bytes instanceof ArrayBuffer) || file.bytes.byteLength < 8 || file.bytes.byteLength > 500 * 1024 * 1024)) {
+        return { ok: false, error: 'One or more booklet side PDFs are invalid or too large.' }
+      }
+      const { canceled, filePaths } = await dialog.showOpenDialog({
+        title: 'Choose folder for separate booklet sides',
+        properties: ['openDirectory', 'createDirectory'],
+      })
+      if (canceled || !filePaths[0]) return { ok: false, canceled: true }
+      const files = [{ fileName: defaultName, bytes: payload.bytes }, ...payload.additionalFiles]
+      const savedPaths: string[] = []
+      for (const file of files) {
+        const safeName = file.fileName.replace(/[<>:"/\\|?*]/g, '_')
+        const finalName = safeName.toLowerCase().endsWith('.pdf') ? safeName : `${safeName}.pdf`
+        const outputPath = path.join(filePaths[0], finalName)
+        await fs.promises.writeFile(outputPath, Buffer.from(file.bytes))
+        savedPaths.push(outputPath)
+      }
+      if (payload.openAfterSave && savedPaths[0]) {
+        const openError = await shell.openPath(savedPaths[0])
+        if (openError) return { ok: false, filePath: savedPaths[0], error: `PDFs saved, but could not open the front-side PDF: ${openError}` }
+      }
+      return { ok: true, filePath: savedPaths[0] }
+    }
     const { canceled, filePath } = await dialog.showSaveDialog({
       title: payload.openAfterSave ? 'Save booklet PDF for printing' : 'Export booklet PDF',
       defaultPath: defaultName.toLowerCase().endsWith('.pdf') ? defaultName : `${defaultName}.pdf`,
