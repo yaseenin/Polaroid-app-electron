@@ -1998,6 +1998,29 @@ function createPrintPreviewHtml(payload: PrintPreviewPayload): string {
 </html>`
 }
 
+ipcMain.handle('save-binary-file', async (_event, payload: { bytes: ArrayBuffer; defaultName: string; extension: 'plt'; filterName: string }) => {
+  try {
+    if (!payload || !(payload.bytes instanceof ArrayBuffer) || payload.bytes.byteLength < 1 || payload.bytes.byteLength > 100 * 1024 * 1024 || payload.extension !== 'plt') {
+      return { ok: false, error: 'The plotter file data is invalid or too large.' }
+    }
+    const safeName = typeof payload.defaultName === 'string' && payload.defaultName.trim()
+      ? payload.defaultName.replace(/[<>:"/\\|?*]/g, '_')
+      : 'Skycut-Cut-Paths.plt'
+    const defaultName = safeName.toLowerCase().endsWith('.plt') ? safeName : safeName + '.plt'
+    const { canceled, filePath } = await dialog.showSaveDialog({
+      title: 'Export Skycut PLT cutting file',
+      defaultPath: defaultName,
+      filters: [{ name: payload.filterName || 'PLT Plotter File', extensions: ['plt'] }],
+    })
+    if (canceled || !filePath) return { ok: false, canceled: true }
+    const normalizedPath = filePath.toLowerCase().endsWith('.plt') ? filePath : filePath + '.plt'
+    await fs.promises.writeFile(normalizedPath, Buffer.from(payload.bytes))
+    return { ok: true, filePath: normalizedPath }
+  } catch (error) {
+    return { ok: false, error: error instanceof Error ? error.message : 'Unable to save the plotter file.' }
+  }
+})
+
 ipcMain.handle('save-booklet-pdf', async (_event, payload: { bytes: ArrayBuffer; defaultName: string; openAfterSave: boolean; additionalFiles?: Array<{ fileName: string; bytes: ArrayBuffer }> }) => {
   try {
     if (!payload || !(payload.bytes instanceof ArrayBuffer) || payload.bytes.byteLength < 8 || payload.bytes.byteLength > 500 * 1024 * 1024) {
