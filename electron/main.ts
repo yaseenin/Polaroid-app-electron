@@ -377,7 +377,7 @@ ipcMain.handle('open-image-dialog', async () => {
   const { canceled, filePaths } = await dialog.showOpenDialog({
     title: 'Select images',
     properties: ['openFile', 'multiSelections'],
-    filters: [{ name: 'Images', extensions: ['png', 'jpg', 'jpeg', 'webp', 'heic', 'heif'] }],
+    filters: [{ name: 'Images', extensions: ['png', 'jpg', 'jpeg', 'webp', 'heic', 'heif', 'crw', 'cr2', 'cr3', 'nef', 'nrw', 'arw', 'srf', 'sr2', 'raf', 'rw2', 'rwl', 'orf', 'ori', 'pef', 'srw', 'dng', 'iiq', '3fr', 'fff', 'mos', 'mrw', 'kdc', 'dcr', 'dcs', 'erf', 'mef', 'x3f', 'ari'] }],
   })
 
   if (canceled || !filePaths.length) {
