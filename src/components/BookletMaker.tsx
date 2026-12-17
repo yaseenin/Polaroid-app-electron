@@ -44,7 +44,6 @@ export function BookletMaker({ onClose }: { onClose: () => void }) {
   const [pageCount, setPageCount] = useState(0)
   const [previews, setPreviews] = useState<PreviewPage[]>([])
   const [paperSize, setPaperSize] = useState<PaperSize>('A4')
-  const [gutterMm, setGutterMm] = useState(0)
   const [showFoldLine, setShowFoldLine] = useState(true)
   const [activeTab, setActiveTab] = useState<'book' | 'sheets'>('book')
   const [spread, setSpread] = useState(0)
@@ -108,8 +107,7 @@ export function BookletMaker({ onClose }: { onClose: () => void }) {
     const output = await PDFDocument.create()
     const [sheetWidth, sheetHeight] = POINTS[paperSize]
     const halfWidth = sheetWidth / 2
-    const gutter = gutterMm * 72 / 25.4
-    const contentWidth = halfWidth - gutter / 2
+    const contentWidth = halfWidth
     const { pairs: sheetPairs } = getSheetPairs(pageCount)
     const indices = Array.from({ length: pageCount }, (_, index) => index)
     const embeddedPages = await output.embedPdf(sourceBytes, indices)
@@ -121,7 +119,7 @@ export function BookletMaker({ onClose }: { onClose: () => void }) {
           if (sourceIndex < 0 || sourceIndex >= pageCount) return
           const page = embeddedPages[sourceIndex]
           if (!page) return
-          const x = position === 0 ? 0 : halfWidth + gutter / 2
+          const x = position === 0 ? 0 : halfWidth
           const box = fitPage(page.width, page.height, x, 0, contentWidth, sheetHeight)
           sheet.drawPage(page, box)
         })
@@ -173,7 +171,6 @@ export function BookletMaker({ onClose }: { onClose: () => void }) {
   const turnFront = turnDirection === 1 ? rightPreview : leftPreview
   const turnBack = previews[Math.max(0, Math.min(pageCount - 1, (spread + turnDirection) * 2))]
   const sheetPreview = pairs[sheetIndex]
-  const previewGutterPercent = (gutterMm / (paperSize === 'A4' ? 148.5 : 210)) * 100
 
   return (
     <div className="booklet-maker">
@@ -187,8 +184,7 @@ export function BookletMaker({ onClose }: { onClose: () => void }) {
       <input ref={inputRef} type="file" accept="application/pdf,.pdf" hidden onChange={event => void importPdf(event.target.files?.[0])} />
       <div className="booklet-toolbar">
         <label>Print sheet <select value={paperSize} onChange={event => setPaperSize(event.target.value as PaperSize)}><option value="A4">A4 landscape (A5 booklet)</option><option value="A3">A3 landscape (A4 booklet)</option></select></label>
-        <label>Center gutter <input type="number" min="0" max="10" step="0.5" value={gutterMm} onChange={event => setGutterMm(Math.max(0, Math.min(10, Number(event.target.value) || 0)))}/> mm</label>
-        <label className="booklet-check"><input type="checkbox" checked={showFoldLine} onChange={event => setShowFoldLine(event.target.checked)}/> Show fold guide in PDF</label>
+         <label className="booklet-check"><input type="checkbox" checked={showFoldLine} onChange={event => setShowFoldLine(event.target.checked)}/> Show fold guide in PDF</label>
         <span className="booklet-file-name">{fileName || 'No PDF selected'}</span>
       </div>
       <nav className="booklet-tabs"><button className={activeTab === 'book' ? 'active' : ''} onClick={() => { setSpread(0); setActiveTab('book') }}>3D Book Preview</button><button className={activeTab === 'sheets' ? 'active' : ''} onClick={() => { setSheetIndex(0); setActiveTab('sheets') }}>Print Sheet Preview</button></nav>
@@ -215,7 +211,7 @@ export function BookletMaker({ onClose }: { onClose: () => void }) {
             <div className="booklet-sheet" key={sheetIndex}>
               {(["front", "back"] as const).map(side => <div className="booklet-sheet-side" key={side}>
                 <strong>{side.toUpperCase()}</strong>
-                <div className="booklet-sheet-pages" style={{ columnGap: `${previewGutterPercent}%` }}>{(sheetPreview?.[side] ?? [-1, -1]).map((pageNumber, position) => <div className="booklet-sheet-page" key={position}>
+                <div className="booklet-sheet-pages">{(sheetPreview?.[side] ?? [-1, -1]).map((pageNumber, position) => <div className="booklet-sheet-page" key={position}>
                   {pageNumber >= 0 && pageNumber < pageCount ? <img src={previews[pageNumber]?.image} alt={"Page " + (pageNumber + 1)}/> : <span>Blank</span>}
                   <small>{pageNumber >= 0 && pageNumber < pageCount ? "Page " + (pageNumber + 1) : "Blank page"}</small>
                 </div>)}</div>
