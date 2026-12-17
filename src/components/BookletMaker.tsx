@@ -246,7 +246,7 @@ export function BookletMaker({ onClose }: { onClose: () => void }) {
       const additionalFiles = separateSidePdfs
         ? [{
             fileName: `${baseName}-back.pdf`,
-            bytes: (await buildBookletPdf('back')).buffer,
+            bytes: (await buildBookletPdf('back')).slice().buffer as ArrayBuffer,
           }]
         : undefined
       const result = await bridge.saveBookletPdf({
