@@ -259,8 +259,12 @@ export function BookletMaker({ onClose }: { onClose: () => void }) {
       if (result.ok) {
         setStatus(
           openAfterSave
-            ? 'Booklet PDF opened in your default PDF viewer. Print it using duplex, flip on short edge.'
-            : `High-quality booklet PDF saved: ${result.filePath || ''}`,
+            ? separateSidePdfs
+              ? 'Front-side PDF opened. The separate back-side PDF is saved in the same folder.'
+              : 'Booklet PDF opened in your default PDF viewer. Print it using duplex, flip on short edge.'
+            : separateSidePdfs
+              ? `Front and back PDFs saved in the selected folder: ${result.filePath || ''}`
+              : `High-quality booklet PDF saved: ${result.filePath || ''}`,
         )
       }
     } catch (error) {
