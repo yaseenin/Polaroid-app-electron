@@ -6,6 +6,7 @@ import { renderProcessedImageAsync } from '../engine/renderProcessed'
 import { getBridge, type SheetPagePayload } from '../lib/bridge'
 import { detectPupilCenters, type PupilCenters } from '../lib/passportFaceDetection'
 import { composePhotoWithBackground, createPersonMask, eraseConnectedColorFromMask } from '../lib/passportBackgroundRemoval'
+import { refinePortraitMatte } from '../lib/passportHairRefinement'
 import './PassportStudio.css'
 
 const PRESETS = [
@@ -391,6 +392,26 @@ export function PassportStudio({photos,settingsByPhoto,onAddPhotos,onClose}:{pho
       setStatus(error instanceof Error?error.message:'Unable to remove the background.')
     }finally{setBackgroundBusy(false)}
   }
+  const refineActiveHair=async()=>{
+    if(!image||photoId===null||backgroundBusy)return
+    const sourcePhotoId=photoId
+    const existingMask=backgroundMasks.get(sourcePhotoId)
+    if(!existingMask)return
+    setBackgroundBusy(true)
+    setStatus('Loading the hair-refinement model. First use requires an internet connection…')
+    try{
+      const refinedMask=await refinePortraitMatte(image)
+      if(previousPhotoIdRef.current!==sourcePhotoId){refinedMask.width=0;refinedMask.height=0;return}
+      saveMaskHistory(sourcePhotoId,existingMask)
+      setBackgroundMasks(current=>new Map(current).set(sourcePhotoId,refinedMask))
+      setMaskBrushMode(null)
+      setMaskBucketMode(false)
+      setMaskBrushCursor(null)
+      setStatus('Hair refinement applied. Use Undo last stroke to restore the previous mask.')
+    }catch(error){
+      setStatus(error instanceof Error?error.message:'Unable to refine hair edges.')
+    }finally{setBackgroundBusy(false)}
+  }
   const resetActiveBackground=()=>{
     if(photoId===null)return
     setBackgroundMasks(current=>{const next=new Map(current);next.delete(photoId);return next})
@@ -748,6 +769,8 @@ export function PassportStudio({photos,settingsByPhoto,onAddPhotos,onClose}:{pho
         <section className="passport-background-tools">
           <h2><span>03</span> Background removal</h2>
           <button className="passport-primary" disabled={!image||backgroundBusy} onClick={()=>void removeActiveBackground()}>{backgroundBusy?'Removing background…':'Remove background'}</button>
+          <button className="passport-secondary" disabled={!image||backgroundBusy||!backgroundMasks.has(photoId??-1)} onClick={()=>void refineActiveHair()}>Refine hair</button>
+          <p className="passport-help">Optional AI portrait matting improves fine hair strands and soft edges. The model downloads on first use and runs locally afterward.</p>
           <button className="passport-secondary" disabled={!image||!backgroundMasks.has(photoId??-1)} onClick={resetActiveBackground}>Restore original background</button>
           {backgroundMasks.has(photoId??-1)&&<>
             <label>Background colour
