@@ -61,6 +61,8 @@ export function BookletMaker({ onClose }: { onClose: () => void }) {
   const [fileName, setFileName] = useState('')
   const [pageCount, setPageCount] = useState(0)
   const [previews, setPreviews] = useState<PreviewPage[]>([])
+  const [pageSourceIndexes, setPageSourceIndexes] = useState<Array<number | null>>([])
+  const [draggedPageIndex, setDraggedPageIndex] = useState<number | null>(null)
   const [paperSize, setPaperSize] = useState<PaperSize>('A4')
   const [edgeToEdge, setEdgeToEdge] = useState(false)
   const [activeTab, setActiveTab] = useState<'book' | 'sheets'>('book')
@@ -118,6 +120,7 @@ export function BookletMaker({ onClose }: { onClose: () => void }) {
       }
       await pdfDocument.destroy()
       setPreviews(nextPreviews)
+      setPageSourceIndexes(nextPreviews.map((_, index) => index))
       setSourceBytes(bytes)
       setFileName(file.name)
       setPageCount(nextPreviews.length)
@@ -137,6 +140,59 @@ export function BookletMaker({ onClose }: { onClose: () => void }) {
     }
   }
 
+  const insertBlankPage = (index: number) => {
+    setPreviews(current => {
+      const next = [...current]
+      next.splice(index, 0, { number: 0, image: '' })
+      setPageCount(next.length)
+      return next
+    })
+    setPageSourceIndexes(current => {
+      const next = [...current]
+      next.splice(index, 0, null)
+      return next
+    })
+    setSpread(0)
+    setSheetIndex(0)
+    setStatus('Blank page inserted. Booklet imposition and previews have been recalculated.')
+  }
+
+  const removePage = (index: number) => {
+    setPreviews(current => {
+      const next = [...current]
+      next.splice(index, 1)
+      setPageCount(next.length)
+      return next
+    })
+    setPageSourceIndexes(current => {
+      const next = [...current]
+      next.splice(index, 1)
+      return next
+    })
+    setSpread(0)
+    setSheetIndex(0)
+    setStatus('Page removed from the booklet sequence. Original PDF content remains unchanged.')
+  }
+
+  const movePage = (from: number, to: number) => {
+    if (from === to || from < 0 || to < 0 || from >= pageCount || to >= pageCount) return
+    setPreviews(current => {
+      const next = [...current]
+      const [item] = next.splice(from, 1)
+      next.splice(to, 0, item)
+      return next
+    })
+    setPageSourceIndexes(current => {
+      const next = [...current]
+      const [item] = next.splice(from, 1)
+      next.splice(to, 0, item)
+      return next
+    })
+    setSpread(0)
+    setSheetIndex(0)
+    setStatus('Page order updated. Booklet imposition and previews have been recalculated.')
+  }
+
   const buildBookletPdf = async () => {
     if (!sourceBytes || !pageCount) throw new Error('Import a PDF first.')
     const output = await PDFDocument.create()
@@ -144,15 +200,18 @@ export function BookletMaker({ onClose }: { onClose: () => void }) {
     const halfWidth = sheetWidth / 2
     const contentWidth = halfWidth
     const { pairs: sheetPairs } = getSheetPairs(pageCount)
-    const indices = Array.from({ length: pageCount }, (_, index) => index)
+    const indices = [...new Set(pageSourceIndexes.filter((index): index is number => index !== null))]
     const embeddedPages = await output.embedPdf(sourceBytes, indices)
+    const embeddedBySourceIndex = new Map(indices.map((sourceIndex, index) => [sourceIndex, embeddedPages[index]]))
 
     for (const pair of sheetPairs) {
       for (const side of [pair.front, pair.back]) {
         const sheet = output.addPage([sheetWidth, sheetHeight])
         side.forEach((sourceIndex, position) => {
           if (sourceIndex < 0 || sourceIndex >= pageCount) return
-          const page = embeddedPages[sourceIndex]
+          const originalSourceIndex = pageSourceIndexes[sourceIndex]
+          if (originalSourceIndex === null || originalSourceIndex === undefined) return
+          const page = embeddedBySourceIndex.get(originalSourceIndex)
           if (!page) return
           const x = position === 0 ? 0 : halfWidth
           const box = fitPage(page.width, page.height, x, 0, contentWidth, sheetHeight, {
@@ -307,7 +366,41 @@ export function BookletMaker({ onClose }: { onClose: () => void }) {
           Print Sheet Preview
         </button>
       </nav>
-      <main className="booklet-workspace">
+      <main className={`booklet-workspace${pageCount ? ' booklet-workspace-editing' : ''}`}>
+        {pageCount > 0 && (
+          <aside className="booklet-page-rail">
+            <div className="booklet-page-rail-heading">
+              <strong>PDF pages</strong>
+              <button onClick={() => insertBlankPage(pageCount)} disabled={busy}>＋ Blank page</button>
+            </div>
+            <div className="booklet-page-carousel">
+              {previews.map((preview, index) => (
+                <div className="booklet-page-carousel-item" key={`${pageSourceIndexes[index] ?? 'blank'}-${index}`}>
+                  <button className="booklet-insert-page" onClick={() => insertBlankPage(index)} disabled={busy} title={`Insert blank page before position ${index + 1}`}>＋ Insert blank page here</button>
+                  <div
+                    className={`booklet-page-thumb${draggedPageIndex === index ? ' dragging' : ''}${pageSourceIndexes[index] === null ? ' blank' : ''}`}
+                    draggable={!busy}
+                    onDragStart={() => setDraggedPageIndex(index)}
+                    onDragOver={event => event.preventDefault()}
+                    onDrop={event => {
+                      event.preventDefault()
+                      if (draggedPageIndex !== null) movePage(draggedPageIndex, index)
+                      setDraggedPageIndex(null)
+                    }}
+                    onDragEnd={() => setDraggedPageIndex(null)}
+                    title="Drag to rearrange pages"
+                  >
+                    {preview.image ? <img src={preview.image} alt={pageSourceIndexes[index] === null ? 'Blank page' : `Original PDF page ${preview.number}`} /> : <span>Blank</span>}
+                    <strong>{index + 1}</strong>
+                    <button className="booklet-remove-page" onClick={() => removePage(index)} disabled={busy} title="Remove this page">×</button>
+                  </div>
+                  <button className="booklet-insert-page" onClick={() => insertBlankPage(index + 1)} disabled={busy} title={`Insert blank page after position ${index + 1}`}>＋ Insert blank page here</button>
+                </div>
+              ))}
+            </div>
+            <small>Drag thumbnails to rearrange. Blank pages are included in the exported booklet.</small>
+          </aside>
+        )}
         {!pageCount ? (
           <button className="booklet-empty" onClick={() => inputRef.current?.click()} disabled={busy}>
             <span>＋</span>
@@ -321,14 +414,14 @@ export function BookletMaker({ onClose }: { onClose: () => void }) {
                 <div className="booklet-cover-edge" />
                 <div className="booklet-spine" />
                 <div className="booklet-page booklet-left">
-                  {underlayLeftPreview ? (
+                  {underlayLeftPreview?.image ? (
                     <img src={underlayLeftPreview.image} alt={`Page ${underlayLeftPreview.number}`} />
                   ) : (
-                    <span>Inside cover</span>
+                    <span>{leftPageIndex !== null ? 'Blank page' : 'Inside cover'}</span>
                   )}
                 </div>
                 <div className="booklet-page booklet-right">
-                  {underlayRightPreview ? (
+                  {underlayRightPreview?.image ? (
                     <img src={underlayRightPreview.image} alt={`Page ${underlayRightPreview.number}`} />
                   ) : (
                     <span>Blank page</span>
@@ -377,12 +470,12 @@ export function BookletMaker({ onClose }: { onClose: () => void }) {
                   <div className="booklet-sheet-pages">
                     {(sheetPreview?.[side] ?? [-1, -1]).map((pageNumber, position) => (
                       <div className="booklet-sheet-page" key={position}>
-                        {pageNumber >= 0 && pageNumber < pageCount ? (
+                        {pageNumber >= 0 && pageNumber < pageCount && previews[pageNumber]?.image ? (
                           <img src={previews[pageNumber]?.image} alt={`Page ${pageNumber + 1}`} />
                         ) : (
                           <span>Blank</span>
                         )}
-                        <small>{pageNumber >= 0 && pageNumber < pageCount ? `Page ${pageNumber + 1}` : 'Blank page'}</small>
+                        <small>{pageNumber >= 0 && pageNumber < pageCount ? (pageSourceIndexes[pageNumber] === null ? 'Blank page' : `Page ${pageNumber + 1}`) : 'Blank page'}</small>
                       </div>
                     ))}
                   </div>
