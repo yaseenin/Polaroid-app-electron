@@ -273,8 +273,6 @@ export function SkycutCameraCut({ onClose }: { onClose: () => void }) {
     const sheetHeight = px(dimensions.height)
     const images = placements.map(p => ({ buffer, x: px(p.x), y: px(p.y), width: px(p.width), height: px(p.height) }))
     const lines: Array<{ x1: number; y1: number; x2: number; y2: number; width: number; color?: string }> = []
-    const exportContours = extractAlphaContours(stickerCanvas)
-    const exportPaths = buildCutPaths(exportContours, placements, border, sx, sy, ox, oy)
     // Print PDF keeps cut paths separate; it contains artwork and registration guides only.
     // Experimental generic crosshair marks. These are NOT confirmed Skycut camera marks.
     const mark = px(3)
@@ -303,7 +301,7 @@ export function SkycutCameraCut({ onClose }: { onClose: () => void }) {
       const page = await buildPrintPage()
       const result = await getBridge()?.saveExport?.({ defaultName: 'Skycut-Print-Sheet.pdf', format: 'pdf', dpi: DPI, pdfPages: [page] })
       if (!result?.ok && !result?.canceled) throw new Error(result?.error || 'PDF export is unavailable.')
-      setStatus(result.canceled ? 'PDF export cancelled.' : \`Print PDF saved. \${placements.length} stickers, \${cutPaths.length} contour paths.\`)
+      setStatus(result.canceled ? 'PDF export cancelled.' : `Print PDF saved. ${placements.length} stickers.`)
     } catch (error) {
       setStatus(error instanceof Error ? error.message : String(error))
     } finally {
@@ -328,7 +326,7 @@ export function SkycutCameraCut({ onClose }: { onClose: () => void }) {
       const bytes = encoded.buffer.slice(encoded.byteOffset, encoded.byteOffset + encoded.byteLength) as ArrayBuffer
       const result = await getBridge()?.saveBinaryFile?.({ bytes, defaultName: 'Skycut-Cut-Paths.plt', extension: 'plt', filterName: 'Skycut PLT Plotter File' })
       if (!result?.ok && !result?.canceled) throw new Error(result?.error || 'PLT export is unavailable.')
-      setStatus(result.canceled ? 'PLT export cancelled.' : \`PLT cutting paths saved. \${exportPaths.length} contour paths.\`)
+      setStatus(result.canceled ? 'PLT export cancelled.' : `PLT cutting paths saved. Kiss: ${exportKissPaths.length}, Die: ${exportDiePaths.length}.`)
     } catch (error) {
       setStatus(error instanceof Error ? error.message : String(error))
     } finally {
@@ -375,7 +373,7 @@ export function SkycutCameraCut({ onClose }: { onClose: () => void }) {
           </div>
           <p className="skycut-count">Fits on sheet: <b>{placements.length}</b></p>
           <button disabled={!file || busy || !valid || !placements.length || !!contourError || !contours.length} onClick={exportPdf}>Export print PDF</button>
-          <button disabled={!file || busy || !valid || !placements.length || !!contourError || !contours.length} onClick={exportPlt}>Export cut PLT</button>
+          <button disabled={!file || busy || !valid || !placements.length || !!contourError || !contours.length || (!kissCutEnabled && !dieCutEnabled)} onClick={exportPlt}
           <p className="skycut-status">{contourError || status}</p>
           <p className="skycut-warning">Alpha-transparent artwork is cut around its visible pixels, including enclosed transparent areas. Opaque JPGs produce a rectangular outline. Positive contour offset expands the path; negative offset insets it. X/Y scale is applied around each sticker centre, and X/Y offsets shift the cut only. Print PDF contains artwork and registration guides; Cut Preview displays independent Kiss Cut and Die Cut paths. PLT uses HPGL pen 1 for Kiss Cut and pen 2 for Die Cut; Skycut/SCAL layer interpretation is not yet verified. The four crosshair marks remain experimental and are not confirmed Skycut registration marks. HPGL scale (40 units/mm) is an unverified assumption; machine registration and blade settings are not verified.</p>
         </aside>
