@@ -180,12 +180,14 @@ export function SkycutCameraCut({ onClose }: { onClose: () => void }) {
   const [margin, setMargin] = useState('8')
   const [contourOffset, setContourOffset] = useState('0.5')
   const [dieCutOffset, setDieCutOffset] = useState('2')
+  const [kissCutEnabled, setKissCutEnabled] = useState(true)
   const [dieCutEnabled, setDieCutEnabled] = useState(false)
   const [previewMode, setPreviewMode] = useState<'print' | 'cut'>('print')
   const [showArtwork, setShowArtwork] = useState(true)
   const [showOutline, setShowOutline] = useState(true)
   const [showRegistrationMarks, setShowRegistrationMarks] = useState(true)
   const [showKissCut, setShowKissCut] = useState(true)
+  const [showDieCut, setShowDieCut] = useState(true)
   const [scaleX, setScaleX] = useState('100')
   const [scaleY, setScaleY] = useState('100')
   const [offsetX, setOffsetX] = useState('0')
@@ -283,12 +285,15 @@ export function SkycutCameraCut({ onClose }: { onClose: () => void }) {
       { x: inset, y: sheetHeight - inset },
       { x: sheetWidth - inset, y: sheetHeight - inset },
     ]
-    for (const point of centers) {
-      lines.push(
-        { x1: point.x - mark, y1: point.y, x2: point.x + mark, y2: point.y, width: 1, color: '#000000' },
-        { x1: point.x, y1: point.y - mark, x2: point.x, y2: point.y + mark, width: 1, color: '#000000' },
-      )
+    if (showRegistrationMarks) {
+      for (const point of centers) {
+        lines.push(
+          { x1: point.x - mark, y1: point.y, x2: point.x + mark, y2: point.y, width: 1, color: '#000000' },
+          { x1: point.x, y1: point.y - mark, x2: point.x, y2: point.y + mark, width: 1, color: '#000000' },
+        )
+      }
     }
+
     return { width: sheetWidth, height: sheetHeight, images, lines }
   }
 
@@ -312,7 +317,7 @@ export function SkycutCameraCut({ onClose }: { onClose: () => void }) {
       if (!valid || !placements.length) throw new Error('The sticker size and sheet settings do not fit any stickers on this page.')
       const stickerCanvas = await loadCanvas()
       const exportContours = extractAlphaContours(stickerCanvas)
-      const exportKissPaths = showKissCut ? buildCutPaths(exportContours, placements, border, sx, sy, ox, oy) : []
+      const exportKissPaths = kissCutEnabled ? buildCutPaths(exportContours, placements, border, sx, sy, ox, oy) : []
       const exportDiePaths = dieCutEnabled ? buildCutPaths(exportContours, placements, dieBorder, sx, sy, ox, oy) : []
       if (!exportKissPaths.length && !exportDiePaths.length) throw new Error('Enable at least one cut layer and ensure valid contour paths are detected.')
       const content = [
@@ -348,8 +353,13 @@ export function SkycutCameraCut({ onClose }: { onClose: () => void }) {
             <label><input type="checkbox" checked={showArtwork} onChange={event => setShowArtwork(event.target.checked)} /> Artwork</label>
             <label><input type="checkbox" checked={showOutline} onChange={event => setShowOutline(event.target.checked)} /> Detected outline</label>
             <label><input type="checkbox" checked={showRegistrationMarks} onChange={event => setShowRegistrationMarks(event.target.checked)} /> Registration mark guides</label>
-            <label><input type="checkbox" checked={showKissCut} onChange={event => setShowKissCut(event.target.checked)} /> Kiss Cut layer</label>
-            <label><input type="checkbox" checked={dieCutEnabled} onChange={event => setDieCutEnabled(event.target.checked)} /> Die Cut layer (enabled)</label>
+            <label><input type="checkbox" checked={showKissCut} onChange={event => setShowKissCut(event.target.checked)} /> Show Kiss Cut path</label>
+            <label><input type="checkbox" checked={showDieCut} onChange={event => setShowDieCut(event.target.checked)} /> Show Die Cut path</label>
+          </div>
+          <div className="skycut-layer-panel">
+            <strong>Cut operations</strong>
+            <label><input type="checkbox" checked={kissCutEnabled} onChange={event => setKissCutEnabled(event.target.checked)} /> Enable Kiss Cut</label>
+            <label><input type="checkbox" checked={dieCutEnabled} onChange={event => setDieCutEnabled(event.target.checked)} /> Enable Die Cut</label>
           </div>
           <div className="skycut-fields">
             <label>Sticker width (mm)<input type="number" min="1" step="0.5" value={stickerWidth} onChange={event => setStickerWidth(event.target.value)} /></label>
@@ -375,7 +385,7 @@ export function SkycutCameraCut({ onClose }: { onClose: () => void }) {
             {imageUrl && previewMode === 'cut' && <svg className="skycut-cut-overlay" viewBox={'0 0 ' + dimensions.width + ' ' + dimensions.height} preserveAspectRatio="none">
               {showOutline && outlinePaths.map((path, index) => <polygon key={'outline-' + index} points={path.points.map(point => point.x + ',' + point.y).join(' ')} fill="none" stroke="#64748b" strokeWidth="0.16" strokeDasharray="0.7 0.5" vectorEffect="non-scaling-stroke" />)}
               {showKissCut && kissCutPaths.map((path, index) => <polygon key={'kiss-' + index} points={path.points.map(point => point.x + ',' + point.y).join(' ')} fill="none" stroke="#e11d48" strokeWidth="0.2" vectorEffect="non-scaling-stroke" />)}
-              {dieCutEnabled && dieCutPaths.map((path, index) => <polygon key={'die-' + index} points={path.points.map(point => point.x + ',' + point.y).join(' ')} fill="none" stroke="#2563eb" strokeWidth="0.2" vectorEffect="non-scaling-stroke" />)}
+              {showDieCut && dieCutPaths.map((path, index) => <polygon key={'die-' + index} points={path.points.map(point => point.x + ',' + point.y).join(' ')} fill="none" stroke="#2563eb" strokeWidth="0.2" vectorEffect="non-scaling-stroke" />)}
             </svg>}
             {imageUrl && showRegistrationMarks && <div className="skycut-marks"><i /><i /><i /><i /></div>}
           </div>
