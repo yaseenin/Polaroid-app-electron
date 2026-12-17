@@ -769,10 +769,10 @@ export function PassportStudio({photos,settingsByPhoto,onAddPhotos,onClose}:{pho
         <section className="passport-background-tools">
           <h2><span>03</span> Background removal</h2>
           <button className="passport-primary" disabled={!image||backgroundBusy} onClick={()=>void removeActiveBackground()}>{backgroundBusy?'Removing background…':'Remove background'}</button>
-          <button className="passport-secondary" disabled={!image||backgroundBusy||!backgroundMasks.has(photoId??-1)} onClick={()=>void refineActiveHair()}>Refine hair</button>
-          <p className="passport-help">Optional AI portrait matting improves fine hair strands and soft edges. The model downloads on first use and runs locally afterward.</p>
           <button className="passport-secondary" disabled={!image||!backgroundMasks.has(photoId??-1)} onClick={resetActiveBackground}>Restore original background</button>
           {backgroundMasks.has(photoId??-1)&&<>
+            <button className="passport-secondary" disabled={backgroundBusy} onClick={()=>void refineActiveHair()}>Refine hair</button>
+            <p className="passport-help">Optional AI portrait matting improves fine hair strands and soft edges. The model downloads on first use and runs locally afterward.</p>
             <label>Background colour
               <select value={backgroundColor} onChange={e=>setBackgroundColor(e.target.value)}>
                 <option value="#ffffff">White</option><option value="#eaf4ff">Light blue</option><option value="#f2f2f2">Light grey</option><option value="transparent">Transparent preview</option>
