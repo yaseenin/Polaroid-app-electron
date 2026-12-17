@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { PDFDocument } from 'pdf-lib'
+import { PDFDocument, degrees } from 'pdf-lib'
 import * as pdfjsLib from 'pdfjs-dist/legacy/build/pdf.mjs'
 import { getBridge } from '../lib/bridge'
 import './BookletMaker.css'
@@ -65,6 +65,8 @@ export function BookletMaker({ onClose }: { onClose: () => void }) {
   const [draggedPageIndex, setDraggedPageIndex] = useState<number | null>(null)
   const [paperSize, setPaperSize] = useState<PaperSize>('A4')
   const [edgeToEdge, setEdgeToEdge] = useState(false)
+  const [rotateBackSides, setRotateBackSides] = useState(false)
+  const [separateSidePdfs, setSeparateSidePdfs] = useState(false)
   const [activeTab, setActiveTab] = useState<'book' | 'sheets'>('book')
   const [spread, setSpread] = useState(0)
   const [sheetIndex, setSheetIndex] = useState(0)
@@ -193,7 +195,7 @@ export function BookletMaker({ onClose }: { onClose: () => void }) {
     setStatus('Page order updated. Booklet imposition and previews have been recalculated.')
   }
 
-  const buildBookletPdf = async () => {
+  const buildBookletPdf = async (sideSelection: 'all' | 'front' | 'back' = 'all') => {
     if (!sourceBytes || !pageCount) throw new Error('Import a PDF first.')
     const output = await PDFDocument.create()
     const [sheetWidth, sheetHeight] = POINTS[paperSize]
@@ -205,8 +207,11 @@ export function BookletMaker({ onClose }: { onClose: () => void }) {
     const embeddedBySourceIndex = new Map(indices.map((sourceIndex, index) => [sourceIndex, embeddedPages[index]]))
 
     for (const pair of sheetPairs) {
-      for (const side of [pair.front, pair.back]) {
+      const outputSides = [{ pages: pair.front, side: 'front' as const }, { pages: pair.back, side: 'back' as const }]
+        .filter(item => sideSelection === 'all' || item.side === sideSelection)
+      for (const outputSide of outputSides) {
         const sheet = output.addPage([sheetWidth, sheetHeight])
+        const side = outputSide.pages
         side.forEach((sourceIndex, position) => {
           if (sourceIndex < 0 || sourceIndex >= pageCount) return
           const originalSourceIndex = pageSourceIndexes[sourceIndex]
@@ -220,6 +225,7 @@ export function BookletMaker({ onClose }: { onClose: () => void }) {
           })
           sheet.drawPage(page, box)
         })
+        if (rotateBackSides && outputSide.side === 'back') sheet.setRotation(degrees(180))
       }
     }
     output.setTitle(`${fileName.replace(/\.pdf$/i, '')} - Booklet`)
@@ -233,13 +239,21 @@ export function BookletMaker({ onClose }: { onClose: () => void }) {
     setBusy(true)
     setStatus(openAfterSave ? 'Preparing booklet for printing…' : 'Creating high-quality imposed PDF…')
     try {
-      const bytes = await buildBookletPdf()
       const bridge = getBridge()
       if (!bridge?.saveBookletPdf) throw new Error('Booklet PDF saving is not available. Update the app bridge first.')
+      const baseName = fileName.replace(/\.pdf$/i, '') || 'Booklet'
+      const bytes = await buildBookletPdf(separateSidePdfs ? 'front' : 'all')
+      const additionalFiles = separateSidePdfs
+        ? [{
+            fileName: `${baseName}-back.pdf`,
+            bytes: (await buildBookletPdf('back')).buffer,
+          }]
+        : undefined
       const result = await bridge.saveBookletPdf({
         bytes: bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength),
-        defaultName: `${fileName.replace(/\.pdf$/i, '') || 'Booklet'}-booklet.pdf`,
+        defaultName: `${baseName}${separateSidePdfs ? '-front' : ''}-booklet.pdf`,
         openAfterSave,
+        additionalFiles,
       })
       if (!result.ok && !result.canceled) throw new Error(result.error || 'Unable to save the booklet PDF.')
       if (result.ok) {
@@ -502,7 +516,15 @@ export function BookletMaker({ onClose }: { onClose: () => void }) {
       </main>
       <footer className="booklet-footer">
         <span role="status">{busy ? 'Working…' : status}</span>
-        <div>
+        <div className="booklet-export-options">
+          <label className="booklet-export-switch">
+            <input type="checkbox" checked={rotateBackSides} onChange={event => setRotateBackSides(event.target.checked)} disabled={busy} />
+            Rotate back sides 180°
+          </label>
+          <label className="booklet-export-switch">
+            <input type="checkbox" checked={separateSidePdfs} onChange={event => setSeparateSidePdfs(event.target.checked)} disabled={busy} />
+            Save front/back separately
+          </label>
           <button disabled={!pageCount || busy} onClick={() => void exportPdf(false)}>Export high-quality PDF</button>
           <button className="booklet-print" disabled={!pageCount || busy} onClick={() => void exportPdf(true)}>Print booklet</button>
         </div>
