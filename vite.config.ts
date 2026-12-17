@@ -5,6 +5,8 @@ import react from '@vitejs/plugin-react'
 
 // https://vitejs.dev/config/
 export default defineConfig({
+  optimizeDeps: { exclude: ['flashraw'] },
+  worker: { format: 'es' },
   server: {
     watch: {
       ignored: ['**/release/**', '**/dist/**', '**/dist-electron/**'],
