@@ -68,6 +68,8 @@ contextBridge.exposeInMainWorld('polaroidEngine', {
       filePath?: string
       error?: string
     }>,
+  saveBinaryFile: (payload: { bytes: ArrayBuffer; defaultName: string; extension: 'plt'; filterName: string }) =>
+    ipcRenderer.invoke('save-binary-file', payload) as Promise<{ ok: boolean; canceled?: boolean; filePath?: string; error?: string }>,
   saveBookletPdf: (payload: { bytes: ArrayBuffer; defaultName: string; openAfterSave: boolean; additionalFiles?: Array<{ fileName: string; bytes: ArrayBuffer }> }) =>
     ipcRenderer.invoke('save-booklet-pdf', payload) as Promise<{
       ok: boolean
