@@ -1028,7 +1028,7 @@ function App() {
       void handleDroppedProjectFile(projectFiles[0])
       return
     }
-    appendFiles(files)
+    void appendFiles(files)
   }
 
   const { lastAutosave, markDirty, recoverAutosave } = useAutosave({
