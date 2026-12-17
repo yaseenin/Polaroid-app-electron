@@ -3,3 +3,5 @@
 .skycut-cut-overlay{position:absolute;inset:0;width:100%;height:100%;overflow:visible;pointer-events:none;z-index:2}
 
 .skycut-layer-panel{display:flex;flex-direction:column;gap:8px;padding:10px;border:1px solid #39485a;border-radius:7px;background:#1d2631}.skycut-layer-panel>strong{color:#e2e8f0;font-size:12px}.skycut-controls .skycut-layer-panel label{display:flex;flex-direction:row;align-items:center;gap:8px;font-size:12px}.skycut-controls .skycut-layer-panel input[type=checkbox]{width:15px;height:15px;flex:0 0 15px;margin:0;padding:0;accent-color:#60a5fa}
+
+.skycut-registration-overlay{position:absolute;inset:0;width:100%;height:100%;pointer-events:none;z-index:3;overflow:visible}
