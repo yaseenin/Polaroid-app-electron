@@ -171,7 +171,7 @@ export function SkycutCameraCut({ onClose }: { onClose: () => void }) {
         </aside>
         <section className="skycut-preview-area">
           <div className="skycut-sheet" style={sheetStyle}>
-            {imageUrl && placements.map((p, index) => <div key={index} className="skycut-sticker" style={{ left: p.x / px(dimensions.width) * sheetStyle.width, top: p.y / px(dimensions.height) * sheetStyle.height, width: p.width / px(dimensions.width) * sheetStyle.width, height: p.height / px(dimensions.height) * sheetStyle.height, backgroundImage: `url("${imageUrl}")` }} />)}
+            {imageUrl && placements.map((p, index) => <div key={index} className="skycut-sticker" style={{ left: p.x / px(dimensions.width) * sheetStyle.width, top: p.y / px(dimensions.height) * sheetStyle.height, width: p.width / px(dimensions.width) * sheetStyle.width, height: p.height / px(dimensions.height) * sheetStyle.height, backgroundImage: `url("${imageUrl}")`, backgroundSize: 'contain', backgroundPosition: 'center', backgroundColor: '#ffffff' }} />)}
             {imageUrl && <div className="skycut-marks"><i /><i /><i /><i /></div>}
           </div>
           <small>{dimensions.label} · {placements.length} copies · 300 DPI</small>
