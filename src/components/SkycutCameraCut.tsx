@@ -161,12 +161,12 @@ function buildHpgl(paths: CutPath[], sheetHeightMm: number, pen = 1): string {
     const first = path.points[0]
     const x = Math.round(first.x * unitsPerMm)
     const y = height - Math.round(first.y * unitsPerMm)
-    commands.push(\`PU\${x},\${y};\`)
-    const coordinates = path.points.slice(1).map(point => \`\${Math.round(point.x * unitsPerMm)},\${height - Math.round(point.y * unitsPerMm)}\`)
-    coordinates.push(\`\${x},\${y}\`)
-    commands.push(\`PD\${coordinates.join(',')};\`, 'PU;')
+    commands.push(`PU${x},${y};`)
+    const coordinates = path.points.slice(1).map(point => `${Math.round(point.x * unitsPerMm)},${height - Math.round(point.y * unitsPerMm)}`)
+    coordinates.push(`${x},${y}`)
+    commands.push(`PD${coordinates.join(',')};`, 'PU;')
   }
-  commands.push('SP0;', 'IN;')
+  return commands.join('\n') + '\n'
   return commands.join('\\n') + '\\n'
 }
 
@@ -224,7 +224,7 @@ export function SkycutCameraCut({ onClose }: { onClose: () => void }) {
     setImageUrl(url)
     setContours([])
     setContourError('')
-    setStatus(\`Loaded \${selected.name}\`)
+    setStatus(`Loaded ${selected.name}`)
   }
 
   const loadCanvas = useCallback(async () => {
