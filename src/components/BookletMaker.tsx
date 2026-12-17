@@ -144,9 +144,9 @@ export function BookletMaker({ onClose }: { onClose: () => void }) {
     setPreviews(current => {
       const next = [...current]
       next.splice(index, 0, { number: 0, image: '' })
-      setPageCount(next.length)
       return next
     })
+    setPageCount(current => current + 1)
     setPageSourceIndexes(current => {
       const next = [...current]
       next.splice(index, 0, null)
@@ -161,9 +161,9 @@ export function BookletMaker({ onClose }: { onClose: () => void }) {
     setPreviews(current => {
       const next = [...current]
       next.splice(index, 1)
-      setPageCount(next.length)
       return next
     })
+    setPageCount(current => Math.max(0, current - 1))
     setPageSourceIndexes(current => {
       const next = [...current]
       next.splice(index, 1)
