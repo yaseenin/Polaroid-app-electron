@@ -116,3 +116,10 @@
 .booklet-book-single.booklet-book-front .booklet-left{display:none}
 .booklet-book-single.booklet-book-front .booklet-right{display:grid}
 .booklet-book-single .booklet-cover-edge{left:-9px}
+
+
+.booklet-export-options{display:flex;align-items:center;justify-content:flex-end;gap:12px;flex-wrap:wrap}
+.booklet-export-switch{display:flex;align-items:center;gap:6px;color:#b7c2d0;font-size:11px;white-space:nowrap}
+.booklet-export-switch input{accent-color:#5799df}
+@media(max-width:850px){.booklet-footer{align-items:flex-start;flex-direction:column}.booklet-export-options{width:100%;justify-content:flex-start}}
+@media(max-width:560px){.booklet-export-options{gap:8px}.booklet-export-switch{white-space:normal}}
