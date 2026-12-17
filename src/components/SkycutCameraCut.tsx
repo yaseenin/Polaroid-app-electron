@@ -218,7 +218,7 @@ export function SkycutCameraCut({ onClose }: { onClose: () => void }) {
   const [showRegistrationMarks, setShowRegistrationMarks] = useState(true)
   const [registrationMarkSize, setRegistrationMarkSize] = useState('15')
   const [registrationMarkThickness, setRegistrationMarkThickness] = useState('1')
-  const [registrationMarkOffset, setRegistrationMarkOffset] = useState('15')
+  const [registrationMarkOffset, setRegistrationMarkOffset] = useState('5')
   const [registrationMarkReference, setRegistrationMarkReference] = useState<'design' | 'page'>('design')
   const [showKissCut, setShowKissCut] = useState(true)
   const [showDieCut, setShowDieCut] = useState(true)
@@ -245,9 +245,9 @@ export function SkycutCameraCut({ onClose }: { onClose: () => void }) {
   const markSize = Number(registrationMarkSize)
   const markThickness = Number(registrationMarkThickness)
   const markOffset = Number(registrationMarkOffset)
-  const registrationLines = useMemo(() => valid ? buildRegistrationMarks(dimensions.width, dimensions.height, placements, registrationMarkReference, markSize, markOffset) : [], [dimensions, placements, registrationMarkReference, markSize, markOffset, valid])
   const valid = [w, h, g, m, border, dieBorder, sx, sy, ox, oy].every(Number.isFinite) && w > 0 && h > 0 && g >= 0 && m >= 0 && sx > 0 && sy > 0
   const placements = useMemo(() => valid ? buildPlacements(dimensions.width, dimensions.height, w, h, g, m) : [], [dimensions, w, h, g, m, valid])
+  const registrationLines = useMemo(() => valid && Number.isFinite(markSize) && markSize > 0 && Number.isFinite(markThickness) && markThickness >= 0.75 && Number.isFinite(markOffset) && markOffset >= 0 ? buildRegistrationMarks(dimensions.width, dimensions.height, placements, registrationMarkReference, markSize, markOffset) : [], [dimensions, placements, registrationMarkReference, markSize, markThickness, markOffset, valid])
   const outlinePaths = useMemo(() => contours.length && valid ? buildCutPaths(contours, placements, 0, sx, sy, ox, oy) : [], [contours, placements, sx, sy, ox, oy, valid])
   const kissCutPaths = useMemo(() => contours.length && valid ? buildCutPaths(contours, placements, border, sx, sy, ox, oy) : [], [contours, placements, border, sx, sy, ox, oy, valid])
   const dieCutPaths = useMemo(() => contours.length && valid ? buildCutPaths(contours, placements, dieBorder, sx, sy, ox, oy) : [], [contours, placements, dieBorder, sx, sy, ox, oy, valid])
@@ -418,7 +418,7 @@ export function SkycutCameraCut({ onClose }: { onClose: () => void }) {
               {showKissCut && kissCutPaths.map((path, index) => <polygon key={'kiss-' + index} points={path.points.map(point => point.x + ',' + point.y).join(' ')} fill="none" stroke="#e11d48" strokeWidth="0.2" vectorEffect="non-scaling-stroke" />)}
               {showDieCut && dieCutPaths.map((path, index) => <polygon key={'die-' + index} points={path.points.map(point => point.x + ',' + point.y).join(' ')} fill="none" stroke="#2563eb" strokeWidth="0.2" vectorEffect="non-scaling-stroke" />)}
             </svg>}
-            {imageUrl && showRegistrationMarks && <svg className="skycut-registration-overlay" viewBox={'0 0 ' + dimensions.width + ' ' + dimensions.height} preserveAspectRatio="none">{registrationLines.map((line, index) => <line key={'reg-' + index} x1={line.x1} y1={line.y1} x2={line.x2} y2={line.y2} stroke="#000000" strokeWidth={markThickness} strokeLinecap="butt" vectorEffect="non-scaling-stroke" />)}</svg>}
+            {imageUrl && showRegistrationMarks && <svg className="skycut-registration-overlay" viewBox={'0 0 ' + dimensions.width + ' ' + dimensions.height} preserveAspectRatio="none">{registrationLines.map((line, index) => <line key={'reg-' + index} x1={line.x1} y1={line.y1} x2={line.x2} y2={line.y2} stroke="#000000" strokeWidth={markThickness} strokeLinecap="butt" />)}</svg>}
           </div>
           <small>{dimensions.label} · {placements.length} copies · {contours.length} artwork contours · {kissCutPaths.length} kiss paths · {dieCutPaths.length} die paths · {registrationLines.length / 2} registration marks · 300 DPI</small>
         </section>
