@@ -357,22 +357,38 @@ function App() {
 
   const decodeRawImage = async (file: Blob): Promise<string> => {
     const pool = rawWorkerPoolRef.current ?? (rawWorkerPoolRef.current = createWorkerPool({ size: 2 }))
-    const frame = await pool.decode(file, { output: 'rgba8' })
-    const canvas = document.createElement('canvas')
-    canvas.width = frame.width
-    canvas.height = frame.height
-    const context = canvas.getContext('2d')
-    if (!context) throw new Error('Unable to prepare the RAW image preview.')
-    context.putImageData(frame.toImageData(), 0, 0)
-    const jpeg = await new Promise<Blob>((resolve, reject) => {
-      canvas.toBlob((blob) => {
-        if (blob) resolve(blob)
-        else reject(new Error('Unable to encode the RAW image preview.'))
-      }, 'image/jpeg', 0.95)
-    })
-    canvas.width = 0
-    canvas.height = 0
-    return URL.createObjectURL(jpeg)
+    try {
+      const frame = await pool.decode(file, { output: 'rgba8' })
+      const canvas = document.createElement('canvas')
+      canvas.width = frame.width
+      canvas.height = frame.height
+      const context = canvas.getContext('2d')
+      if (!context) throw new Error('Unable to prepare the RAW image preview.')
+      context.putImageData(frame.toImageData(), 0, 0)
+      const jpeg = await new Promise<Blob>((resolve, reject) => {
+        canvas.toBlob((blob) => {
+          if (blob) resolve(blob)
+          else reject(new Error('Unable to encode the RAW image preview.'))
+        }, 'image/jpeg', 0.95)
+      })
+      canvas.width = 0
+      canvas.height = 0
+      return URL.createObjectURL(jpeg)
+    } catch (decodeError) {
+      console.error('FlashRaw sensor decode failed; trying embedded camera preview:', decodeError)
+      const raw = await pool.open(file)
+      try {
+        const preview = await raw.preview()
+        if (!preview) throw decodeError
+        const previewBytes = new Uint8Array(preview.data).buffer as ArrayBuffer
+        return URL.createObjectURL(new Blob([previewBytes], { type: preview.mimeType || 'image/jpeg' }))
+      } catch (previewError) {
+        console.error('FlashRaw embedded preview extraction failed:', previewError)
+        throw decodeError
+      } finally {
+        await raw.close()
+      }
+    }
   }
 
   /* ---- Image loading / caches ---- */
