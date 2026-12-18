@@ -190,21 +190,26 @@ function buildCutPaths(contours: Point[][], pairs: PrintCutPair[], offsetMm: num
   return paths
 }
 
-function buildHpgl(paths: CutPath[], sheetHeightMm: number, pen = 1): string {
-  const unitsPerMm = 40
+function buildScalPlt(paths: CutPath[], sheetWidthMm: number, sheetHeightMm: number): string {
+  // SCAL's verified Skycut export uses TB25 dimensions and U/D coordinate commands.
+  // The reference project is 19 x 13 inches and its PLT bounds are approximately 600 units/inch.
+  const unitsPerMm = 600 / 25.4
+  const width = Math.round(sheetWidthMm * unitsPerMm)
   const height = Math.round(sheetHeightMm * unitsPerMm)
-  const commands = ['IN;', `SP${pen};`]
+  const commands = ['IN;', `TB25,${width},${height};`, 'CT1;', 'PA;', 'P0;']
   for (const path of paths) {
     if (path.points.length < 3) continue
     const first = path.points[0]
     const x = Math.round(first.x * unitsPerMm)
     const y = height - Math.round(first.y * unitsPerMm)
-    commands.push(`PU${x},${y};`)
-    const coordinates = path.points.slice(1).map(point => `${Math.round(point.x * unitsPerMm)},${height - Math.round(point.y * unitsPerMm)}`)
-    coordinates.push(`${x},${y}`)
-    commands.push(`PD${coordinates.join(',')};`, 'PU;')
+    commands.push(`U${x},${y};`)
+    for (const point of path.points.slice(1)) {
+      commands.push(`D${Math.round(point.x * unitsPerMm)},${height - Math.round(point.y * unitsPerMm)};`)
+    }
+    commands.push(`D${x},${y};`)
   }
-  return commands.join('\n') + '\n'
+  commands.push('U0,0;', '@;', '@;')
+  return commands.join('')
 }
 
 export function SkycutCameraCut({ onClose }: { onClose: () => void }) {
@@ -354,10 +359,9 @@ export function SkycutCameraCut({ onClose }: { onClose: () => void }) {
       const exportKissPaths = kissCutEnabled ? buildCutPaths(exportContours, exportPairs, border, sx, sy, ox, oy) : []
       const exportDiePaths = dieCutEnabled ? buildCutPaths(exportContours, exportPairs, dieBorder, sx, sy, ox, oy) : []
       if (!exportKissPaths.length && !exportDiePaths.length) throw new Error('Enable at least one cut layer and ensure valid contour paths are detected.')
-      const content = [
-        ...(exportKissPaths.length ? [buildHpgl(exportKissPaths, dimensions.height, 1)] : []),
-        ...(exportDiePaths.length ? [buildHpgl(exportDiePaths, dimensions.height, 2)] : []),
-      ].join('')
+      // SCAL PLT uses one job header and P0 in the verified C24 reference.
+      // Kiss and die contours are both retained; separate tool-depth commands are not yet verified.
+      const content = buildScalPlt([...exportKissPaths, ...exportDiePaths], dimensions.width, dimensions.height)
       const encoded = new TextEncoder().encode(content)
       const bytes = encoded.buffer.slice(encoded.byteOffset, encoded.byteOffset + encoded.byteLength) as ArrayBuffer
       const result = await getBridge()?.saveBinaryFile?.({ bytes, defaultName: 'Skycut-Cut-Paths.plt', extension: 'plt', filterName: 'Skycut PLT Plotter File' })
@@ -419,7 +423,7 @@ export function SkycutCameraCut({ onClose }: { onClose: () => void }) {
           <button disabled={!file || busy || !valid || !placements.length || !!contourError || !contours.length} onClick={exportPdf}>Export print PDF</button>
           <button disabled={!file || busy || !valid || !placements.length || !!contourError || !contours.length || (!kissCutEnabled && !dieCutEnabled)} onClick={exportPlt}>Export cut PLT</button>
           <p className="skycut-status">{contourError || status}</p>
-          <p className="skycut-warning">Alpha-transparent artwork is cut around its visible pixels, including enclosed transparent areas. Opaque JPGs produce a rectangular outline. Positive contour offset expands the path; negative offset insets it. X/Y scale is applied around each sticker centre, and X/Y offsets shift the cut only. Print PDF contains artwork and four inward-facing L registration marks. Mark size, thickness and offset are configurable. The C24 manual documents four corner marks, 15 mm default size and 0.75 mm minimum thickness; camera recognition still needs a physical test. Page-bound marks use the paper dimensions; the app does not yet read a printer driver's printable-area bounds. Cut Preview displays independent Kiss Cut and Die Cut paths. PLT uses HPGL pen 1 for Kiss Cut and pen 2 for Die Cut; Skycut/SCAL layer interpretation is not yet verified. HPGL scale (40 units/mm) is an unverified assumption; machine registration and blade settings are not verified.</p>
+          <p className="skycut-warning">Alpha-transparent artwork is cut around its visible pixels, including enclosed transparent areas. Opaque JPGs produce a rectangular outline. Positive contour offset expands the path; negative offset insets it. X/Y scale is applied around each sticker centre, and X/Y offsets shift the cut only. Print PDF contains artwork and four inward-facing L registration marks. Mark size, thickness and offset are configurable. The C24 manual documents four corner marks, 15 mm default size and 0.75 mm minimum thickness; camera recognition still needs a physical test. Page-bound marks use the paper dimensions; the app does not yet read a printer driver's printable-area bounds. Cut Preview displays independent Kiss Cut and Die Cut paths. PLT now follows the command structure of the physically verified SCAL C24 reference (TB25, CT1, PA, P0, U/D, @). Coordinates use an approximately 600-units-per-inch scale inferred from the supplied 19 × 13 inch SCUT6/PLT reference pair. Kiss and Die paths are both exported, but separate blade-depth/tool commands are not yet verified. Confirm camera registration and blade settings with a controlled test cut.</p>
         </aside>
         <section className="skycut-preview-area">
           <div className="skycut-sheet" style={sheetStyle}>
