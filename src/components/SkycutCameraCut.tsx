@@ -11,8 +11,10 @@ const PAPERS: Record<PaperKey, { label: string; width: number; height: number }>
   '13x19': { label: '13 × 19 in', width: 330.2, height: 482.6 },
 }
 const DPI = 300
+const PLT_UNITS_PER_INCH = 600
 const px = (mm: number) => Math.round(mm * DPI / 25.4)
 const pxToMm = 25.4 / DPI
+const mmToPltUnits = (mm: number) => Math.round(mm * PLT_UNITS_PER_INCH / 25.4)
 
 type Point = { x: number; y: number }
 type Placement = { x: number; y: number; width: number; height: number }
@@ -191,20 +193,19 @@ function buildCutPaths(contours: Point[][], pairs: PrintCutPair[], offsetMm: num
 }
 
 function buildScalPlt(paths: CutPath[], sheetWidthMm: number, sheetHeightMm: number): string {
-  // SCAL's verified Skycut export uses TB25 dimensions and U/D coordinate commands.
-  // The reference project is 19 x 13 inches and its PLT bounds are approximately 600 units/inch.
-  const unitsPerMm = 600 / 25.4
-  const width = Math.round(sheetWidthMm * unitsPerMm)
-  const height = Math.round(sheetHeightMm * unitsPerMm)
+  // The A4 reference PLT's TB25 dimensions (4961 x 7016) confirm 600 units/inch on both axes.
+  // Print coordinates start at the top-left; PLT coordinates start at the bottom-left.
+  const width = mmToPltUnits(sheetWidthMm)
+  const height = mmToPltUnits(sheetHeightMm)
   const commands = ['IN;', `TB25,${width},${height};`, 'CT1;', 'PA;', 'P0;']
   for (const path of paths) {
     if (path.points.length < 3) continue
     const first = path.points[0]
-    const x = Math.round(first.x * unitsPerMm)
-    const y = height - Math.round(first.y * unitsPerMm)
+    const x = mmToPltUnits(first.x)
+    const y = height - mmToPltUnits(first.y)
     commands.push(`U${x},${y};`)
     for (const point of path.points.slice(1)) {
-      commands.push(`D${Math.round(point.x * unitsPerMm)},${height - Math.round(point.y * unitsPerMm)};`)
+      commands.push(`D${mmToPltUnits(point.x)},${height - mmToPltUnits(point.y)};`)
     }
     commands.push(`D${x},${y};`)
   }
@@ -313,7 +314,7 @@ export function SkycutCameraCut({ onClose }: { onClose: () => void }) {
       if (!cancelled) setContourError(error instanceof Error ? error.message : String(error))
     })
     return () => { cancelled = true }
-  }, [loadCanvas, valid])
+  }, [imageUrl, loadCanvas, valid])
 
   const buildPrintPage = async () => {
     if (!valid || !placements.length) throw new Error('The sticker size and sheet settings do not fit any stickers on this page.')
@@ -339,7 +340,7 @@ export function SkycutCameraCut({ onClose }: { onClose: () => void }) {
     setBusy(true)
     try {
       const page = await buildPrintPage()
-      const result = await getBridge()?.saveExport?.({ defaultName: 'Skycut-Print-Sheet.pdf', format: 'pdf', dpi: DPI, pdfPages: [page] })
+      const result = await getBridge()?.saveExport?.({ mime: 'image/jpeg', defaultName: 'Skycut-Print-Sheet.pdf', format: 'pdf', dpi: DPI, pdfPages: [page] })
       if (!result?.ok && !result?.canceled) throw new Error(result?.error || 'PDF export is unavailable.')
       setStatus(result.canceled ? 'PDF export cancelled.' : `Print PDF saved. ${placements.length} stickers.`)
     } catch (error) {
@@ -423,11 +424,11 @@ export function SkycutCameraCut({ onClose }: { onClose: () => void }) {
           <button disabled={!file || busy || !valid || !placements.length || !!contourError || !contours.length} onClick={exportPdf}>Export print PDF</button>
           <button disabled={!file || busy || !valid || !placements.length || !!contourError || !contours.length || (!kissCutEnabled && !dieCutEnabled)} onClick={exportPlt}>Export cut PLT</button>
           <p className="skycut-status">{contourError || status}</p>
-          <p className="skycut-warning">Alpha-transparent artwork is cut around its visible pixels, including enclosed transparent areas. Opaque JPGs produce a rectangular outline. Positive contour offset expands the path; negative offset insets it. X/Y scale is applied around each sticker centre, and X/Y offsets shift the cut only. Print PDF contains artwork and four inward-facing L registration marks. Mark size, thickness and offset are configurable. The C24 manual documents four corner marks, 15 mm default size and 0.75 mm minimum thickness; camera recognition still needs a physical test. Page-bound marks use the paper dimensions; the app does not yet read a printer driver's printable-area bounds. Cut Preview displays independent Kiss Cut and Die Cut paths. PLT now follows the command structure of the physically verified SCAL C24 reference (TB25, CT1, PA, P0, U/D, @). Coordinates use an approximately 600-units-per-inch scale inferred from the supplied 19 × 13 inch SCUT6/PLT reference pair. Kiss and Die paths are both exported, but separate blade-depth/tool commands are not yet verified. Confirm camera registration and blade settings with a controlled test cut.</p>
+          <p className="skycut-warning">Alpha-transparent artwork is cut around its visible pixels, including enclosed transparent areas. Opaque JPGs produce a rectangular outline. Positive contour offset expands the path; negative offset insets it. X/Y scale is applied around each sticker centre, and X/Y offsets shift the cut only. Print PDF contains artwork and four inward-facing L registration marks. Mark size, thickness and offset are configurable. The C24 manual documents four corner marks, 15 mm default size and 0.75 mm minimum thickness; camera recognition still needs a physical test. Page-bound marks use the paper dimensions; the app does not yet read a printer driver's printable-area bounds. Cut Preview displays independent Kiss Cut and Die Cut paths. PLT uses the verified SCAL command structure (TB25, CT1, PA, P0, U/D, @). The A4 reference header (4961 × 7016) confirms an isotropic 600-units-per-inch mapping, with print Y coordinates inverted for PLT. Kiss and Die paths are both exported, but separate blade-depth/tool commands are not yet verified. Confirm camera registration and blade settings with a controlled test cut.</p>
         </aside>
         <section className="skycut-preview-area">
           <div className="skycut-sheet" style={sheetStyle}>
-            {imageUrl && showArtwork && printCutPairs.map((pair, index) => { const p = pair.print; return <div key={pair.id} className="skycut-sticker" style={{ left: p.x / dimensions.width * sheetStyle.width, top: p.y / dimensions.height * sheetStyle.height, width: p.width / dimensions.width * sheetStyle.width, height: p.height / dimensions.height * sheetStyle.height, backgroundImage: 'url("' + imageUrl + '")', backgroundSize: 'contain', backgroundPosition: 'center', backgroundColor: 'transparent' }} /> })}
+            {imageUrl && showArtwork && printCutPairs.map(pair => { const p = pair.print; return <div key={pair.id} className="skycut-sticker" style={{ left: p.x / dimensions.width * sheetStyle.width, top: p.y / dimensions.height * sheetStyle.height, width: p.width / dimensions.width * sheetStyle.width, height: p.height / dimensions.height * sheetStyle.height, backgroundImage: 'url("' + imageUrl + '")', backgroundSize: 'contain', backgroundPosition: 'center', backgroundColor: 'transparent' }} /> })}
             {imageUrl && previewMode === 'cut' && <svg className="skycut-cut-overlay" viewBox={'0 0 ' + dimensions.width + ' ' + dimensions.height} preserveAspectRatio="none">
               {showOutline && outlinePaths.map((path, index) => <polygon key={'outline-' + index} points={path.points.map(point => point.x + ',' + point.y).join(' ')} fill="none" stroke="#64748b" strokeWidth="0.16" strokeDasharray="0.7 0.5" vectorEffect="non-scaling-stroke" />)}
               {showKissCut && kissCutPaths.map((path, index) => <polygon key={'kiss-' + index} points={path.points.map(point => point.x + ',' + point.y).join(' ')} fill="none" stroke="#e11d48" strokeWidth="0.2" vectorEffect="non-scaling-stroke" />)}
