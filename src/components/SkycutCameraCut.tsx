@@ -16,6 +16,8 @@ const pxToMm = 25.4 / DPI
 
 type Point = { x: number; y: number }
 type Placement = { x: number; y: number; width: number; height: number }
+// SCAL stores each print image and its cut shape as one grouped pair with a shared transform.
+type PrintCutPair = { id: number; print: Placement; cut: Placement }
 type CutPath = { points: Point[] }
 type RegistrationLine = { x1: number; y1: number; x2: number; y2: number }
 
@@ -44,6 +46,10 @@ function buildRegistrationMarks(sheetW: number, sheetH: number, placements: Plac
   addL(left, bottom, 1, -1)
   addL(right, bottom, -1, -1)
   return marks
+}
+
+function buildPrintCutPairs(placements: Placement[]): PrintCutPair[] {
+  return placements.map((placement, id) => ({ id, print: placement, cut: placement }))
 }
 
 function buildPlacements(sheetW: number, sheetH: number, stickerW: number, stickerH: number, gap: number, margin: number): Placement[] {
@@ -167,9 +173,10 @@ function offsetPolygon(points: Point[], distance: number): Point[] {
   return result.length >= 3 ? result : points
 }
 
-function buildCutPaths(contours: Point[][], placements: Placement[], offsetMm: number, scaleX: number, scaleY: number, offsetX: number, offsetY: number): CutPath[] {
+function buildCutPaths(contours: Point[][], pairs: PrintCutPair[], offsetMm: number, scaleX: number, scaleY: number, offsetX: number, offsetY: number): CutPath[] {
   const paths: CutPath[] = []
-  for (const placement of placements) {
+  for (const pair of pairs) {
+    const placement = pair.cut
     for (const contour of contours) {
       const localMm = contour.map(point => ({ x: point.x * pxToMm, y: point.y * pxToMm }))
       const adjusted = offsetPolygon(localMm, offsetMm)
@@ -216,6 +223,7 @@ export function SkycutCameraCut({ onClose }: { onClose: () => void }) {
   const [showArtwork, setShowArtwork] = useState(true)
   const [showOutline, setShowOutline] = useState(true)
   const [showRegistrationMarks, setShowRegistrationMarks] = useState(true)
+  const [registrationMarksEnabled, setRegistrationMarksEnabled] = useState(true)
   const [registrationMarkSize, setRegistrationMarkSize] = useState('15')
   const [registrationMarkThickness, setRegistrationMarkThickness] = useState('1')
   const [registrationMarkOffset, setRegistrationMarkOffset] = useState('5')
@@ -247,10 +255,11 @@ export function SkycutCameraCut({ onClose }: { onClose: () => void }) {
   const markOffset = Number(registrationMarkOffset)
   const valid = [w, h, g, m, border, dieBorder, sx, sy, ox, oy].every(Number.isFinite) && w > 0 && h > 0 && g >= 0 && m >= 0 && sx > 0 && sy > 0
   const placements = useMemo(() => valid ? buildPlacements(dimensions.width, dimensions.height, w, h, g, m) : [], [dimensions, w, h, g, m, valid])
+  const printCutPairs = useMemo(() => buildPrintCutPairs(placements), [placements])
   const registrationLines = useMemo(() => valid && Number.isFinite(markSize) && markSize > 0 && Number.isFinite(markThickness) && markThickness >= 0.75 && Number.isFinite(markOffset) && markOffset >= 0 ? buildRegistrationMarks(dimensions.width, dimensions.height, placements, registrationMarkReference, markSize, markOffset) : [], [dimensions, placements, registrationMarkReference, markSize, markThickness, markOffset, valid])
-  const outlinePaths = useMemo(() => contours.length && valid ? buildCutPaths(contours, placements, 0, sx, sy, ox, oy) : [], [contours, placements, sx, sy, ox, oy, valid])
-  const kissCutPaths = useMemo(() => contours.length && valid ? buildCutPaths(contours, placements, border, sx, sy, ox, oy) : [], [contours, placements, border, sx, sy, ox, oy, valid])
-  const dieCutPaths = useMemo(() => contours.length && valid ? buildCutPaths(contours, placements, dieBorder, sx, sy, ox, oy) : [], [contours, placements, dieBorder, sx, sy, ox, oy, valid])
+  const outlinePaths = useMemo(() => contours.length && valid ? buildCutPaths(contours, printCutPairs, 0, sx, sy, ox, oy) : [], [contours, printCutPairs, sx, sy, ox, oy, valid])
+  const kissCutPaths = useMemo(() => contours.length && valid ? buildCutPaths(contours, printCutPairs, border, sx, sy, ox, oy) : [], [contours, printCutPairs, border, sx, sy, ox, oy, valid])
+  const dieCutPaths = useMemo(() => contours.length && valid ? buildCutPaths(contours, printCutPairs, dieBorder, sx, sy, ox, oy) : [], [contours, printCutPairs, dieBorder, sx, sy, ox, oy, valid])
   const previewScale = Math.min(420 / dimensions.width, 520 / dimensions.height)
   const sheetStyle = { width: dimensions.width * previewScale, height: dimensions.height * previewScale }
 
@@ -309,10 +318,10 @@ export function SkycutCameraCut({ onClose }: { onClose: () => void }) {
     const buffer = await blob.arrayBuffer()
     const sheetWidth = px(dimensions.width)
     const sheetHeight = px(dimensions.height)
-    const images = placements.map(p => ({ buffer, x: px(p.x), y: px(p.y), width: px(p.width), height: px(p.height) }))
+    const images = printCutPairs.map(pair => pair.print).map(p => ({ buffer, x: px(p.x), y: px(p.y), width: px(p.width), height: px(p.height) }))
     const lines: Array<{ x1: number; y1: number; x2: number; y2: number; width: number; color?: string }> = []
     // Print PDF keeps cut paths separate; it contains artwork and four Skycut-style L registration marks.
-    if (showRegistrationMarks) {
+    if (registrationMarksEnabled && showRegistrationMarks) {
       for (const line of registrationLines) {
         lines.push({ x1: px(line.x1), y1: px(line.y1), x2: px(line.x2), y2: px(line.y2), width: Math.max(1, px(markThickness)), color: '#000000' })
       }
@@ -341,8 +350,9 @@ export function SkycutCameraCut({ onClose }: { onClose: () => void }) {
       if (!valid || !placements.length) throw new Error('The sticker size and sheet settings do not fit any stickers on this page.')
       const stickerCanvas = await loadCanvas()
       const exportContours = extractAlphaContours(stickerCanvas)
-      const exportKissPaths = kissCutEnabled ? buildCutPaths(exportContours, placements, border, sx, sy, ox, oy) : []
-      const exportDiePaths = dieCutEnabled ? buildCutPaths(exportContours, placements, dieBorder, sx, sy, ox, oy) : []
+      const exportPairs = buildPrintCutPairs(placements)
+      const exportKissPaths = kissCutEnabled ? buildCutPaths(exportContours, exportPairs, border, sx, sy, ox, oy) : []
+      const exportDiePaths = dieCutEnabled ? buildCutPaths(exportContours, exportPairs, dieBorder, sx, sy, ox, oy) : []
       if (!exportKissPaths.length && !exportDiePaths.length) throw new Error('Enable at least one cut layer and ensure valid contour paths are detected.')
       const content = [
         ...(exportKissPaths.length ? [buildHpgl(exportKissPaths, dimensions.height, 1)] : []),
@@ -382,6 +392,7 @@ export function SkycutCameraCut({ onClose }: { onClose: () => void }) {
           </div>
           <div className="skycut-layer-panel">
             <strong>Skycut C24 registration marks</strong>
+            <label><input type="checkbox" checked={registrationMarksEnabled} onChange={event => setRegistrationMarksEnabled(event.target.checked)} /> Enable registration marks on this page</label>
             <label>Mark reference<select value={registrationMarkReference} onChange={event => setRegistrationMarkReference(event.target.value as 'design' | 'page')}><option value="design">Offset around sticker layout</option><option value="page">Inset from paper/page bounds</option></select></label>
             <label>Mark size (mm)<input type="number" min="5" max="30" step="0.5" value={registrationMarkSize} onChange={event => setRegistrationMarkSize(event.target.value)} /></label>
             <label>Mark thickness (mm)<input type="number" min="0.75" step="0.05" value={registrationMarkThickness} onChange={event => setRegistrationMarkThickness(event.target.value)} /></label>
@@ -412,13 +423,13 @@ export function SkycutCameraCut({ onClose }: { onClose: () => void }) {
         </aside>
         <section className="skycut-preview-area">
           <div className="skycut-sheet" style={sheetStyle}>
-            {imageUrl && showArtwork && placements.map((p, index) => <div key={index} className="skycut-sticker" style={{ left: p.x / dimensions.width * sheetStyle.width, top: p.y / dimensions.height * sheetStyle.height, width: p.width / dimensions.width * sheetStyle.width, height: p.height / dimensions.height * sheetStyle.height, backgroundImage: 'url("' + imageUrl + '")', backgroundSize: 'contain', backgroundPosition: 'center', backgroundColor: 'transparent' }} />)}
+            {imageUrl && showArtwork && printCutPairs.map((pair, index) => { const p = pair.print; return <div key={pair.id} className="skycut-sticker" style={{ left: p.x / dimensions.width * sheetStyle.width, top: p.y / dimensions.height * sheetStyle.height, width: p.width / dimensions.width * sheetStyle.width, height: p.height / dimensions.height * sheetStyle.height, backgroundImage: 'url("' + imageUrl + '")', backgroundSize: 'contain', backgroundPosition: 'center', backgroundColor: 'transparent' }} /> })}
             {imageUrl && previewMode === 'cut' && <svg className="skycut-cut-overlay" viewBox={'0 0 ' + dimensions.width + ' ' + dimensions.height} preserveAspectRatio="none">
               {showOutline && outlinePaths.map((path, index) => <polygon key={'outline-' + index} points={path.points.map(point => point.x + ',' + point.y).join(' ')} fill="none" stroke="#64748b" strokeWidth="0.16" strokeDasharray="0.7 0.5" vectorEffect="non-scaling-stroke" />)}
               {showKissCut && kissCutPaths.map((path, index) => <polygon key={'kiss-' + index} points={path.points.map(point => point.x + ',' + point.y).join(' ')} fill="none" stroke="#e11d48" strokeWidth="0.2" vectorEffect="non-scaling-stroke" />)}
               {showDieCut && dieCutPaths.map((path, index) => <polygon key={'die-' + index} points={path.points.map(point => point.x + ',' + point.y).join(' ')} fill="none" stroke="#2563eb" strokeWidth="0.2" vectorEffect="non-scaling-stroke" />)}
             </svg>}
-            {imageUrl && showRegistrationMarks && <svg className="skycut-registration-overlay" viewBox={'0 0 ' + dimensions.width + ' ' + dimensions.height} preserveAspectRatio="none">{registrationLines.map((line, index) => <line key={'reg-' + index} x1={line.x1} y1={line.y1} x2={line.x2} y2={line.y2} stroke="#000000" strokeWidth={markThickness} strokeLinecap="butt" />)}</svg>}
+            {imageUrl && registrationMarksEnabled && showRegistrationMarks && <svg className="skycut-registration-overlay" viewBox={'0 0 ' + dimensions.width + ' ' + dimensions.height} preserveAspectRatio="none">{registrationLines.map((line, index) => <line key={'reg-' + index} x1={line.x1} y1={line.y1} x2={line.x2} y2={line.y2} stroke="#000000" strokeWidth={markThickness} strokeLinecap="butt" />)}</svg>}
           </div>
           <small>{dimensions.label} · {placements.length} copies · {contours.length} artwork contours · {kissCutPaths.length} kiss paths · {dieCutPaths.length} die paths · {registrationLines.length / 2} registration marks · 300 DPI</small>
         </section>
