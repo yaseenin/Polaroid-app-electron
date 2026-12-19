@@ -11,9 +11,11 @@ const PAPERS: Record<PaperKey, { label: string; width: number; height: number }>
   '13x19': { label: '13 × 19 in', width: 330.2, height: 482.6 },
 }
 const DPI = 300
+// Verified Skycut reference PLTs in this repository use 600 plotter units/inch.
+const PLT_UNITS_PER_INCH = 600
+const PLT_UNITS_PER_MM = PLT_UNITS_PER_INCH / 25.4
 const px = (mm: number) => Math.round(mm * DPI / 25.4)
-const pxToMm = 25.4 / DPI
-const mmToPltUnits = (mm: number) => Math.round(mm * 600 / 25.4)
+const mmToPltUnits = (mm: number) => Math.round(mm * PLT_UNITS_PER_MM)
 
 type Point = { x: number; y: number }
 type Placement = { x: number; y: number; width: number; height: number }
@@ -203,12 +205,12 @@ function offsetPolygon(points: Point[], distance: number): Point[] {
   return result.length >= 3 ? result : points
 }
 
-function buildCutPaths(contours: Point[][], pairs: PrintCutPair[], offsetMm: number, scaleX: number, scaleY: number, offsetX: number, offsetY: number): CutPath[] {
+function buildCutPaths(contours: Point[][], pairs: PrintCutPair[], offsetMm: number, scaleX: number, scaleY: number, offsetX: number, offsetY: number, sourceWidthPx: number, sourceHeightPx: number): CutPath[] {
   const paths: CutPath[] = []
   for (const pair of pairs) {
     const placement = pair.cut
     for (const contour of contours) {
-      const localMm = contour.map(point => ({ x: point.x * pxToMm, y: point.y * pxToMm }))
+      const localMm = contour.map(point => ({ x: point.x / sourceWidthPx * placement.width, y: point.y / sourceHeightPx * placement.height }))
       const adjusted = offsetPolygon(localMm, offsetMm)
       const points = adjusted.map(point => ({
         x: placement.x + placement.width / 2 + (point.x - placement.width / 2) * scaleX + offsetX,
@@ -300,9 +302,11 @@ export function SkycutCameraCut({ onClose }: { onClose: () => void }) {
   const placements = useMemo(() => valid ? buildPlacements(dimensions.width, dimensions.height, w, h, g, mTop, mRight, mBottom, mLeft) : [], [dimensions, w, h, g, mTop, mRight, mBottom, mLeft, valid])
   const printCutPairs = useMemo(() => buildPrintCutPairs(placements), [placements])
   const registrationLines = useMemo(() => valid && Number.isFinite(markSize) && markSize > 0 && Number.isFinite(markThickness) && markThickness >= 0.75 && Number.isFinite(markOffset) && markOffset >= 0 ? buildRegistrationMarks(dimensions.width, dimensions.height, placements, registrationMarkReference, markSize, markOffset) : [], [dimensions, placements, registrationMarkReference, markSize, markThickness, markOffset, valid])
-  const outlinePaths = useMemo(() => contours.length && valid ? buildCutPaths(contours, printCutPairs, 0, sx, sy, ox, oy) : [], [contours, printCutPairs, sx, sy, ox, oy, valid])
-  const kissCutPaths = useMemo(() => contours.length && valid ? buildCutPaths(contours, printCutPairs, border, sx, sy, ox, oy) : [], [contours, printCutPairs, border, sx, sy, ox, oy, valid])
-  const dieCutPaths = useMemo(() => contours.length && valid ? buildCutPaths(contours, printCutPairs, dieBorder, sx, sy, ox, oy) : [], [contours, printCutPairs, dieBorder, sx, sy, ox, oy, valid])
+  const contourCanvasWidth = px(w)
+  const contourCanvasHeight = px(h)
+  const outlinePaths = useMemo(() => contours.length && valid ? buildCutPaths(contours, printCutPairs, 0, sx, sy, ox, oy, contourCanvasWidth, contourCanvasHeight) : [], [contours, printCutPairs, sx, sy, ox, oy, contourCanvasWidth, contourCanvasHeight, valid])
+  const kissCutPaths = useMemo(() => contours.length && valid ? buildCutPaths(contours, printCutPairs, border, sx, sy, ox, oy, contourCanvasWidth, contourCanvasHeight) : [], [contours, printCutPairs, border, sx, sy, ox, oy, contourCanvasWidth, contourCanvasHeight, valid])
+  const dieCutPaths = useMemo(() => contours.length && valid ? buildCutPaths(contours, printCutPairs, dieBorder, sx, sy, ox, oy, contourCanvasWidth, contourCanvasHeight) : [], [contours, printCutPairs, dieBorder, sx, sy, ox, oy, contourCanvasWidth, contourCanvasHeight, valid])
   const previewScale = Math.min(420 / dimensions.width, 520 / dimensions.height)
   const sheetStyle = { width: dimensions.width * previewScale, height: dimensions.height * previewScale }
 
@@ -394,8 +398,8 @@ export function SkycutCameraCut({ onClose }: { onClose: () => void }) {
       const stickerCanvas = await loadCanvas()
       const exportContours = extractAlphaContours(stickerCanvas)
       const exportPairs = buildPrintCutPairs(placements)
-      const exportKissPaths = kissCutEnabled ? buildCutPaths(exportContours, exportPairs, border, sx, sy, ox, oy) : []
-      const exportDiePaths = dieCutEnabled ? buildCutPaths(exportContours, exportPairs, dieBorder, sx, sy, ox, oy) : []
+      const exportKissPaths = kissCutEnabled ? buildCutPaths(exportContours, exportPairs, border, sx, sy, ox, oy, stickerCanvas.width, stickerCanvas.height) : []
+      const exportDiePaths = dieCutEnabled ? buildCutPaths(exportContours, exportPairs, dieBorder, sx, sy, ox, oy, stickerCanvas.width, stickerCanvas.height) : []
       if (!exportKissPaths.length && !exportDiePaths.length) throw new Error('Enable at least one cut layer and ensure valid contour paths are detected.')
       // SCAL PLT uses one job header and P0 in the verified C24 reference.
       // Kiss and die contours are both retained; separate tool-depth commands are not yet verified.
