@@ -355,12 +355,13 @@ export function SkycutCameraCut({ onClose }: { onClose: () => void }) {
     return [br, bl, tl, tr, br]
   }, [registrationLines, dimensions])
   const scanRoute = scanMarkPoints.map((point, index) => (index === 0 ? 'M ' : 'L ') + point.x + ' ' + point.y).join(' ')
+  const hasScanMarks = registrationMarksEnabled && registrationLines.length === 8
   const playbackSegments = useMemo(() => {
     const paths = [
       ...(kissCutEnabled ? kissCutPaths.map(path => ({ path, color: '#ff2020' })) : []),
       ...(dieCutEnabled ? dieCutPaths.map(path => ({ path, color: '#2563eb' })) : []),
     ]
-    let elapsed = 4.35
+    let elapsed = hasScanMarks ? 4.35 : 0.15
     let current = scanMarkPoints[0]
     return paths.filter(item => item.path.points.length > 1).map(item => {
       const points = [...item.path.points, item.path.points[0]]
@@ -388,7 +389,7 @@ export function SkycutCameraCut({ onClose }: { onClose: () => void }) {
         duration,
       }
     })
-  }, [kissCutEnabled, kissCutPaths, dieCutEnabled, dieCutPaths, scanMarkPoints])
+  }, [kissCutEnabled, kissCutPaths, dieCutEnabled, dieCutPaths, scanMarkPoints, hasScanMarks])
 
   const handleFile = (selected: File | undefined) => {
     if (!selected) return
@@ -575,10 +576,12 @@ export function SkycutCameraCut({ onClose }: { onClose: () => void }) {
           </div>
           {previewStarted && <div key={previewRun} className={`skycut-playback-overlay ${previewPlaying ? 'is-playing' : 'is-paused'}`}>
             <svg className="skycut-playback-paths" viewBox={`0 0 ${dimensions.width} ${dimensions.height}`} preserveAspectRatio="none">
-              <polyline points={scanMarkPoints.map(point => point.x + ',' + point.y).join(' ')} fill="none" stroke="#00bfff" strokeWidth="0.45" strokeDasharray="1.5 1.5" />
-              <circle cx={scanMarkPoints[0].x} cy={scanMarkPoints[0].y} r="2.1" fill="#00d5ff" stroke="#075985" strokeWidth="0.7">
-                <animateMotion path={scanRoute} dur="4.2s" begin="0s" fill="freeze" calcMode="linear" keyPoints="0;0;0.25;0.25;0.5;0.5;0.75;0.75;1" keyTimes="0;0.12;0.25;0.37;0.5;0.62;0.75;0.87;1" />
-              </circle>
+              {hasScanMarks && <>
+                <polyline points={scanMarkPoints.map(point => point.x + ',' + point.y).join(' ')} fill="none" stroke="#00bfff" strokeWidth="0.45" strokeDasharray="1.5 1.5" />
+                <circle cx={scanMarkPoints[0].x} cy={scanMarkPoints[0].y} r="2.1" fill="#00d5ff" stroke="#075985" strokeWidth="0.7">
+                  <animateMotion path={scanRoute} dur="4.2s" begin="0s" fill="freeze" calcMode="linear" keyPoints="0;0;0.25;0.25;0.5;0.5;0.75;0.75;1" keyTimes="0;0.12;0.25;0.37;0.5;0.62;0.75;0.87;1" />
+                </circle>
+              </>}
               {playbackSegments.map((segment, index) => <path key={`play-cut-${index}`} d={segment.d} fill="none" stroke={segment.color} strokeWidth="0.55" pathLength="1" strokeDasharray="1" strokeDashoffset="1" className="skycut-playback-cut-line" style={{ animationDelay: `${segment.delay}s`, animationDuration: `${segment.duration}s` }} />)}
               <circle cx={scanMarkPoints[0].x} cy={scanMarkPoints[0].y} r="2.2" fill="#facc15" stroke="#111827" strokeWidth="0.8">
                 {playbackSegments.map((segment, index) => <animateMotion key={`pen-up-${index}`} path={segment.travelD} dur={`${segment.travelDuration}s`} begin={`${segment.travelDelay}s`} fill="freeze" calcMode="linear" />)}
