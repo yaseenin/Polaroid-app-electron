@@ -522,14 +522,14 @@ export function SkycutCameraCut({ onClose }: { onClose: () => void }) {
             {imageUrl && previewMode === 'cut' && <svg className="skycut-cut-overlay" viewBox={'0 0 ' + dimensions.width + ' ' + dimensions.height} preserveAspectRatio="none">
               {showOutline && outlinePaths.map((path, index) => <polygon key={'outline-' + index} points={path.points.map(point => point.x + ',' + point.y).join(' ')} fill="none" stroke="#64748b" strokeWidth="0.16" strokeDasharray="0.7 0.5" vectorEffect="non-scaling-stroke" />)}
               {showKissCut && kissCutPaths.map((path, index) => <polygon key={'kiss-' + index} points={path.points.map(point => point.x + ',' + point.y).join(' ')} fill="none" stroke="#ff0000" strokeWidth="0.6" vectorEffect="non-scaling-stroke" />)}
-              {showDieCut && dieCutPaths.map((path, index) => <polygon key={'die-' + index} points={path.points.map(point => point.x + ',' + point.y).join(' ')} fill="none" stroke="#2563eb" strokeWidth="0.2" vectorEffect="non-scaling-stroke" />)}
+              {showDieCut && dieCutPaths.map((path, index) => <polygon key={'die-' + index} points={path.points.map(point => point.x + ',' + point.y).join(' ') + ' ' + path.points[0].x + ',' + path.points[0].y} fill="none" stroke="#2563eb" strokeWidth="0.2" vectorEffect="non-scaling-stroke" />)}
             </svg>}
             {imageUrl && registrationMarksEnabled && showRegistrationMarks && <svg className="skycut-registration-overlay" viewBox={'0 0 ' + dimensions.width + ' ' + dimensions.height} preserveAspectRatio="none">{registrationLines.map((line, index) => <line key={'reg-' + index} x1={line.x1} y1={line.y1} x2={line.x2} y2={line.y2} stroke="#000000" strokeWidth={markThickness} strokeLinecap="square" />)}</svg>}
           </div>
           {previewStarted && <div key={previewRun} className={`skycut-playback-overlay ${previewPlaying ? 'is-playing' : 'is-paused'}`}>
             <div className="skycut-scan-beam" />
             <svg className="skycut-playback-paths" viewBox={`0 0 ${dimensions.width} ${dimensions.height}`} preserveAspectRatio="none">
-              {kissCutEnabled && kissCutPaths.map((path, index) => <polyline key={`play-kiss-${index}`} points={path.points.map(point => point.x + ',' + point.y).join(' ')} fill="none" stroke="#ff2020" strokeWidth="0.55" pathLength="1" strokeDasharray="1" strokeDashoffset="1" className="skycut-playback-cut-line" style={{ animationDelay: `${2.6 + index * 0.12}s` }} />)}
+              {kissCutEnabled && kissCutPaths.map((path, index) => <polyline key={`play-kiss-${index}`} points={path.points.map(point => point.x + ',' + point.y).join(' ') + ' ' + path.points[0].x + ',' + path.points[0].y} fill="none" stroke="#ff2020" strokeWidth="0.55" pathLength="1" strokeDasharray="1" strokeDashoffset="1" className="skycut-playback-cut-line" style={{ animationDelay: `${2.6 + index * 0.12}s` }} />)}
               {dieCutEnabled && dieCutPaths.map((path, index) => <polyline key={`play-die-${index}`} points={path.points.map(point => point.x + ',' + point.y).join(' ')} fill="none" stroke="#2563eb" strokeWidth="0.55" pathLength="1" strokeDasharray="1" strokeDashoffset="1" className="skycut-playback-cut-line" style={{ animationDelay: `${2.6 + (kissCutPaths.length + index) * 0.12}s` }} />)}
             </svg>
           </div>}
