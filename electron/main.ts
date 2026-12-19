@@ -1,5 +1,5 @@
 import { app, BrowserWindow, dialog, ipcMain, Menu, protocol, net, session, shell, type MenuItemConstructorOptions } from 'electron'
-import { PDFDocument, degrees, rgb } from 'pdf-lib'
+import { PDFDocument, degrees, rgb, LineCapStyle } from 'pdf-lib'
 import { execFile, spawn, spawnSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
 import fs from 'node:fs'
@@ -39,7 +39,7 @@ type PdfExportPage = {
   width: number
   height: number
   images: Array<{ buffer: ArrayBuffer; x: number; y: number; width: number; height: number; rotationDeg?: number }>
-  lines: Array<{ x1: number; y1: number; x2: number; y2: number; width: number; color?: string; dashArray?: number[] }>
+  lines: Array<{ x1: number; y1: number; x2: number; y2: number; width: number; color?: string; dashArray?: number[]; lineCap?: 'square' }>
   vectors?: Array<{ path: string; fill: string | null; stroke: string | null; strokeWidth: number; dashArray?: number[] }>
   text?: Array<{ text: string; x: number; y: number; fontSize: number; color: string; rotationDeg: number; centerX: number; centerY: number }>
 }
@@ -640,6 +640,7 @@ ipcMain.handle('save-export', async (_event, payload: SaveExportPayload) => {
               thickness: line.width * pointsPerPixel,
               color: pdfColorFromHex(line.color),
               dashArray: line.dashArray?.map((value) => value * pointsPerPixel),
+              ...(line.lineCap === 'square' ? { lineCap: LineCapStyle.ProjectingSquare } : {}),
             })
           }
           for (const vector of pageData.vectors ?? []) {
