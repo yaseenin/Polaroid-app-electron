@@ -11,10 +11,9 @@ const PAPERS: Record<PaperKey, { label: string; width: number; height: number }>
   '13x19': { label: '13 × 19 in', width: 330.2, height: 482.6 },
 }
 const DPI = 300
-const PLT_UNITS_PER_INCH = 600
 const px = (mm: number) => Math.round(mm * DPI / 25.4)
 const pxToMm = 25.4 / DPI
-const mmToPltUnits = (mm: number) => Math.round(mm * PLT_UNITS_PER_INCH / 25.4)
+const mmToPltUnits = (mm: number) => Math.round(mm * 600 / 25.4)
 
 type Point = { x: number; y: number }
 type Placement = { x: number; y: number; width: number; height: number }
@@ -23,20 +22,34 @@ type PrintCutPair = { id: number; print: Placement; cut: Placement }
 type CutPath = { points: Point[] }
 type RegistrationLine = { x1: number; y1: number; x2: number; y2: number }
 
-function buildRegistrationMarks(sheetW: number, sheetH: number, placements: Placement[], reference: 'design' | 'page', sizeMm: number, offsetMm: number): RegistrationLine[] {
-  if (!(sizeMm > 0) || !(offsetMm >= 0)) return []
+function getRegistrationBounds(
+  sheetW: number,
+  sheetH: number,
+  placements: Placement[],
+  reference: 'design' | 'page',
+  sizeMm: number,
+  offsetMm: number,
+): { left: number; top: number; right: number; bottom: number } | null {
+  if (!(sizeMm > 0) || !(offsetMm >= 0)) return null
   let left = offsetMm
   let top = offsetMm
   let right = sheetW - offsetMm
   let bottom = sheetH - offsetMm
   if (reference === 'design') {
-    if (!placements.length) return []
+    if (!placements.length) return null
     left = Math.min(...placements.map(item => item.x)) - offsetMm
     top = Math.min(...placements.map(item => item.y)) - offsetMm
     right = Math.max(...placements.map(item => item.x + item.width)) + offsetMm
     bottom = Math.max(...placements.map(item => item.y + item.height)) + offsetMm
   }
-  if (left < 0 || top < 0 || right > sheetW || bottom > sheetH || right <= left || bottom <= top) return []
+  if (left < 0 || top < 0 || right > sheetW || bottom > sheetH || right <= left || bottom <= top) return null
+  return { left, top, right, bottom }
+}
+
+function buildRegistrationMarks(sheetW: number, sheetH: number, placements: Placement[], reference: 'design' | 'page', sizeMm: number, offsetMm: number): RegistrationLine[] {
+  const bounds = getRegistrationBounds(sheetW, sheetH, placements, reference, sizeMm, offsetMm)
+  if (!bounds) return []
+  const { left, top, right, bottom } = bounds
   const marks: RegistrationLine[] = []
   const addL = (x: number, y: number, horizontal: number, vertical: number) => {
     marks.push({ x1: x, y1: y, x2: x + horizontal * sizeMm, y2: y })
@@ -54,13 +67,28 @@ function buildPrintCutPairs(placements: Placement[]): PrintCutPair[] {
   return placements.map((placement, id) => ({ id, print: placement, cut: placement }))
 }
 
-function buildPlacements(sheetW: number, sheetH: number, stickerW: number, stickerH: number, gap: number, margin: number): Placement[] {
+function buildPlacements(
+  sheetW: number,
+  sheetH: number,
+  stickerW: number,
+  stickerH: number,
+  gap: number,
+  marginTop: number,
+  marginRight: number,
+  marginBottom: number,
+  marginLeft: number,
+): Placement[] {
   const placements: Placement[] = []
-  const cols = Math.max(0, Math.floor((sheetW - margin * 2 + gap) / (stickerW + gap)))
-  const rows = Math.max(0, Math.floor((sheetH - margin * 2 + gap) / (stickerH + gap)))
+  const cols = Math.max(0, Math.floor((sheetW - marginLeft - marginRight + gap) / (stickerW + gap)))
+  const rows = Math.max(0, Math.floor((sheetH - marginTop - marginBottom + gap) / (stickerH + gap)))
   for (let row = 0; row < rows; row += 1) {
     for (let col = 0; col < cols; col += 1) {
-      placements.push({ x: margin + col * (stickerW + gap), y: margin + row * (stickerH + gap), width: stickerW, height: stickerH })
+      placements.push({
+        x: marginLeft + col * (stickerW + gap),
+        y: marginTop + row * (stickerH + gap),
+        width: stickerW,
+        height: stickerH,
+      })
     }
   }
   return placements
@@ -192,20 +220,23 @@ function buildCutPaths(contours: Point[][], pairs: PrintCutPair[], offsetMm: num
   return paths
 }
 
-function buildScalPlt(paths: CutPath[], sheetWidthMm: number, sheetHeightMm: number): string {
-  // The A4 reference PLT's TB25 dimensions (4961 x 7016) confirm 600 units/inch on both axes.
-  // Print coordinates start at the top-left; PLT coordinates start at the bottom-left.
-  const width = mmToPltUnits(sheetWidthMm)
-  const height = mmToPltUnits(sheetHeightMm)
+function buildScalPlt(
+  paths: CutPath[],
+  bounds: { left: number; top: number; right: number; bottom: number },
+): string {
+  // TB25 defines the registration mark bounding box (span between marks) at 600 units/inch.
+  // Coordinates are relative to the bottom-left registration mark (left, bottom).
+  const width = mmToPltUnits(bounds.right - bounds.left)
+  const height = mmToPltUnits(bounds.bottom - bounds.top)
   const commands = ['IN;', `TB25,${width},${height};`, 'CT1;', 'PA;', 'P0;']
   for (const path of paths) {
     if (path.points.length < 3) continue
     const first = path.points[0]
-    const x = mmToPltUnits(first.x)
-    const y = height - mmToPltUnits(first.y)
+    const x = mmToPltUnits(first.x - bounds.left)
+    const y = mmToPltUnits(bounds.bottom - first.y)
     commands.push(`U${x},${y};`)
     for (const point of path.points.slice(1)) {
-      commands.push(`D${mmToPltUnits(point.x)},${height - mmToPltUnits(point.y)};`)
+      commands.push(`D${mmToPltUnits(point.x - bounds.left)},${mmToPltUnits(bounds.bottom - point.y)};`)
     }
     commands.push(`D${x},${y};`)
   }
@@ -220,7 +251,10 @@ export function SkycutCameraCut({ onClose }: { onClose: () => void }) {
   const [stickerWidth, setStickerWidth] = useState('40')
   const [stickerHeight, setStickerHeight] = useState('40')
   const [gap, setGap] = useState('3')
-  const [margin, setMargin] = useState('8')
+  const [marginTop, setMarginTop] = useState('8')
+  const [marginRight, setMarginRight] = useState('8')
+  const [marginBottom, setMarginBottom] = useState('8')
+  const [marginLeft, setMarginLeft] = useState('8')
   const [contourOffset, setContourOffset] = useState('0.5')
   const [dieCutOffset, setDieCutOffset] = useState('2')
   const [kissCutEnabled, setKissCutEnabled] = useState(true)
@@ -249,7 +283,10 @@ export function SkycutCameraCut({ onClose }: { onClose: () => void }) {
   const w = Number(stickerWidth)
   const h = Number(stickerHeight)
   const g = Number(gap)
-  const m = Number(margin)
+  const mTop = Number(marginTop)
+  const mRight = Number(marginRight)
+  const mBottom = Number(marginBottom)
+  const mLeft = Number(marginLeft)
   const border = Number(contourOffset)
   const dieBorder = Number(dieCutOffset)
   const sx = Number(scaleX) / 100
@@ -259,8 +296,8 @@ export function SkycutCameraCut({ onClose }: { onClose: () => void }) {
   const markSize = Number(registrationMarkSize)
   const markThickness = Number(registrationMarkThickness)
   const markOffset = Number(registrationMarkOffset)
-  const valid = [w, h, g, m, border, dieBorder, sx, sy, ox, oy].every(Number.isFinite) && w > 0 && h > 0 && g >= 0 && m >= 0 && sx > 0 && sy > 0
-  const placements = useMemo(() => valid ? buildPlacements(dimensions.width, dimensions.height, w, h, g, m) : [], [dimensions, w, h, g, m, valid])
+  const valid = [w, h, g, mTop, mRight, mBottom, mLeft, border, dieBorder, sx, sy, ox, oy].every(Number.isFinite) && w > 0 && h > 0 && g >= 0 && mTop >= 0 && mRight >= 0 && mBottom >= 0 && mLeft >= 0 && sx > 0 && sy > 0
+  const placements = useMemo(() => valid ? buildPlacements(dimensions.width, dimensions.height, w, h, g, mTop, mRight, mBottom, mLeft) : [], [dimensions, w, h, g, mTop, mRight, mBottom, mLeft, valid])
   const printCutPairs = useMemo(() => buildPrintCutPairs(placements), [placements])
   const registrationLines = useMemo(() => valid && Number.isFinite(markSize) && markSize > 0 && Number.isFinite(markThickness) && markThickness >= 0.75 && Number.isFinite(markOffset) && markOffset >= 0 ? buildRegistrationMarks(dimensions.width, dimensions.height, placements, registrationMarkReference, markSize, markOffset) : [], [dimensions, placements, registrationMarkReference, markSize, markThickness, markOffset, valid])
   const outlinePaths = useMemo(() => contours.length && valid ? buildCutPaths(contours, printCutPairs, 0, sx, sy, ox, oy) : [], [contours, printCutPairs, sx, sy, ox, oy, valid])
@@ -362,7 +399,9 @@ export function SkycutCameraCut({ onClose }: { onClose: () => void }) {
       if (!exportKissPaths.length && !exportDiePaths.length) throw new Error('Enable at least one cut layer and ensure valid contour paths are detected.')
       // SCAL PLT uses one job header and P0 in the verified C24 reference.
       // Kiss and die contours are both retained; separate tool-depth commands are not yet verified.
-      const content = buildScalPlt([...exportKissPaths, ...exportDiePaths], dimensions.width, dimensions.height)
+      const regBounds = getRegistrationBounds(dimensions.width, dimensions.height, placements, registrationMarkReference, markSize, markOffset)
+      if (!regBounds) throw new Error('Registration marks are outside the page bounds.')
+      const content = buildScalPlt([...exportKissPaths, ...exportDiePaths], regBounds)
       const encoded = new TextEncoder().encode(content)
       const bytes = encoded.buffer.slice(encoded.byteOffset, encoded.byteOffset + encoded.byteLength) as ArrayBuffer
       const result = await getBridge()?.saveBinaryFile?.({ bytes, defaultName: 'Skycut-Cut-Paths.plt', extension: 'plt', filterName: 'Skycut PLT Plotter File' })
@@ -412,7 +451,10 @@ export function SkycutCameraCut({ onClose }: { onClose: () => void }) {
             <label>Sticker width (mm)<input type="number" min="1" step="0.5" value={stickerWidth} onChange={event => setStickerWidth(event.target.value)} /></label>
             <label>Sticker height (mm)<input type="number" min="1" step="0.5" value={stickerHeight} onChange={event => setStickerHeight(event.target.value)} /></label>
             <label>Gap (mm)<input type="number" min="0" step="0.5" value={gap} onChange={event => setGap(event.target.value)} /></label>
-            <label>Margin (mm)<input type="number" min="0" step="0.5" value={margin} onChange={event => setMargin(event.target.value)} /></label>
+            <label>Top margin (mm)<input type="number" min="0" step="0.5" value={marginTop} onChange={event => setMarginTop(event.target.value)} /></label>
+            <label>Right margin (mm)<input type="number" min="0" step="0.5" value={marginRight} onChange={event => setMarginRight(event.target.value)} /></label>
+            <label>Bottom margin (mm)<input type="number" min="0" step="0.5" value={marginBottom} onChange={event => setMarginBottom(event.target.value)} /></label>
+            <label>Left margin (mm)<input type="number" min="0" step="0.5" value={marginLeft} onChange={event => setMarginLeft(event.target.value)} /></label>
             <label>Kiss Cut offset (mm)<input type="number" step="0.1" value={contourOffset} onChange={event => setContourOffset(event.target.value)} /></label>
             <label>Die Cut offset (mm)<input type="number" step="0.1" value={dieCutOffset} onChange={event => setDieCutOffset(event.target.value)} /></label>
             <label>X scale (%)<input type="number" min="1" step="0.1" value={scaleX} onChange={event => setScaleX(event.target.value)} /></label>
