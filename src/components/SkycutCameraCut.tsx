@@ -298,6 +298,9 @@ export function SkycutCameraCut({ onClose }: { onClose: () => void }) {
   const [contourError, setContourError] = useState('')
   const [status, setStatus] = useState('Import an image to begin.')
   const [busy, setBusy] = useState(false)
+  const [previewStarted, setPreviewStarted] = useState(false)
+  const [previewPlaying, setPreviewPlaying] = useState(false)
+  const [previewRun, setPreviewRun] = useState(0)
 
   const dimensions = PAPERS[paper]
   const w = Number(stickerWidth)
@@ -386,6 +389,20 @@ export function SkycutCameraCut({ onClose }: { onClose: () => void }) {
     })
     return () => { cancelled = true }
   }, [imageUrl, loadCanvas, valid])
+
+  const togglePlaybackPreview = () => {
+    if (!previewStarted) {
+      setPreviewRun(run => run + 1)
+      setPreviewStarted(true)
+    }
+    setPreviewPlaying(playing => !playing)
+  }
+
+  const restartPlaybackPreview = () => {
+    setPreviewRun(run => run + 1)
+    setPreviewStarted(true)
+    setPreviewPlaying(true)
+  }
 
   const buildPrintPage = async () => {
     if (!valid || !placements.length) throw new Error('The sticker size and sheet settings do not fit any stickers on this page.')
@@ -508,6 +525,18 @@ export function SkycutCameraCut({ onClose }: { onClose: () => void }) {
               {showDieCut && dieCutPaths.map((path, index) => <polygon key={'die-' + index} points={path.points.map(point => point.x + ',' + point.y).join(' ')} fill="none" stroke="#2563eb" strokeWidth="0.2" vectorEffect="non-scaling-stroke" />)}
             </svg>}
             {imageUrl && registrationMarksEnabled && showRegistrationMarks && <svg className="skycut-registration-overlay" viewBox={'0 0 ' + dimensions.width + ' ' + dimensions.height} preserveAspectRatio="none">{registrationLines.map((line, index) => <line key={'reg-' + index} x1={line.x1} y1={line.y1} x2={line.x2} y2={line.y2} stroke="#000000" strokeWidth={markThickness} strokeLinecap="square" />)}</svg>}
+          </div>
+          {previewStarted && <div key={previewRun} className={`skycut-playback-overlay ${previewPlaying ? 'is-playing' : 'is-paused'}`}>
+            <div className="skycut-scan-beam" />
+            <svg className="skycut-playback-paths" viewBox={`0 0 ${dimensions.width} ${dimensions.height}`} preserveAspectRatio="none">
+              {kissCutEnabled && kissCutPaths.map((path, index) => <polyline key={`play-kiss-${index}`} points={path.points.map(point => point.x + ',' + point.y).join(' ')} fill="none" stroke="#ff2020" strokeWidth="0.55" pathLength="1" strokeDasharray="1" strokeDashoffset="1" className="skycut-playback-cut-line" style={{ animationDelay: `${2.6 + index * 0.12}s` }} />)}
+              {dieCutEnabled && dieCutPaths.map((path, index) => <polyline key={`play-die-${index}`} points={path.points.map(point => point.x + ',' + point.y).join(' ')} fill="none" stroke="#2563eb" strokeWidth="0.55" pathLength="1" strokeDasharray="1" strokeDashoffset="1" className="skycut-playback-cut-line" style={{ animationDelay: `${2.6 + (kissCutPaths.length + index) * 0.12}s` }} />)}
+            </svg>
+          </div>}
+          <div className="skycut-playback-controls">
+            <button disabled={!file || !valid || !placements.length || !activeCutPaths.length} onClick={togglePlaybackPreview}>{previewPlaying ? 'Pause preview' : previewStarted ? 'Resume preview' : 'Play scan & cut preview'}</button>
+            <button disabled={!file || !valid || !placements.length || !activeCutPaths.length} onClick={restartPlaybackPreview}>Restart</button>
+            <small>Simulated registration scan followed by the cutting path; this does not control the physical cutter.</small>
           </div>
           <small>{dimensions.label} · {placements.length} copies · {contours.length} artwork contours · {kissCutPaths.length} kiss paths · {dieCutPaths.length} die paths · {registrationLines.length / 2} registration marks · 300 DPI</small>
         </section>
