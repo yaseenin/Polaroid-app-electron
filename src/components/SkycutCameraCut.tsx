@@ -224,21 +224,23 @@ function buildCutPaths(contours: Point[][], pairs: PrintCutPair[], offsetMm: num
 
 function buildScalPlt(
   paths: CutPath[],
-  bounds: { left: number; top: number; right: number; bottom: number },
+  sheetW: number,
+  sheetH: number,
 ): string {
-  // TB25 defines the registration mark bounding box (span between marks) at 600 units/inch.
-  // Coordinates are relative to the bottom-left registration mark (left, bottom).
-  const width = mmToPltUnits(bounds.right - bounds.left)
-  const height = mmToPltUnits(bounds.bottom - bounds.top)
+  // Skycut/SCAL uses the full page as the PLT coordinate system. TB25 is the
+  // page size, not the registration-mark bounding box. Coordinates are
+  // absolute page coordinates with the PLT Y axis measured from the bottom.
+  const width = mmToPltUnits(sheetW)
+  const height = mmToPltUnits(sheetH)
   const commands = ['IN;', `TB25,${width},${height};`, 'CT1;', 'PA;', 'P0;']
   for (const path of paths) {
     if (path.points.length < 3) continue
     const first = path.points[0]
-    const x = mmToPltUnits(first.x - bounds.left)
-    const y = mmToPltUnits(bounds.bottom - first.y)
+    const x = mmToPltUnits(first.x)
+    const y = mmToPltUnits(sheetH - first.y)
     commands.push(`U${x},${y};`)
     for (const point of path.points.slice(1)) {
-      commands.push(`D${mmToPltUnits(point.x - bounds.left)},${mmToPltUnits(bounds.bottom - point.y)};`)
+      commands.push(`D${mmToPltUnits(point.x)},${mmToPltUnits(sheetH - point.y)};`)
     }
     commands.push(`D${x},${y};`)
   }
@@ -401,11 +403,8 @@ export function SkycutCameraCut({ onClose }: { onClose: () => void }) {
       const exportKissPaths = kissCutEnabled ? buildCutPaths(exportContours, exportPairs, border, sx, sy, ox, oy, stickerCanvas.width, stickerCanvas.height) : []
       const exportDiePaths = dieCutEnabled ? buildCutPaths(exportContours, exportPairs, dieBorder, sx, sy, ox, oy, stickerCanvas.width, stickerCanvas.height) : []
       if (!exportKissPaths.length && !exportDiePaths.length) throw new Error('Enable at least one cut layer and ensure valid contour paths are detected.')
-      // SCAL PLT uses one job header and P0 in the verified C24 reference.
-      // Kiss and die contours are both retained; separate tool-depth commands are not yet verified.
-      const regBounds = getRegistrationBounds(dimensions.width, dimensions.height, placements, registrationMarkReference, markSize, markOffset)
-      if (!regBounds) throw new Error('Registration marks are outside the page bounds.')
-      const content = buildScalPlt([...exportKissPaths, ...exportDiePaths], regBounds)
+      // Keep PLT cut coordinates in the same physical page coordinate system as the print PDF and registration marks.
+      const content = buildScalPlt([...exportKissPaths, ...exportDiePaths], dimensions.width, dimensions.height)
       const encoded = new TextEncoder().encode(content)
       const bytes = encoded.buffer.slice(encoded.byteOffset, encoded.byteOffset + encoded.byteLength) as ArrayBuffer
       const result = await getBridge()?.saveBinaryFile?.({ bytes, defaultName: 'Skycut-Cut-Paths.plt', extension: 'plt', filterName: 'Skycut PLT Plotter File' })
