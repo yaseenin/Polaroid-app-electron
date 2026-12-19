@@ -277,7 +277,6 @@ export function SkycutCameraCut({ onClose }: { onClose: () => void }) {
   const [marginBottom, setMarginBottom] = useState('20')
   const [marginLeft, setMarginLeft] = useState('20')
   const [contourOffset, setContourOffset] = useState('0.5')
-  const [dieCutOffset, setDieCutOffset] = useState('2')
   const [kissCutEnabled, setKissCutEnabled] = useState(true)
   const [dieCutEnabled, setDieCutEnabled] = useState(false)
   const [previewMode, setPreviewMode] = useState<'print' | 'cut'>('print')
@@ -309,7 +308,6 @@ export function SkycutCameraCut({ onClose }: { onClose: () => void }) {
   const mBottom = Number(marginBottom)
   const mLeft = Number(marginLeft)
   const border = Number(contourOffset)
-  const dieBorder = Number(dieCutOffset)
   const sx = Number(scaleX) / 100
   const sy = Number(scaleY) / 100
   const ox = Number(offsetX)
@@ -317,14 +315,14 @@ export function SkycutCameraCut({ onClose }: { onClose: () => void }) {
   const markSize = Number(registrationMarkSize)
   const markThickness = Number(registrationMarkThickness)
   const markOffset = Number(registrationMarkOffset)
-  const valid = [w, h, g, mTop, mRight, mBottom, mLeft, border, dieBorder, sx, sy, ox, oy].every(Number.isFinite) && w > 0 && h > 0 && g >= 0 && mTop >= 0 && mRight >= 0 && mBottom >= 0 && mLeft >= 0 && sx > 0 && sy > 0
+  const valid = [w, h, g, mTop, mRight, mBottom, mLeft, border, sx, sy, ox, oy].every(Number.isFinite) && w > 0 && h > 0 && g >= 0 && mTop >= 0 && mRight >= 0 && mBottom >= 0 && mLeft >= 0 && sx > 0 && sy > 0
   const placements = useMemo(() => valid ? buildPlacements(dimensions.width, dimensions.height, w, h, g, mTop, mRight, mBottom, mLeft) : [], [dimensions, w, h, g, mTop, mRight, mBottom, mLeft, valid])
   const printCutPairs = useMemo(() => buildPrintCutPairs(placements), [placements])
   const contourCanvasWidth = px(w)
   const contourCanvasHeight = px(h)
   const outlinePaths = useMemo(() => contours.length && valid ? buildCutPaths(contours, printCutPairs, 0, sx, sy, ox, oy, contourCanvasWidth, contourCanvasHeight) : [], [contours, printCutPairs, sx, sy, ox, oy, contourCanvasWidth, contourCanvasHeight, valid])
   const kissCutPaths = useMemo(() => contours.length && valid ? buildCutPaths(contours, printCutPairs, border, sx, sy, ox, oy, contourCanvasWidth, contourCanvasHeight) : [], [contours, printCutPairs, border, sx, sy, ox, oy, contourCanvasWidth, contourCanvasHeight, valid])
-  const dieCutPaths = useMemo(() => contours.length && valid ? buildCutPaths(contours, printCutPairs, dieBorder, sx, sy, ox, oy, contourCanvasWidth, contourCanvasHeight) : [], [contours, printCutPairs, dieBorder, sx, sy, ox, oy, contourCanvasWidth, contourCanvasHeight, valid])
+  const dieCutPaths = useMemo(() => contours.length && valid ? buildCutPaths(contours, printCutPairs, border, sx, sy, ox, oy, contourCanvasWidth, contourCanvasHeight) : [], [contours, printCutPairs, border, sx, sy, ox, oy, contourCanvasWidth, contourCanvasHeight, valid])
   const activeCutPaths = useMemo(() => [
     ...(kissCutEnabled ? kissCutPaths : []),
     ...(dieCutEnabled ? dieCutPaths : []),
@@ -431,7 +429,7 @@ export function SkycutCameraCut({ onClose }: { onClose: () => void }) {
       const exportContours = extractAlphaContours(stickerCanvas)
       const exportPairs = buildPrintCutPairs(placements)
       const exportKissPaths = kissCutEnabled ? buildCutPaths(exportContours, exportPairs, border, sx, sy, ox, oy, stickerCanvas.width, stickerCanvas.height) : []
-      const exportDiePaths = dieCutEnabled ? buildCutPaths(exportContours, exportPairs, dieBorder, sx, sy, ox, oy, stickerCanvas.width, stickerCanvas.height) : []
+      const exportDiePaths = dieCutEnabled ? buildCutPaths(exportContours, exportPairs, border, sx, sy, ox, oy, stickerCanvas.width, stickerCanvas.height) : []
       if (!exportKissPaths.length && !exportDiePaths.length) throw new Error('Enable at least one cut layer and ensure valid contour paths are detected.')
       // Keep PLT cut coordinates in the same physical page coordinate system as the print PDF and registration marks.
       const content = buildScalPlt([...exportKissPaths, ...exportDiePaths], dimensions.width, dimensions.height)
@@ -489,8 +487,7 @@ export function SkycutCameraCut({ onClose }: { onClose: () => void }) {
             <label>Right margin (mm)<input type="number" min="0" step="0.5" value={marginRight} onChange={event => setMarginRight(event.target.value)} /></label>
             <label>Bottom margin (mm)<input type="number" min="0" step="0.5" value={marginBottom} onChange={event => setMarginBottom(event.target.value)} /></label>
             <label>Left margin (mm)<input type="number" min="0" step="0.5" value={marginLeft} onChange={event => setMarginLeft(event.target.value)} /></label>
-            <label>Kiss Cut offset (mm)<input type="number" step="0.1" value={contourOffset} onChange={event => setContourOffset(event.target.value)} /></label>
-            <label>Die Cut offset (mm)<input type="number" step="0.1" value={dieCutOffset} onChange={event => setDieCutOffset(event.target.value)} /></label>
+            <label>Cut offset (mm)<input type="number" step="0.1" value={contourOffset} onChange={event => setContourOffset(event.target.value)} /></label>
             <label>X scale (%)<input type="number" min="1" step="0.1" value={scaleX} onChange={event => setScaleX(event.target.value)} /></label>
             <label>Y scale (%)<input type="number" min="1" step="0.1" value={scaleY} onChange={event => setScaleY(event.target.value)} /></label>
             <label>X cut offset (mm)<input type="number" step="0.1" value={offsetX} onChange={event => setOffsetX(event.target.value)} /></label>
