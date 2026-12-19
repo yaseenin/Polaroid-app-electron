@@ -68,6 +68,8 @@ contextBridge.exposeInMainWorld('polaroidEngine', {
       filePath?: string
       error?: string
     }>,
+  saveBinaryFile: (payload: { bytes: ArrayBuffer; defaultName: string; extension: 'plt'; filterName: string }) =>
+    ipcRenderer.invoke('save-binary-file', payload) as Promise<{ ok: boolean; canceled?: boolean; filePath?: string; error?: string }>,
   saveBookletPdf: (payload: { bytes: ArrayBuffer; defaultName: string; openAfterSave: boolean; additionalFiles?: Array<{ fileName: string; bytes: ArrayBuffer }> }) =>
     ipcRenderer.invoke('save-booklet-pdf', payload) as Promise<{
       ok: boolean
@@ -85,7 +87,7 @@ contextBridge.exposeInMainWorld('polaroidEngine', {
       width: number
       height: number
       images: Array<{ buffer: ArrayBuffer; x: number; y: number; width: number; height: number; rotationDeg?: number }>
-      lines: Array<{ x1: number; y1: number; x2: number; y2: number; width: number; color?: string; dashArray?: number[] }>
+      lines: Array<{ x1: number; y1: number; x2: number; y2: number; width: number; color?: string; dashArray?: number[]; lineCap?: 'square' }>
       vectors?: Array<{ path: string; fill: string | null; stroke: string | null; strokeWidth: number; dashArray?: number[] }>
       text?: Array<{ text: string; x: number; y: number; fontSize: number; color: string; rotationDeg: number; centerX: number; centerY: number }>
     }>
@@ -101,7 +103,7 @@ contextBridge.exposeInMainWorld('polaroidEngine', {
       width: number
       height: number
       images: Array<{ buffer: ArrayBuffer; x: number; y: number; width: number; height: number; rotationDeg?: number }>
-      lines: Array<{ x1: number; y1: number; x2: number; y2: number; width: number; color?: string; dashArray?: number[] }>
+      lines: Array<{ x1: number; y1: number; x2: number; y2: number; width: number; color?: string; dashArray?: number[]; lineCap?: 'square' }>
       vectors?: Array<{ path: string; fill: string | null; stroke: string | null; strokeWidth: number; dashArray?: number[] }>
       text?: Array<{ text: string; x: number; y: number; fontSize: number; color: string; rotationDeg: number; centerX: number; centerY: number }>
     }>

@@ -38,7 +38,7 @@ export type SheetPagePayload = {
   width: number
   height: number
   images: Array<{ buffer: ArrayBuffer; x: number; y: number; width: number; height: number; rotationDeg?: number }>
-  lines: Array<{ x1: number; y1: number; x2: number; y2: number; width: number; color?: string; dashArray?: number[] }>
+  lines: Array<{ x1: number; y1: number; x2: number; y2: number; width: number; color?: string; dashArray?: number[]; lineCap?: 'square' }>
   vectors?: PdfVectorPayload[]
   text?: PdfTextPayload[]
 }
@@ -84,6 +84,7 @@ export type Bridge = {
     count?: number
     error?: string
   }>
+  saveBinaryFile?: (payload: { bytes: ArrayBuffer; defaultName: string; extension: 'plt'; filterName: string }) => Promise<SaveResult>
   saveBookletPdf?: (payload: { bytes: ArrayBuffer; defaultName: string; openAfterSave: boolean; additionalFiles?: Array<{ fileName: string; bytes: ArrayBuffer }> }) => Promise<SaveResult>
   saveExport?: (payload: ExportPayload) => Promise<SaveResult>
   openPrintPreview?: (payload: { pages: SheetPagePayload[]; dpi: number; duplexMode?: 'simplex' | 'shortEdge' | 'longEdge' }) => Promise<SaveResult>

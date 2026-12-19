@@ -46,6 +46,7 @@ import { ImpositionBuilder } from './components/ImpositionBuilder'
 import { PassportStudio } from './components/PassportStudio'
 import { IDCardStudio } from './components/IDCardStudio'
 import { BookletMaker } from './components/BookletMaker'
+import { SkycutCameraCut } from './components/SkycutCameraCut'
 import { SliderControl } from './components/SliderControl'
 
 import { useAutosave } from './hooks/useAutosave'
@@ -311,6 +312,7 @@ function App() {
   const [showPassportStudio, setShowPassportStudio] = useState(false)
   const [showIDCardStudio, setShowIDCardStudio] = useState(false)
   const [showBookletMaker, setShowBookletMaker] = useState(false)
+  const [showSkycutCameraCut, setShowSkycutCameraCut] = useState(false)
 
   /* ---- Editor UI state ---- */
   const [showOriginalPreview, setShowOriginalPreview] = useState(false)
@@ -1949,7 +1951,9 @@ function App() {
   const operationSummary = buildAdjustmentOperations(activeSettings)
   const stageLabel = activePhoto ? `${photos.length} photo${photos.length === 1 ? '' : 's'} | ${activePhoto.name}` : ''
 
-  return showBookletMaker ? (
+  return showSkycutCameraCut ? (
+    <SkycutCameraCut onClose={() => setShowSkycutCameraCut(false)} />
+  ) : showBookletMaker ? (
     <BookletMaker onClose={() => setShowBookletMaker(false)} />
   ) : showIDCardStudio ? (
     <IDCardStudio photos={photos} settingsByPhoto={settingsByPhoto} cropAppliedByPhoto={cropAppliedByPhoto} onClose={() => setShowIDCardStudio(false)} />
@@ -2028,6 +2032,9 @@ function App() {
               </button>
               <button title="ID Card Studio" className="tool-button" aria-label="ID Card Studio" onClick={() => setShowIDCardStudio(true)}>
                 <img className="tool-icon" src={idIcon} alt="" />
+              </button>
+              <button title="Skycut Camera Cut (test)" className="tool-button" aria-label="Skycut Camera Cut" onClick={() => setShowSkycutCameraCut(true)}>
+                <span aria-hidden="true">✂</span>
               </button>
               <button title="Booklet Maker" className="tool-button" aria-label="Booklet Maker" onClick={() => setShowBookletMaker(true)}>
                 <img className="tool-icon" src={bookletIcon} alt="" />

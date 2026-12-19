@@ -1,0 +1,546 @@
+import { useCallback, useEffect, useMemo, useState } from 'react'
+import { getBridge } from '../lib/bridge'
+import './SkycutCameraCut.css'
+
+type PaperKey = 'a4' | 'a3' | '4x6' | '12x18' | '13x19'
+const PAPERS: Record<PaperKey, { label: string; width: number; height: number }> = {
+  a4: { label: 'A4', width: 210, height: 297 },
+  a3: { label: 'A3', width: 297, height: 420 },
+  '4x6': { label: '4 × 6 in', width: 101.6, height: 152.4 },
+  '12x18': { label: '12 × 18 in', width: 304.8, height: 457.2 },
+  '13x19': { label: '13 × 19 in', width: 330.2, height: 482.6 },
+}
+const DPI = 300
+// Recent C24/SCAL references use 1041 plotter units/inch; the older v2 sample uses 600.
+const PLT_UNITS_PER_INCH = 1041
+const PLT_UNITS_PER_MM = PLT_UNITS_PER_INCH / 25.4
+const px = (mm: number) => Math.round(mm * DPI / 25.4)
+const mmToPltUnits = (mm: number) => Math.round(mm * PLT_UNITS_PER_MM)
+
+type Point = { x: number; y: number }
+type Placement = { x: number; y: number; width: number; height: number }
+// SCAL stores each print image and its cut shape as one grouped pair with a shared transform.
+type PrintCutPair = { id: number; print: Placement; cut: Placement }
+type CutPath = { points: Point[] }
+type RegistrationLine = { x1: number; y1: number; x2: number; y2: number }
+
+function getRegistrationBounds(
+  sheetW: number,
+  sheetH: number,
+  placements: Placement[],
+  reference: 'design' | 'page',
+  sizeMm: number,
+  offsetMm: number,
+): { left: number; top: number; right: number; bottom: number } | null {
+  if (!(sizeMm > 0) || !(offsetMm >= 0)) return null
+  let left = offsetMm
+  let top = offsetMm
+  let right = sheetW - offsetMm
+  let bottom = sheetH - offsetMm
+  if (reference === 'design') {
+    if (!placements.length) return null
+    left = Math.min(...placements.map(item => item.x)) - offsetMm
+    top = Math.min(...placements.map(item => item.y)) - offsetMm
+    right = Math.max(...placements.map(item => item.x + item.width)) + offsetMm
+    bottom = Math.max(...placements.map(item => item.y + item.height)) + offsetMm
+  }
+  if (left < 0 || top < 0 || right > sheetW || bottom > sheetH || right <= left || bottom <= top) return null
+  return { left, top, right, bottom }
+}
+
+function buildRegistrationMarks(sheetW: number, sheetH: number, placements: Placement[], reference: 'design' | 'page', sizeMm: number, offsetMm: number): RegistrationLine[] {
+  const bounds = getRegistrationBounds(sheetW, sheetH, placements, reference, sizeMm, offsetMm)
+  if (!bounds) return []
+  const { left, top, right, bottom } = bounds
+  const marks: RegistrationLine[] = []
+  const addL = (x: number, y: number, horizontal: number, vertical: number) => {
+    marks.push({ x1: x, y1: y, x2: x + horizontal * sizeMm, y2: y })
+    marks.push({ x1: x, y1: y, x2: x, y2: y + vertical * sizeMm })
+  }
+  // Four inward-facing L marks: top-left, top-right, bottom-left, bottom-right.
+  addL(left, top, 1, 1)
+  addL(right, top, -1, 1)
+  addL(left, bottom, 1, -1)
+  addL(right, bottom, -1, -1)
+  return marks
+}
+
+function buildPrintCutPairs(placements: Placement[]): PrintCutPair[] {
+  return placements.map((placement, id) => ({ id, print: placement, cut: placement }))
+}
+
+function buildCutBoundsPlacement(paths: CutPath[]): Placement[] {
+  let left = Infinity
+  let top = Infinity
+  let right = -Infinity
+  let bottom = -Infinity
+  for (const path of paths) {
+    for (const point of path.points) {
+      left = Math.min(left, point.x)
+      top = Math.min(top, point.y)
+      right = Math.max(right, point.x)
+      bottom = Math.max(bottom, point.y)
+    }
+  }
+  if (![left, top, right, bottom].every(Number.isFinite) || right <= left || bottom <= top) return []
+  return [{ x: left, y: top, width: right - left, height: bottom - top }]
+}
+
+function buildPlacements(
+  sheetW: number,
+  sheetH: number,
+  stickerW: number,
+  stickerH: number,
+  gap: number,
+  marginTop: number,
+  marginRight: number,
+  marginBottom: number,
+  marginLeft: number,
+): Placement[] {
+  const placements: Placement[] = []
+  const cols = Math.max(0, Math.floor((sheetW - marginLeft - marginRight + gap) / (stickerW + gap)))
+  const rows = Math.max(0, Math.floor((sheetH - marginTop - marginBottom + gap) / (stickerH + gap)))
+  for (let row = 0; row < rows; row += 1) {
+    for (let col = 0; col < cols; col += 1) {
+      placements.push({
+        x: marginLeft + col * (stickerW + gap),
+        y: marginTop + row * (stickerH + gap),
+        width: stickerW,
+        height: stickerH,
+      })
+    }
+  }
+  return placements
+}
+
+function simplifyLoop(points: Point[]): Point[] {
+  if (points.length < 4) return points
+  const result: Point[] = []
+  for (let i = 0; i < points.length; i += 1) {
+    const previous = points[(i + points.length - 1) % points.length]
+    const current = points[i]
+    const next = points[(i + 1) % points.length]
+    const cross = (current.x - previous.x) * (next.y - current.y) - (current.y - previous.y) * (next.x - current.x)
+    if (Math.abs(cross) > 1e-8) result.push(current)
+  }
+  return result
+}
+
+function extractAlphaContours(canvas: HTMLCanvasElement): Point[][] {
+  const context = canvas.getContext('2d', { willReadFrequently: true })
+  if (!context) throw new Error('Canvas is unavailable for contour detection.')
+  const { data, width, height } = context.getImageData(0, 0, canvas.width, canvas.height)
+  const filled = (x: number, y: number) => x >= 0 && y >= 0 && x < width && y < height && data[(y * width + x) * 4 + 3] >= 16
+  type Edge = { a: Point; b: Point; used: boolean }
+  const edges: Edge[] = []
+  const outgoing = new Map<string, number[]>()
+  const key = (p: Point) => p.x + ',' + p.y
+  const add = (a: Point, b: Point) => {
+    const index = edges.length
+    edges.push({ a, b, used: false })
+    const k = key(a)
+    const list = outgoing.get(k) || []
+    list.push(index)
+    outgoing.set(k, list)
+  }
+  for (let y = 0; y < height; y += 1) {
+    for (let x = 0; x < width; x += 1) {
+      if (!filled(x, y)) continue
+      if (!filled(x, y - 1)) add({ x, y }, { x: x + 1, y })
+      if (!filled(x + 1, y)) add({ x: x + 1, y }, { x: x + 1, y: y + 1 })
+      if (!filled(x, y + 1)) add({ x: x + 1, y: y + 1 }, { x, y: y + 1 })
+      if (!filled(x - 1, y)) add({ x, y: y + 1 }, { x, y })
+    }
+  }
+  const loops: Point[][] = []
+  for (let startIndex = 0; startIndex < edges.length; startIndex += 1) {
+    if (edges[startIndex].used) continue
+    const loop: Point[] = []
+    let index = startIndex
+    let guard = 0
+    while (!edges[index].used && guard <= edges.length + 1) {
+      const edge = edges[index]
+      edge.used = true
+      loop.push(edge.a)
+      const candidates = (outgoing.get(key(edge.b)) || []).filter(candidate => !edges[candidate].used)
+      if (!candidates.length) break
+      const dx = edge.b.x - edge.a.x
+      const dy = edge.b.y - edge.a.y
+      const turnRank = (candidate: number) => {
+        const next = edges[candidate]
+        const ndx = next.b.x - next.a.x
+        const ndy = next.b.y - next.a.y
+        const cross = dx * ndy - dy * ndx
+        const dot = dx * ndx + dy * ndy
+        return cross > 0 ? 0 : dot > 0 ? 1 : cross < 0 ? 2 : 3
+      }
+      candidates.sort((a, b) => turnRank(a) - turnRank(b))
+      index = candidates[0]
+      guard += 1
+      if (key(edges[index].a) === key(loop[0]) && edges[index].used) break
+    }
+    const clean = simplifyLoop(loop)
+    if (clean.length >= 3) loops.push(clean)
+  }
+  return loops
+}
+
+function polygonArea(points: Point[]): number {
+  return points.reduce((sum, point, index) => {
+    const next = points[(index + 1) % points.length]
+    return sum + point.x * next.y - next.x * point.y
+  }, 0) / 2
+}
+
+function offsetPolygon(points: Point[], distance: number): Point[] {
+  if (Math.abs(distance) < 1e-6) return points
+  const result: Point[] = []
+  for (let i = 0; i < points.length; i += 1) {
+    const previous = points[(i + points.length - 1) % points.length]
+    const current = points[i]
+    const next = points[(i + 1) % points.length]
+    const d1 = { x: current.x - previous.x, y: current.y - previous.y }
+    const d2 = { x: next.x - current.x, y: next.y - current.y }
+    const l1 = Math.hypot(d1.x, d1.y)
+    const l2 = Math.hypot(d2.x, d2.y)
+    if (!l1 || !l2) continue
+    const n1 = { x: d1.y / l1, y: -d1.x / l1 }
+    const n2 = { x: d2.y / l2, y: -d2.x / l2 }
+    const p1 = { x: current.x + n1.x * distance, y: current.y + n1.y * distance }
+    const p2 = { x: current.x + n2.x * distance, y: current.y + n2.y * distance }
+    const cross = d1.x * d2.y - d1.y * d2.x
+    if (Math.abs(cross) < 1e-8) {
+      result.push({ x: (p1.x + p2.x) / 2, y: (p1.y + p2.y) / 2 })
+      continue
+    }
+    const t = ((p2.x - p1.x) * d2.y - (p2.y - p1.y) * d2.x) / cross
+    const intersection = { x: p1.x + d1.x * t, y: p1.y + d1.y * t }
+    const miter = Math.hypot(intersection.x - current.x, intersection.y - current.y)
+    if (miter <= Math.abs(distance) * 8 + 0.01) result.push(intersection)
+    else result.push(p1, p2)
+  }
+  return result.length >= 3 ? result : points
+}
+
+function buildCutPaths(contours: Point[][], pairs: PrintCutPair[], offsetMm: number, scaleX: number, scaleY: number, offsetX: number, offsetY: number, sourceWidthPx: number, sourceHeightPx: number): CutPath[] {
+  const paths: CutPath[] = []
+  for (const pair of pairs) {
+    const placement = pair.cut
+    for (const contour of contours) {
+      const localMm = contour.map(point => ({ x: point.x / sourceWidthPx * placement.width, y: point.y / sourceHeightPx * placement.height }))
+      const adjusted = offsetPolygon(localMm, offsetMm)
+      const points = adjusted.map(point => ({
+        x: placement.x + placement.width / 2 + (point.x - placement.width / 2) * scaleX + offsetX,
+        y: placement.y + placement.height / 2 + (point.y - placement.height / 2) * scaleY + offsetY,
+      }))
+      if (points.length >= 3 && Math.abs(polygonArea(points)) > 0.01) paths.push({ points })
+    }
+  }
+  return paths
+}
+
+function buildScalPlt(
+  paths: CutPath[],
+  sheetW: number,
+  sheetH: number,
+): string {
+  // Skycut/SCAL uses the full page as the PLT coordinate system. TB25 is the
+  // page size, not the registration-mark bounding box. Coordinates are
+  // absolute page coordinates with the PLT Y axis measured from the bottom.
+  const width = mmToPltUnits(sheetW)
+  const height = mmToPltUnits(sheetH)
+  const commands = ['IN;', `TB25,${width},${height};`, 'CT1;', 'PA;', 'P0;']
+  for (const path of paths) {
+    if (path.points.length < 3) continue
+    const first = path.points[0]
+    const x = mmToPltUnits(first.x)
+    const y = mmToPltUnits(sheetH - first.y)
+    commands.push(`U${x},${y};`)
+    for (const point of path.points.slice(1)) {
+      commands.push(`D${mmToPltUnits(point.x)},${mmToPltUnits(sheetH - point.y)};`)
+    }
+    commands.push(`D${x},${y};`)
+  }
+  commands.push('U0,0;', '@;', '@;')
+  return commands.join('')
+}
+
+export function SkycutCameraCut({ onClose }: { onClose: () => void }) {
+  const [file, setFile] = useState<File | null>(null)
+  const [imageUrl, setImageUrl] = useState('')
+  const [paper, setPaper] = useState<PaperKey>('a4')
+  const [stickerWidth, setStickerWidth] = useState('40')
+  const [stickerHeight, setStickerHeight] = useState('40')
+  const [gap, setGap] = useState('3')
+  const [marginTop, setMarginTop] = useState('20')
+  const [marginRight, setMarginRight] = useState('20')
+  const [marginBottom, setMarginBottom] = useState('20')
+  const [marginLeft, setMarginLeft] = useState('20')
+  const [contourOffset, setContourOffset] = useState('0.5')
+  const [kissCutEnabled, setKissCutEnabled] = useState(true)
+  const [dieCutEnabled, setDieCutEnabled] = useState(false)
+  const [previewMode, setPreviewMode] = useState<'print' | 'cut'>('print')
+  const [showArtwork, setShowArtwork] = useState(true)
+  const [showOutline, setShowOutline] = useState(true)
+  const [showRegistrationMarks, setShowRegistrationMarks] = useState(true)
+  const [registrationMarksEnabled, setRegistrationMarksEnabled] = useState(true)
+  const [registrationMarkSize, setRegistrationMarkSize] = useState('15')
+  const [registrationMarkThickness, setRegistrationMarkThickness] = useState('1')
+  const [registrationMarkOffset, setRegistrationMarkOffset] = useState('5')
+  const [registrationMarkReference, setRegistrationMarkReference] = useState<'design' | 'page'>('design')
+  const [showKissCut, setShowKissCut] = useState(true)
+  const [showDieCut, setShowDieCut] = useState(true)
+  const [scaleX, setScaleX] = useState('100')
+  const [scaleY, setScaleY] = useState('100')
+  const [offsetX, setOffsetX] = useState('0')
+  const [offsetY, setOffsetY] = useState('0')
+  const [contours, setContours] = useState<Point[][]>([])
+  const [contourError, setContourError] = useState('')
+  const [status, setStatus] = useState('Import an image to begin.')
+  const [busy, setBusy] = useState(false)
+  const [previewStarted, setPreviewStarted] = useState(false)
+  const [previewPlaying, setPreviewPlaying] = useState(false)
+  const [previewRun, setPreviewRun] = useState(0)
+
+  const dimensions = PAPERS[paper]
+  const w = Number(stickerWidth)
+  const h = Number(stickerHeight)
+  const g = Number(gap)
+  const mTop = Number(marginTop)
+  const mRight = Number(marginRight)
+  const mBottom = Number(marginBottom)
+  const mLeft = Number(marginLeft)
+  const border = Number(contourOffset)
+  const sx = Number(scaleX) / 100
+  const sy = Number(scaleY) / 100
+  const ox = Number(offsetX)
+  const oy = Number(offsetY)
+  const markSize = Number(registrationMarkSize)
+  const markThickness = Number(registrationMarkThickness)
+  const markOffset = Number(registrationMarkOffset)
+  const valid = [w, h, g, mTop, mRight, mBottom, mLeft, border, sx, sy, ox, oy].every(Number.isFinite) && w > 0 && h > 0 && g >= 0 && mTop >= 0 && mRight >= 0 && mBottom >= 0 && mLeft >= 0 && sx > 0 && sy > 0
+  const placements = useMemo(() => valid ? buildPlacements(dimensions.width, dimensions.height, w, h, g, mTop, mRight, mBottom, mLeft) : [], [dimensions, w, h, g, mTop, mRight, mBottom, mLeft, valid])
+  const printCutPairs = useMemo(() => buildPrintCutPairs(placements), [placements])
+  const contourCanvasWidth = px(w)
+  const contourCanvasHeight = px(h)
+  const outlinePaths = useMemo(() => contours.length && valid ? buildCutPaths(contours, printCutPairs, 0, sx, sy, ox, oy, contourCanvasWidth, contourCanvasHeight) : [], [contours, printCutPairs, sx, sy, ox, oy, contourCanvasWidth, contourCanvasHeight, valid])
+  const kissCutPaths = useMemo(() => contours.length && valid ? buildCutPaths(contours, printCutPairs, border, sx, sy, ox, oy, contourCanvasWidth, contourCanvasHeight) : [], [contours, printCutPairs, border, sx, sy, ox, oy, contourCanvasWidth, contourCanvasHeight, valid])
+  const dieCutPaths = useMemo(() => contours.length && valid ? buildCutPaths(contours, printCutPairs, border, sx, sy, ox, oy, contourCanvasWidth, contourCanvasHeight) : [], [contours, printCutPairs, border, sx, sy, ox, oy, contourCanvasWidth, contourCanvasHeight, valid])
+  const activeCutPaths = useMemo(() => [
+    ...(kissCutEnabled ? kissCutPaths : []),
+    ...(dieCutEnabled ? dieCutPaths : []),
+  ], [kissCutEnabled, kissCutPaths, dieCutEnabled, dieCutPaths])
+  const registrationPlacements = useMemo(() => {
+    const cutBounds = buildCutBoundsPlacement(activeCutPaths)
+    return cutBounds.length ? cutBounds : placements
+  }, [activeCutPaths, placements])
+  const registrationLines = useMemo(() => {
+    const markSettingsValid = valid && Number.isFinite(markSize) && markSize > 0 && Number.isFinite(markThickness) && markThickness >= 0.75 && Number.isFinite(markOffset) && markOffset >= 0
+    return markSettingsValid
+      ? buildRegistrationMarks(dimensions.width, dimensions.height, registrationPlacements, registrationMarkReference, markSize, markOffset)
+      : []
+  }, [dimensions, registrationPlacements, registrationMarkReference, markSize, markThickness, markOffset, valid])
+  const previewScale = Math.min(420 / dimensions.width, 520 / dimensions.height)
+  const sheetStyle = { width: dimensions.width * previewScale, height: dimensions.height * previewScale }
+
+  const handleFile = (selected: File | undefined) => {
+    if (!selected) return
+    if (imageUrl) URL.revokeObjectURL(imageUrl)
+    const url = URL.createObjectURL(selected)
+    setFile(selected)
+    setImageUrl(url)
+    setContours([])
+    setContourError('')
+    setStatus(`Loaded ${selected.name}`)
+  }
+
+  const loadCanvas = useCallback(async () => {
+    if (!imageUrl) throw new Error('Import an image first.')
+    const image = new Image()
+    image.src = imageUrl
+    await image.decode()
+    const canvas = document.createElement('canvas')
+    canvas.width = px(w)
+    canvas.height = px(h)
+    const context = canvas.getContext('2d')
+    if (!context) throw new Error('Canvas is unavailable.')
+    const scale = Math.min(canvas.width / image.naturalWidth, canvas.height / image.naturalHeight)
+    const drawW = image.naturalWidth * scale
+    const drawH = image.naturalHeight * scale
+    context.drawImage(image, (canvas.width - drawW) / 2, (canvas.height - drawH) / 2, drawW, drawH)
+    return canvas
+  }, [imageUrl, w, h])
+
+  useEffect(() => {
+    let cancelled = false
+    if (!imageUrl || !valid) {
+      setContours([])
+      setContourError('')
+      return
+    }
+    setContours([])
+    setContourError('')
+    loadCanvas().then(canvas => {
+      const detected = extractAlphaContours(canvas)
+      if (!detected.length) throw new Error('No visible artwork pixels were found.')
+      if (!cancelled) setContours(detected)
+    }).catch(error => {
+      if (!cancelled) setContourError(error instanceof Error ? error.message : String(error))
+    })
+    return () => { cancelled = true }
+  }, [imageUrl, loadCanvas, valid])
+
+  const togglePlaybackPreview = () => {
+    if (!previewStarted) {
+      setPreviewRun(run => run + 1)
+      setPreviewStarted(true)
+    }
+    setPreviewPlaying(playing => !playing)
+  }
+
+  const restartPlaybackPreview = () => {
+    setPreviewRun(run => run + 1)
+    setPreviewStarted(true)
+    setPreviewPlaying(true)
+  }
+
+  const buildPrintPage = async () => {
+    if (!valid || !placements.length) throw new Error('The sticker size and sheet settings do not fit any stickers on this page.')
+    const stickerCanvas = await loadCanvas()
+    const blob = await new Promise<Blob | null>(resolve => stickerCanvas.toBlob(resolve, 'image/png'))
+    if (!blob) throw new Error('Could not encode the sticker image.')
+    const buffer = await blob.arrayBuffer()
+    const sheetWidth = px(dimensions.width)
+    const sheetHeight = px(dimensions.height)
+    const images = printCutPairs.map(pair => pair.print).map(p => ({ buffer, x: px(p.x), y: px(p.y), width: px(p.width), height: px(p.height) }))
+    const lines: Array<{ x1: number; y1: number; x2: number; y2: number; width: number; color?: string; lineCap?: 'square' }> = []
+    // Print PDF keeps cut paths separate; it contains artwork and four Skycut-style L registration marks.
+    if (registrationMarksEnabled && showRegistrationMarks) {
+      for (const line of registrationLines) {
+        lines.push({ x1: px(line.x1), y1: px(line.y1), x2: px(line.x2), y2: px(line.y2), width: Math.max(1, px(markThickness)), color: '#000000', lineCap: 'square' })
+      }
+    }
+
+    return { width: sheetWidth, height: sheetHeight, images, lines }
+  }
+
+  const exportPdf = async () => {
+    setBusy(true)
+    try {
+      const page = await buildPrintPage()
+      const result = await getBridge()?.saveExport?.({ mime: 'image/jpeg', defaultName: 'Skycut-Print-Sheet.pdf', format: 'pdf', dpi: DPI, pdfPages: [page] })
+      if (!result?.ok && !result?.canceled) throw new Error(result?.error || 'PDF export is unavailable.')
+      setStatus(result.canceled ? 'PDF export cancelled.' : `Print PDF saved. ${placements.length} stickers.`)
+    } catch (error) {
+      setStatus(error instanceof Error ? error.message : String(error))
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  const exportPlt = async () => {
+    setBusy(true)
+    try {
+      if (!valid || !placements.length) throw new Error('The sticker size and sheet settings do not fit any stickers on this page.')
+      const stickerCanvas = await loadCanvas()
+      const exportContours = extractAlphaContours(stickerCanvas)
+      const exportPairs = buildPrintCutPairs(placements)
+      const exportKissPaths = kissCutEnabled ? buildCutPaths(exportContours, exportPairs, border, sx, sy, ox, oy, stickerCanvas.width, stickerCanvas.height) : []
+      const exportDiePaths = dieCutEnabled ? buildCutPaths(exportContours, exportPairs, border, sx, sy, ox, oy, stickerCanvas.width, stickerCanvas.height) : []
+      if (!exportKissPaths.length && !exportDiePaths.length) throw new Error('Enable at least one cut layer and ensure valid contour paths are detected.')
+      // Keep PLT cut coordinates in the same physical page coordinate system as the print PDF and registration marks.
+      const content = buildScalPlt([...exportKissPaths, ...exportDiePaths], dimensions.width, dimensions.height)
+      const encoded = new TextEncoder().encode(content)
+      const bytes = encoded.buffer.slice(encoded.byteOffset, encoded.byteOffset + encoded.byteLength) as ArrayBuffer
+      const defaultName = kissCutEnabled && dieCutEnabled ? 'Skycut-Cut-Paths.plt' : kissCutEnabled ? 'Skycut-Kiss-Cut.plt' : 'Skycut-Die-Cut.plt'
+      const result = await getBridge()?.saveBinaryFile?.({ bytes, defaultName, extension: 'plt', filterName: 'Skycut PLT Plotter File' })
+      if (!result?.ok && !result?.canceled) throw new Error(result?.error || 'PLT export is unavailable.')
+      setStatus(result.canceled ? 'PLT export cancelled.' : `PLT cutting paths saved. Kiss: ${exportKissPaths.length}, Die: ${exportDiePaths.length}.`)
+    } catch (error) {
+      setStatus(error instanceof Error ? error.message : String(error))
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  return (
+    <div className="skycut-studio">
+      <header className="skycut-header">
+        <div><strong>Skycut Camera Cut · Test Module</strong><small>Software contour / PDF / HPGL prototype</small></div>
+        <button onClick={onClose}>Close</button>
+      </header>
+      <div className="skycut-layout">
+        <aside className="skycut-controls">
+          <label className="skycut-file">Sticker artwork<input type="file" accept="image/png,image/jpeg,image/webp" onChange={event => handleFile(event.target.files?.[0])} /></label>
+          {file && <small>{file.name}</small>}
+          <label>Paper<select value={paper} onChange={event => setPaper(event.target.value as PaperKey)}><option value="a4">A4</option><option value="a3">A3</option><option value="4x6">4 × 6 inch</option><option value="12x18">12 × 18 inch</option><option value="13x19">13 × 19 inch</option></select></label>
+          <label>Preview mode<select value={previewMode} onChange={event => setPreviewMode(event.target.value as 'print' | 'cut')}><option value="print">Print Preview</option><option value="cut">Cut Preview</option></select></label>
+          <div className="skycut-layer-panel">
+            <strong>Layer visibility</strong>
+            <label><input type="checkbox" checked={showArtwork} onChange={event => setShowArtwork(event.target.checked)} /> Artwork</label>
+            <label><input type="checkbox" checked={showOutline} onChange={event => setShowOutline(event.target.checked)} /> Detected outline</label>
+            <label><input type="checkbox" checked={showRegistrationMarks} onChange={event => setShowRegistrationMarks(event.target.checked)} /> Registration marks</label>
+            <label><input type="checkbox" checked={showKissCut} onChange={event => setShowKissCut(event.target.checked)} /> Show Kiss Cut path</label>
+            <label><input type="checkbox" checked={showDieCut} onChange={event => setShowDieCut(event.target.checked)} /> Show Die Cut path</label>
+          </div>
+          <div className="skycut-layer-panel">
+            <strong>Skycut C24 registration marks</strong>
+            <label><input type="checkbox" checked={registrationMarksEnabled} onChange={event => setRegistrationMarksEnabled(event.target.checked)} /> Enable registration marks on this page</label>
+            <label>Mark reference<select value={registrationMarkReference} onChange={event => setRegistrationMarkReference(event.target.value as 'design' | 'page')}><option value="design">Offset around cut paths</option><option value="page">Inset from paper/page bounds</option></select></label>
+            <label>Mark size (mm)<input type="number" min="5" max="30" step="0.5" value={registrationMarkSize} onChange={event => setRegistrationMarkSize(event.target.value)} /></label>
+            <label>Mark thickness (mm)<input type="number" min="0.75" step="0.05" value={registrationMarkThickness} onChange={event => setRegistrationMarkThickness(event.target.value)} /></label>
+            <label>Mark offset / inset (mm)<input type="number" min="0" step="0.5" value={registrationMarkOffset} onChange={event => setRegistrationMarkOffset(event.target.value)} /></label>
+          </div>
+          <div className="skycut-layer-panel">
+            <strong>Cut operations</strong>
+            <label><input type="checkbox" checked={kissCutEnabled} onChange={event => setKissCutEnabled(event.target.checked)} /> Enable Kiss Cut</label>
+            <label><input type="checkbox" checked={dieCutEnabled} onChange={event => setDieCutEnabled(event.target.checked)} /> Enable Die Cut</label>
+          </div>
+          <div className="skycut-fields">
+            <label>Sticker width (mm)<input type="number" min="1" step="0.5" value={stickerWidth} onChange={event => setStickerWidth(event.target.value)} /></label>
+            <label>Sticker height (mm)<input type="number" min="1" step="0.5" value={stickerHeight} onChange={event => setStickerHeight(event.target.value)} /></label>
+            <label>Gap (mm)<input type="number" min="0" step="0.5" value={gap} onChange={event => setGap(event.target.value)} /></label>
+            <label>Top margin (mm)<input type="number" min="0" step="0.5" value={marginTop} onChange={event => setMarginTop(event.target.value)} /></label>
+            <label>Right margin (mm)<input type="number" min="0" step="0.5" value={marginRight} onChange={event => setMarginRight(event.target.value)} /></label>
+            <label>Bottom margin (mm)<input type="number" min="0" step="0.5" value={marginBottom} onChange={event => setMarginBottom(event.target.value)} /></label>
+            <label>Left margin (mm)<input type="number" min="0" step="0.5" value={marginLeft} onChange={event => setMarginLeft(event.target.value)} /></label>
+            <label>Cut offset (mm)<input type="number" step="0.1" value={contourOffset} onChange={event => setContourOffset(event.target.value)} /></label>
+            <label>X scale (%)<input type="number" min="1" step="0.1" value={scaleX} onChange={event => setScaleX(event.target.value)} /></label>
+            <label>Y scale (%)<input type="number" min="1" step="0.1" value={scaleY} onChange={event => setScaleY(event.target.value)} /></label>
+            <label>X cut offset (mm)<input type="number" step="0.1" value={offsetX} onChange={event => setOffsetX(event.target.value)} /></label>
+            <label>Y cut offset (mm)<input type="number" step="0.1" value={offsetY} onChange={event => setOffsetY(event.target.value)} /></label>
+          </div>
+          <p className="skycut-count">Fits on sheet: <b>{placements.length}</b></p>
+          <button disabled={!file || busy || !valid || !placements.length || !!contourError || !contours.length} onClick={exportPdf}>Export print PDF</button>
+          <button disabled={!file || busy || !valid || !placements.length || !!contourError || !contours.length || (!kissCutEnabled && !dieCutEnabled)} onClick={exportPlt}>Export cut PLT</button>
+          <p className="skycut-status">{contourError || status}</p>
+          <p className="skycut-warning">Alpha-transparent artwork is cut around its visible pixels, including enclosed transparent areas. Opaque JPGs produce a rectangular outline. Positive contour offset expands the path; negative offset insets it. X/Y scale is applied around each sticker centre, and X/Y offsets shift the cut only. Print PDF contains artwork and four inward-facing L registration marks. The C24 manual specifies four corner marks, 15 mm default size, 1 mm thickness and a 0.75 mm minimum; the default 40 mm A4 layout uses 15 mm marks, 1 mm thickness, a 5 mm offset and 20 mm sheet margins; this preserves 24 stickers and places the marks 15 mm from the paper edge. Mark size and offset remain adjustable. Design-reference marks follow the actual enabled cut-path bounds; mark size and offset are independent settings. Page-bound marks use the paper dimensions; the app does not yet read a printer driver's printable-area bounds. Cut Preview displays independent Kiss Cut and Die Cut paths. PLT uses the SCAL command structure (TB25, CT1, PA, P0, U/D, @) and 1041 units/inch, matching the newer A4 reference header (8607 × 12172) and the SCUT6 mat_f value; the older v2 PLT reference uses 600 units/inch. The print Y coordinates are inverted for PLT. Both enabled cut layers are combined into one single-tool PLT; enable only one layer to export it separately, and the filename identifies Kiss or Die. Separate blade-force/depth commands are not encoded. Camera recognition and physical cutting still require a controlled C24 test.</p>
+        </aside>
+        <section className="skycut-preview-area">
+          <div className="skycut-sheet" style={sheetStyle}>
+            {imageUrl && showArtwork && printCutPairs.map(pair => { const p = pair.print; return <div key={pair.id} className="skycut-sticker" style={{ left: p.x / dimensions.width * sheetStyle.width, top: p.y / dimensions.height * sheetStyle.height, width: p.width / dimensions.width * sheetStyle.width, height: p.height / dimensions.height * sheetStyle.height, backgroundImage: 'url("' + imageUrl + '")', backgroundSize: 'contain', backgroundPosition: 'center', backgroundColor: 'transparent' }} /> })}
+            {imageUrl && previewMode === 'cut' && <svg className="skycut-cut-overlay" viewBox={'0 0 ' + dimensions.width + ' ' + dimensions.height} preserveAspectRatio="none">
+              {showOutline && outlinePaths.map((path, index) => <polygon key={'outline-' + index} points={path.points.map(point => point.x + ',' + point.y).join(' ')} fill="none" stroke="#64748b" strokeWidth="0.16" strokeDasharray="0.7 0.5" vectorEffect="non-scaling-stroke" />)}
+              {showKissCut && kissCutPaths.map((path, index) => <polygon key={'kiss-' + index} points={path.points.map(point => point.x + ',' + point.y).join(' ')} fill="none" stroke="#ff0000" strokeWidth="0.6" vectorEffect="non-scaling-stroke" />)}
+              {showDieCut && dieCutPaths.map((path, index) => <polygon key={'die-' + index} points={path.points.map(point => point.x + ',' + point.y).join(' ')} fill="none" stroke="#2563eb" strokeWidth="0.2" vectorEffect="non-scaling-stroke" />)}
+            </svg>}
+            {imageUrl && registrationMarksEnabled && showRegistrationMarks && <svg className="skycut-registration-overlay" viewBox={'0 0 ' + dimensions.width + ' ' + dimensions.height} preserveAspectRatio="none">{registrationLines.map((line, index) => <line key={'reg-' + index} x1={line.x1} y1={line.y1} x2={line.x2} y2={line.y2} stroke="#000000" strokeWidth={markThickness} strokeLinecap="square" />)}</svg>}
+          </div>
+          {previewStarted && <div key={previewRun} className={`skycut-playback-overlay ${previewPlaying ? 'is-playing' : 'is-paused'}`}>
+            <div className="skycut-scan-beam" />
+            <svg className="skycut-playback-paths" viewBox={`0 0 ${dimensions.width} ${dimensions.height}`} preserveAspectRatio="none">
+              {kissCutEnabled && kissCutPaths.map((path, index) => <polyline key={`play-kiss-${index}`} points={path.points.map(point => point.x + ',' + point.y).join(' ') + ' ' + path.points[0].x + ',' + path.points[0].y} fill="none" stroke="#ff2020" strokeWidth="0.55" pathLength="1" strokeDasharray="1" strokeDashoffset="1" className="skycut-playback-cut-line" style={{ animationDelay: `${2.6 + index * 0.12}s` }} />)}
+              {dieCutEnabled && dieCutPaths.map((path, index) => <polyline key={`play-die-${index}`} points={path.points.map(point => point.x + ',' + point.y).join(' ') + ' ' + path.points[0].x + ',' + path.points[0].y} fill="none" stroke="#2563eb" strokeWidth="0.55" pathLength="1" strokeDasharray="1" strokeDashoffset="1" className="skycut-playback-cut-line" style={{ animationDelay: `${2.6 + (kissCutPaths.length + index) * 0.12}s` }} />)}
+            </svg>
+          </div>}
+          <div className="skycut-playback-controls">
+            <button disabled={!file || !valid || !placements.length || !activeCutPaths.length} onClick={togglePlaybackPreview}>{previewPlaying ? 'Pause preview' : previewStarted ? 'Resume preview' : 'Play scan & cut preview'}</button>
+            <button disabled={!file || !valid || !placements.length || !activeCutPaths.length} onClick={restartPlaybackPreview}>Restart</button>
+            <small>Simulated registration scan followed by the cutting path; this does not control the physical cutter.</small>
+          </div>
+          <small>{dimensions.label} · {placements.length} copies · {contours.length} artwork contours · {kissCutPaths.length} kiss paths · {dieCutPaths.length} die paths · {registrationLines.length / 2} registration marks · 300 DPI</small>
+        </section>
+      </div>
+    </div>
+  )
+}

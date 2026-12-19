@@ -1,5 +1,5 @@
 import { app, BrowserWindow, dialog, ipcMain, Menu, protocol, net, session, shell, type MenuItemConstructorOptions } from 'electron'
-import { PDFDocument, degrees, rgb } from 'pdf-lib'
+import { PDFDocument, degrees, rgb, LineCapStyle } from 'pdf-lib'
 import { execFile, spawn, spawnSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
 import fs from 'node:fs'
@@ -39,7 +39,7 @@ type PdfExportPage = {
   width: number
   height: number
   images: Array<{ buffer: ArrayBuffer; x: number; y: number; width: number; height: number; rotationDeg?: number }>
-  lines: Array<{ x1: number; y1: number; x2: number; y2: number; width: number; color?: string; dashArray?: number[] }>
+  lines: Array<{ x1: number; y1: number; x2: number; y2: number; width: number; color?: string; dashArray?: number[]; lineCap?: 'square' }>
   vectors?: Array<{ path: string; fill: string | null; stroke: string | null; strokeWidth: number; dashArray?: number[] }>
   text?: Array<{ text: string; x: number; y: number; fontSize: number; color: string; rotationDeg: number; centerX: number; centerY: number }>
 }
@@ -640,7 +640,32 @@ ipcMain.handle('save-export', async (_event, payload: SaveExportPayload) => {
               thickness: line.width * pointsPerPixel,
               color: pdfColorFromHex(line.color),
               dashArray: line.dashArray?.map((value) => value * pointsPerPixel),
+              ...(line.lineCap === 'square' ? { lineCap: LineCapStyle.ProjectingSquare } : {}),
             })
+          }
+
+          // Fill shared endpoints on Skycut L registration marks so PDF rasterizers
+          // cannot leave a hairline gap between the perpendicular stroke segments.
+          const squareCapLines = pageData.lines.filter((line) => line.lineCap === 'square')
+          for (let i = 0; i < squareCapLines.length; i++) {
+            const line = squareCapLines[i]
+            for (let j = i + 1; j < squareCapLines.length; j++) {
+              const other = squareCapLines[j]
+              const sharedPoint =
+                (line.x1 === other.x1 && line.y1 === other.y1) ? { x: line.x1, y: line.y1 } :
+                (line.x1 === other.x2 && line.y1 === other.y2) ? { x: line.x1, y: line.y1 } :
+                (line.x2 === other.x1 && line.y2 === other.y1) ? { x: line.x2, y: line.y2 } :
+                (line.x2 === other.x2 && line.y2 === other.y2) ? { x: line.x2, y: line.y2 } : null
+              if (!sharedPoint) continue
+              const size = Math.max(line.width, other.width) * pointsPerPixel
+              page.drawRectangle({
+                x: sharedPoint.x * pointsPerPixel - size / 2,
+                y: pageHeight - sharedPoint.y * pointsPerPixel - size / 2,
+                width: size,
+                height: size,
+                color: pdfColorFromHex(line.color),
+              })
+            }
           }
           for (const vector of pageData.vectors ?? []) {
             page.drawSvgPath(vector.path, {
@@ -1997,6 +2022,29 @@ function createPrintPreviewHtml(payload: PrintPreviewPayload): string {
 </body>
 </html>`
 }
+
+ipcMain.handle('save-binary-file', async (_event, payload: { bytes: ArrayBuffer; defaultName: string; extension: 'plt'; filterName: string }) => {
+  try {
+    if (!payload || !(payload.bytes instanceof ArrayBuffer) || payload.bytes.byteLength < 1 || payload.bytes.byteLength > 100 * 1024 * 1024 || payload.extension !== 'plt') {
+      return { ok: false, error: 'The plotter file data is invalid or too large.' }
+    }
+    const safeName = typeof payload.defaultName === 'string' && payload.defaultName.trim()
+      ? payload.defaultName.replace(/[<>:"/\\|?*]/g, '_')
+      : 'Skycut-Cut-Paths.plt'
+    const defaultName = safeName.toLowerCase().endsWith('.plt') ? safeName : safeName + '.plt'
+    const { canceled, filePath } = await dialog.showSaveDialog({
+      title: 'Export Skycut PLT cutting file',
+      defaultPath: defaultName,
+      filters: [{ name: payload.filterName || 'PLT Plotter File', extensions: ['plt'] }],
+    })
+    if (canceled || !filePath) return { ok: false, canceled: true }
+    const normalizedPath = filePath.toLowerCase().endsWith('.plt') ? filePath : filePath + '.plt'
+    await fs.promises.writeFile(normalizedPath, Buffer.from(payload.bytes))
+    return { ok: true, filePath: normalizedPath }
+  } catch (error) {
+    return { ok: false, error: error instanceof Error ? error.message : 'Unable to save the plotter file.' }
+  }
+})
 
 ipcMain.handle('save-booklet-pdf', async (_event, payload: { bytes: ArrayBuffer; defaultName: string; openAfterSave: boolean; additionalFiles?: Array<{ fileName: string; bytes: ArrayBuffer }> }) => {
   try {
