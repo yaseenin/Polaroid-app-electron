@@ -657,11 +657,12 @@ ipcMain.handle('save-export', async (_event, payload: SaveExportPayload) => {
                 (line.x2 === other.x1 && line.y2 === other.y1) ? { x: line.x2, y: line.y2 } :
                 (line.x2 === other.x2 && line.y2 === other.y2) ? { x: line.x2, y: line.y2 } : null
               if (!sharedPoint) continue
-              const size = Math.max(line.width, other.width) * pointsPerPixel * 1.5
-              page.drawCircle({
-                x: sharedPoint.x * pointsPerPixel,
-                y: pageHeight - sharedPoint.y * pointsPerPixel,
-                size: size / 2,
+              const size = Math.max(line.width, other.width) * pointsPerPixel
+              page.drawRectangle({
+                x: sharedPoint.x * pointsPerPixel - size / 2,
+                y: pageHeight - sharedPoint.y * pointsPerPixel - size / 2,
+                width: size,
+                height: size,
                 color: pdfColorFromHex(line.color),
               })
             }
