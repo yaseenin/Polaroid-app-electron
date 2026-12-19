@@ -272,10 +272,10 @@ export function SkycutCameraCut({ onClose }: { onClose: () => void }) {
   const [stickerWidth, setStickerWidth] = useState('40')
   const [stickerHeight, setStickerHeight] = useState('40')
   const [gap, setGap] = useState('3')
-  const [marginTop, setMarginTop] = useState('8')
-  const [marginRight, setMarginRight] = useState('8')
-  const [marginBottom, setMarginBottom] = useState('8')
-  const [marginLeft, setMarginLeft] = useState('8')
+  const [marginTop, setMarginTop] = useState('20')
+  const [marginRight, setMarginRight] = useState('20')
+  const [marginBottom, setMarginBottom] = useState('20')
+  const [marginLeft, setMarginLeft] = useState('20')
   const [contourOffset, setContourOffset] = useState('0.5')
   const [dieCutOffset, setDieCutOffset] = useState('2')
   const [kissCutEnabled, setKissCutEnabled] = useState(true)
@@ -285,9 +285,9 @@ export function SkycutCameraCut({ onClose }: { onClose: () => void }) {
   const [showOutline, setShowOutline] = useState(true)
   const [showRegistrationMarks, setShowRegistrationMarks] = useState(true)
   const [registrationMarksEnabled, setRegistrationMarksEnabled] = useState(true)
-  const [registrationMarkSize, setRegistrationMarkSize] = useState('5')
+  const [registrationMarkSize, setRegistrationMarkSize] = useState('15')
   const [registrationMarkThickness, setRegistrationMarkThickness] = useState('1')
-  const [registrationMarkOffset, setRegistrationMarkOffset] = useState('5')
+  const [registrationMarkOffset, setRegistrationMarkOffset] = useState('15')
   const [registrationMarkReference, setRegistrationMarkReference] = useState<'design' | 'page'>('design')
   const [showKissCut, setShowKissCut] = useState(true)
   const [showDieCut, setShowDieCut] = useState(true)
@@ -502,7 +502,7 @@ export function SkycutCameraCut({ onClose }: { onClose: () => void }) {
           <button disabled={!file || busy || !valid || !placements.length || !!contourError || !contours.length || (!kissCutEnabled && !dieCutEnabled)} onClick={exportPlt}>Export cut PLT</button>
           {registrationMarkReference === 'design' && markSize > markOffset ? <p className="skycut-status">For design-based marks, mark size must not exceed the offset to keep the L marks clear of the cut artwork.</p> : null}
           <p className="skycut-status">{contourError || status}</p>
-          <p className="skycut-warning">Alpha-transparent artwork is cut around its visible pixels, including enclosed transparent areas. Opaque JPGs produce a rectangular outline. Positive contour offset expands the path; negative offset insets it. X/Y scale is applied around each sticker centre, and X/Y offsets shift the cut only. Print PDF contains artwork and four inward-facing L registration marks. The C24 manual specifies four corner marks, 15 mm default size, 1 mm thickness and a 0.75 mm minimum; this dense sticker layout starts with 5 mm marks and a 5 mm offset. Design-reference marks follow the actual enabled cut-path bounds, and their size cannot exceed their offset. Page-bound marks use the paper dimensions; the app does not yet read a printer driver's printable-area bounds. Cut Preview displays independent Kiss Cut and Die Cut paths. PLT uses the SCAL command structure (TB25, CT1, PA, P0, U/D, @) and 1041 units/inch, matching the newer A4 reference header (8607 × 12172) and the SCUT6 mat_f value; the older v2 PLT reference uses 600 units/inch. The print Y coordinates are inverted for PLT. Both enabled cut layers are combined into one single-tool PLT; enable only one layer to export it separately, and the filename identifies Kiss or Die. Separate blade-force/depth commands are not encoded. Camera recognition and physical cutting still require a controlled C24 test.</p>
+          <p className="skycut-warning">Alpha-transparent artwork is cut around its visible pixels, including enclosed transparent areas. Opaque JPGs produce a rectangular outline. Positive contour offset expands the path; negative offset insets it. X/Y scale is applied around each sticker centre, and X/Y offsets shift the cut only. Print PDF contains artwork and four inward-facing L registration marks. The C24 manual specifies four corner marks, 15 mm default size, 1 mm thickness and a 0.75 mm minimum; the default 40 mm A4 layout uses 15 mm marks and a 15 mm offset, matching the C24 manual; its 20 mm sheet margins preserve 24 stickers while leaving a 5 mm outer mark margin. Design-reference marks follow the actual enabled cut-path bounds, and their size cannot exceed their offset. Page-bound marks use the paper dimensions; the app does not yet read a printer driver's printable-area bounds. Cut Preview displays independent Kiss Cut and Die Cut paths. PLT uses the SCAL command structure (TB25, CT1, PA, P0, U/D, @) and 1041 units/inch, matching the newer A4 reference header (8607 × 12172) and the SCUT6 mat_f value; the older v2 PLT reference uses 600 units/inch. The print Y coordinates are inverted for PLT. Both enabled cut layers are combined into one single-tool PLT; enable only one layer to export it separately, and the filename identifies Kiss or Die. Separate blade-force/depth commands are not encoded. Camera recognition and physical cutting still require a controlled C24 test.</p>
         </aside>
         <section className="skycut-preview-area">
           <div className="skycut-sheet" style={sheetStyle}>
