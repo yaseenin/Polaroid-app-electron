@@ -11,7 +11,7 @@ const PAPERS: Record<PaperKey, { label: string; width: number; height: number }>
   '13x19': { label: '13 × 19 in', width: 330.2, height: 482.6 },
 }
 const DPI = 300
-// Verified Skycut reference PLTs in this repository use 600 plotter units/inch.
+// Recent C24/SCAL references use 1041 plotter units/inch; the older v2 sample uses 600.
 const PLT_UNITS_PER_INCH = 1041
 const PLT_UNITS_PER_MM = PLT_UNITS_PER_INCH / 25.4
 const px = (mm: number) => Math.round(mm * DPI / 25.4)
@@ -67,6 +67,23 @@ function buildRegistrationMarks(sheetW: number, sheetH: number, placements: Plac
 
 function buildPrintCutPairs(placements: Placement[]): PrintCutPair[] {
   return placements.map((placement, id) => ({ id, print: placement, cut: placement }))
+}
+
+function buildCutBoundsPlacement(paths: CutPath[]): Placement[] {
+  let left = Infinity
+  let top = Infinity
+  let right = -Infinity
+  let bottom = -Infinity
+  for (const path of paths) {
+    for (const point of path.points) {
+      left = Math.min(left, point.x)
+      top = Math.min(top, point.y)
+      right = Math.max(right, point.x)
+      bottom = Math.max(bottom, point.y)
+    }
+  }
+  if (![left, top, right, bottom].every(Number.isFinite) || right <= left || bottom <= top) return []
+  return [{ x: left, y: top, width: right - left, height: bottom - top }]
 }
 
 function buildPlacements(
@@ -268,7 +285,7 @@ export function SkycutCameraCut({ onClose }: { onClose: () => void }) {
   const [showOutline, setShowOutline] = useState(true)
   const [showRegistrationMarks, setShowRegistrationMarks] = useState(true)
   const [registrationMarksEnabled, setRegistrationMarksEnabled] = useState(true)
-  const [registrationMarkSize, setRegistrationMarkSize] = useState('15')
+  const [registrationMarkSize, setRegistrationMarkSize] = useState('5')
   const [registrationMarkThickness, setRegistrationMarkThickness] = useState('1')
   const [registrationMarkOffset, setRegistrationMarkOffset] = useState('5')
   const [registrationMarkReference, setRegistrationMarkReference] = useState<'design' | 'page'>('design')
@@ -303,12 +320,26 @@ export function SkycutCameraCut({ onClose }: { onClose: () => void }) {
   const valid = [w, h, g, mTop, mRight, mBottom, mLeft, border, dieBorder, sx, sy, ox, oy].every(Number.isFinite) && w > 0 && h > 0 && g >= 0 && mTop >= 0 && mRight >= 0 && mBottom >= 0 && mLeft >= 0 && sx > 0 && sy > 0
   const placements = useMemo(() => valid ? buildPlacements(dimensions.width, dimensions.height, w, h, g, mTop, mRight, mBottom, mLeft) : [], [dimensions, w, h, g, mTop, mRight, mBottom, mLeft, valid])
   const printCutPairs = useMemo(() => buildPrintCutPairs(placements), [placements])
-  const registrationLines = useMemo(() => valid && Number.isFinite(markSize) && markSize > 0 && Number.isFinite(markThickness) && markThickness >= 0.75 && Number.isFinite(markOffset) && markOffset >= 0 ? buildRegistrationMarks(dimensions.width, dimensions.height, placements, registrationMarkReference, markSize, markOffset) : [], [dimensions, placements, registrationMarkReference, markSize, markThickness, markOffset, valid])
   const contourCanvasWidth = px(w)
   const contourCanvasHeight = px(h)
   const outlinePaths = useMemo(() => contours.length && valid ? buildCutPaths(contours, printCutPairs, 0, sx, sy, ox, oy, contourCanvasWidth, contourCanvasHeight) : [], [contours, printCutPairs, sx, sy, ox, oy, contourCanvasWidth, contourCanvasHeight, valid])
   const kissCutPaths = useMemo(() => contours.length && valid ? buildCutPaths(contours, printCutPairs, border, sx, sy, ox, oy, contourCanvasWidth, contourCanvasHeight) : [], [contours, printCutPairs, border, sx, sy, ox, oy, contourCanvasWidth, contourCanvasHeight, valid])
   const dieCutPaths = useMemo(() => contours.length && valid ? buildCutPaths(contours, printCutPairs, dieBorder, sx, sy, ox, oy, contourCanvasWidth, contourCanvasHeight) : [], [contours, printCutPairs, dieBorder, sx, sy, ox, oy, contourCanvasWidth, contourCanvasHeight, valid])
+  const activeCutPaths = useMemo(() => [
+    ...(kissCutEnabled ? kissCutPaths : []),
+    ...(dieCutEnabled ? dieCutPaths : []),
+  ], [kissCutEnabled, kissCutPaths, dieCutEnabled, dieCutPaths])
+  const registrationPlacements = useMemo(() => {
+    const cutBounds = buildCutBoundsPlacement(activeCutPaths)
+    return cutBounds.length ? cutBounds : placements
+  }, [activeCutPaths, placements])
+  const registrationLines = useMemo(() => {
+    const markSettingsValid = valid && Number.isFinite(markSize) && markSize > 0 && Number.isFinite(markThickness) && markThickness >= 0.75 && Number.isFinite(markOffset) && markOffset >= 0
+    const designMarksDoNotOverlap = registrationMarkReference !== 'design' || markSize <= markOffset
+    return markSettingsValid && designMarksDoNotOverlap
+      ? buildRegistrationMarks(dimensions.width, dimensions.height, registrationPlacements, registrationMarkReference, markSize, markOffset)
+      : []
+  }, [dimensions, registrationPlacements, registrationMarkReference, markSize, markThickness, markOffset, valid])
   const previewScale = Math.min(420 / dimensions.width, 520 / dimensions.height)
   const sheetStyle = { width: dimensions.width * previewScale, height: dimensions.height * previewScale }
 
@@ -407,7 +438,8 @@ export function SkycutCameraCut({ onClose }: { onClose: () => void }) {
       const content = buildScalPlt([...exportKissPaths, ...exportDiePaths], dimensions.width, dimensions.height)
       const encoded = new TextEncoder().encode(content)
       const bytes = encoded.buffer.slice(encoded.byteOffset, encoded.byteOffset + encoded.byteLength) as ArrayBuffer
-      const result = await getBridge()?.saveBinaryFile?.({ bytes, defaultName: 'Skycut-Cut-Paths.plt', extension: 'plt', filterName: 'Skycut PLT Plotter File' })
+      const defaultName = kissCutEnabled && dieCutEnabled ? 'Skycut-Cut-Paths.plt' : kissCutEnabled ? 'Skycut-Kiss-Cut.plt' : 'Skycut-Die-Cut.plt'
+      const result = await getBridge()?.saveBinaryFile?.({ bytes, defaultName, extension: 'plt', filterName: 'Skycut PLT Plotter File' })
       if (!result?.ok && !result?.canceled) throw new Error(result?.error || 'PLT export is unavailable.')
       setStatus(result.canceled ? 'PLT export cancelled.' : `PLT cutting paths saved. Kiss: ${exportKissPaths.length}, Die: ${exportDiePaths.length}.`)
     } catch (error) {
@@ -440,7 +472,7 @@ export function SkycutCameraCut({ onClose }: { onClose: () => void }) {
           <div className="skycut-layer-panel">
             <strong>Skycut C24 registration marks</strong>
             <label><input type="checkbox" checked={registrationMarksEnabled} onChange={event => setRegistrationMarksEnabled(event.target.checked)} /> Enable registration marks on this page</label>
-            <label>Mark reference<select value={registrationMarkReference} onChange={event => setRegistrationMarkReference(event.target.value as 'design' | 'page')}><option value="design">Offset around sticker layout</option><option value="page">Inset from paper/page bounds</option></select></label>
+            <label>Mark reference<select value={registrationMarkReference} onChange={event => setRegistrationMarkReference(event.target.value as 'design' | 'page')}><option value="design">Offset around cut paths</option><option value="page">Inset from paper/page bounds</option></select></label>
             <label>Mark size (mm)<input type="number" min="5" max="30" step="0.5" value={registrationMarkSize} onChange={event => setRegistrationMarkSize(event.target.value)} /></label>
             <label>Mark thickness (mm)<input type="number" min="0.75" step="0.05" value={registrationMarkThickness} onChange={event => setRegistrationMarkThickness(event.target.value)} /></label>
             <label>Mark offset / inset (mm)<input type="number" min="0" step="0.5" value={registrationMarkOffset} onChange={event => setRegistrationMarkOffset(event.target.value)} /></label>
@@ -468,8 +500,9 @@ export function SkycutCameraCut({ onClose }: { onClose: () => void }) {
           <p className="skycut-count">Fits on sheet: <b>{placements.length}</b></p>
           <button disabled={!file || busy || !valid || !placements.length || !!contourError || !contours.length} onClick={exportPdf}>Export print PDF</button>
           <button disabled={!file || busy || !valid || !placements.length || !!contourError || !contours.length || (!kissCutEnabled && !dieCutEnabled)} onClick={exportPlt}>Export cut PLT</button>
+          {registrationMarkReference === 'design' && markSize > markOffset ? <p className="skycut-status">For design-based marks, mark size must not exceed the offset to keep the L marks clear of the cut artwork.</p> : null}
           <p className="skycut-status">{contourError || status}</p>
-          <p className="skycut-warning">Alpha-transparent artwork is cut around its visible pixels, including enclosed transparent areas. Opaque JPGs produce a rectangular outline. Positive contour offset expands the path; negative offset insets it. X/Y scale is applied around each sticker centre, and X/Y offsets shift the cut only. Print PDF contains artwork and four inward-facing L registration marks. Mark size, thickness and offset are configurable. The C24 manual documents four corner marks, 15 mm default size and 0.75 mm minimum thickness; camera recognition still needs a physical test. Page-bound marks use the paper dimensions; the app does not yet read a printer driver's printable-area bounds. Cut Preview displays independent Kiss Cut and Die Cut paths. PLT uses the verified SCAL command structure (TB25, CT1, PA, P0, U/D, @). The A4 reference header (4961 × 7016) confirms an isotropic 600-units-per-inch mapping, with print Y coordinates inverted for PLT. Kiss and Die paths are both exported, but separate blade-depth/tool commands are not yet verified. Confirm camera registration and blade settings with a controlled test cut.</p>
+          <p className="skycut-warning">Alpha-transparent artwork is cut around its visible pixels, including enclosed transparent areas. Opaque JPGs produce a rectangular outline. Positive contour offset expands the path; negative offset insets it. X/Y scale is applied around each sticker centre, and X/Y offsets shift the cut only. Print PDF contains artwork and four inward-facing L registration marks. The C24 manual specifies four corner marks, 15 mm default size, 1 mm thickness and a 0.75 mm minimum; this dense sticker layout starts with 5 mm marks and a 5 mm offset. Design-reference marks follow the actual enabled cut-path bounds, and their size cannot exceed their offset. Page-bound marks use the paper dimensions; the app does not yet read a printer driver's printable-area bounds. Cut Preview displays independent Kiss Cut and Die Cut paths. PLT uses the SCAL command structure (TB25, CT1, PA, P0, U/D, @) and 1041 units/inch, matching the newer A4 reference header (8607 × 12172) and the SCUT6 mat_f value; the older v2 PLT reference uses 600 units/inch. The print Y coordinates are inverted for PLT. Both enabled cut layers are combined into one single-tool PLT; enable only one layer to export it separately, and the filename identifies Kiss or Die. Separate blade-force/depth commands are not encoded. Camera recognition and physical cutting still require a controlled C24 test.</p>
         </aside>
         <section className="skycut-preview-area">
           <div className="skycut-sheet" style={sheetStyle}>
