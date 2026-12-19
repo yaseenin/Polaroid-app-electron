@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { getBridge } from '../lib/bridge'
 import './SkycutCameraCut.css'
 
@@ -301,6 +301,7 @@ export function SkycutCameraCut({ onClose }: { onClose: () => void }) {
   const [previewStarted, setPreviewStarted] = useState(false)
   const [previewPlaying, setPreviewPlaying] = useState(false)
   const [previewRun, setPreviewRun] = useState(0)
+  const playbackSvgRef = useRef<SVGSVGElement | null>(null)
 
   const dimensions = PAPERS[paper]
   const w = Number(stickerWidth)
@@ -437,6 +438,13 @@ export function SkycutCameraCut({ onClose }: { onClose: () => void }) {
     })
     return () => { cancelled = true }
   }, [imageUrl, loadCanvas, valid])
+
+  useEffect(() => {
+    const svg = playbackSvgRef.current
+    if (!svg || !previewStarted) return
+    if (previewPlaying) svg.unpauseAnimations()
+    else svg.pauseAnimations()
+  }, [previewPlaying, previewStarted, previewRun])
 
   const togglePlaybackPreview = () => {
     if (!previewStarted) {
@@ -575,7 +583,7 @@ export function SkycutCameraCut({ onClose }: { onClose: () => void }) {
             {imageUrl && registrationMarksEnabled && showRegistrationMarks && <svg className="skycut-registration-overlay" viewBox={'0 0 ' + dimensions.width + ' ' + dimensions.height} preserveAspectRatio="none">{registrationLines.map((line, index) => <line key={'reg-' + index} x1={line.x1} y1={line.y1} x2={line.x2} y2={line.y2} stroke="#000000" strokeWidth={markThickness} strokeLinecap="square" />)}</svg>}
           </div>
           {previewStarted && <div key={previewRun} className={`skycut-playback-overlay ${previewPlaying ? 'is-playing' : 'is-paused'}`}>
-            <svg className="skycut-playback-paths" viewBox={`0 0 ${dimensions.width} ${dimensions.height}`} preserveAspectRatio="none">
+            <svg ref={playbackSvgRef} className="skycut-playback-paths" viewBox={`0 0 ${dimensions.width} ${dimensions.height}`} preserveAspectRatio="none">
               {hasScanMarks && <>
                 <polyline points={scanMarkPoints.map(point => point.x + ',' + point.y).join(' ')} fill="none" stroke="#00bfff" strokeWidth="0.45" strokeDasharray="1.5 1.5" />
                 <circle cx={scanMarkPoints[0].x} cy={scanMarkPoints[0].y} r="2.1" fill="#00d5ff" stroke="#075985" strokeWidth="0.7">
