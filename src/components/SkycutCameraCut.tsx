@@ -396,11 +396,11 @@ export function SkycutCameraCut({ onClose }: { onClose: () => void }) {
     const sheetWidth = px(dimensions.width)
     const sheetHeight = px(dimensions.height)
     const images = printCutPairs.map(pair => pair.print).map(p => ({ buffer, x: px(p.x), y: px(p.y), width: px(p.width), height: px(p.height) }))
-    const lines: Array<{ x1: number; y1: number; x2: number; y2: number; width: number; color?: string }> = []
+    const lines: Array<{ x1: number; y1: number; x2: number; y2: number; width: number; color?: string; lineCap?: 'square' }> = []
     // Print PDF keeps cut paths separate; it contains artwork and four Skycut-style L registration marks.
     if (registrationMarksEnabled && showRegistrationMarks) {
       for (const line of registrationLines) {
-        lines.push({ x1: px(line.x1), y1: px(line.y1), x2: px(line.x2), y2: px(line.y2), width: Math.max(1, px(markThickness)), color: '#000000' })
+        lines.push({ x1: px(line.x1), y1: px(line.y1), x2: px(line.x2), y2: px(line.y2), width: Math.max(1, px(markThickness)), color: '#000000', lineCap: 'square' })
       }
     }
 
