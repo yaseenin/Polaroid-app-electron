@@ -12,7 +12,7 @@ const PAPERS: Record<PaperKey, { label: string; width: number; height: number }>
 }
 const DPI = 300
 // Verified Skycut reference PLTs in this repository use 600 plotter units/inch.
-const PLT_UNITS_PER_INCH = 600
+const PLT_UNITS_PER_INCH = 1041
 const PLT_UNITS_PER_MM = PLT_UNITS_PER_INCH / 25.4
 const px = (mm: number) => Math.round(mm * DPI / 25.4)
 const mmToPltUnits = (mm: number) => Math.round(mm * PLT_UNITS_PER_MM)
