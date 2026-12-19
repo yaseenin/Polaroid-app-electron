@@ -643,6 +643,30 @@ ipcMain.handle('save-export', async (_event, payload: SaveExportPayload) => {
               ...(line.lineCap === 'square' ? { lineCap: LineCapStyle.ProjectingSquare } : {}),
             })
           }
+
+          // Fill shared endpoints on Skycut L registration marks so PDF rasterizers
+          // cannot leave a hairline gap between the perpendicular stroke segments.
+          const squareCapLines = pageData.lines.filter((line) => line.lineCap === 'square')
+          for (let i = 0; i < squareCapLines.length; i++) {
+            const line = squareCapLines[i]
+            for (let j = i + 1; j < squareCapLines.length; j++) {
+              const other = squareCapLines[j]
+              const sharedPoint =
+                (line.x1 === other.x1 && line.y1 === other.y1) ? { x: line.x1, y: line.y1 } :
+                (line.x1 === other.x2 && line.y1 === other.y2) ? { x: line.x1, y: line.y1 } :
+                (line.x2 === other.x1 && line.y2 === other.y1) ? { x: line.x2, y: line.y2 } :
+                (line.x2 === other.x2 && line.y2 === other.y2) ? { x: line.x2, y: line.y2 } : null
+              if (!sharedPoint) continue
+              const size = Math.max(line.width, other.width) * pointsPerPixel * 1.5
+              page.drawRectangle({
+                x: sharedPoint.x * pointsPerPixel - size / 2,
+                y: pageHeight - sharedPoint.y * pointsPerPixel - size / 2,
+                width: size,
+                height: size,
+                color: pdfColorFromHex(line.color),
+              })
+            }
+          }
           for (const vector of pageData.vectors ?? []) {
             page.drawSvgPath(vector.path, {
               x: 0,
