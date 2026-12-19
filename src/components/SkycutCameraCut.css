@@ -7,13 +7,11 @@
 .skycut-registration-overlay{position:absolute;inset:0;width:100%;height:100%;pointer-events:none;z-index:3;overflow:visible}
 
 .skycut-playback-overlay{position:absolute;inset:0;z-index:5;pointer-events:none;overflow:hidden}
-.skycut-scan-beam{position:absolute;left:0;right:0;top:0;height:2px;background:#00d5ff;box-shadow:0 0 5px 2px #00bfff,0 0 18px 5px #00aaff88;opacity:0;animation:skycut-scan-pass 2.5s linear forwards}
 .skycut-playback-paths{position:absolute;inset:0;width:100%;height:100%;overflow:visible}
-.skycut-playback-cut-line{stroke-linecap:butt;stroke-linejoin:miter;animation:skycut-play-path 4.5s linear forwards}
+ .skycut-playback-cut-line{stroke-linecap:butt;stroke-linejoin:miter;animation-name:skycut-play-path;animation-timing-function:linear;animation-fill-mode:forwards}.skycut-playback-paths circle{filter:drop-shadow(0 0 2px #0ea5e9)}
 .skycut-playback-overlay.is-paused *{animation-play-state:paused!important}
 .skycut-playback-controls{display:flex;align-items:center;justify-content:center;flex-wrap:wrap;gap:8px;width:100%;max-width:760px}
 .skycut-playback-controls button{border:1px solid #465365;border-radius:6px;background:#2a3441;color:#f1f5f9;padding:8px 13px;cursor:pointer}
 .skycut-playback-controls button:disabled{opacity:.45;cursor:not-allowed}
 .skycut-playback-controls small{color:#9eacbd;text-align:center}
-@keyframes skycut-scan-pass{0%{top:0;opacity:0}5%{opacity:1}95%{opacity:1}100%{top:100%;opacity:0}}
 @keyframes skycut-play-path{from{stroke-dashoffset:1}to{stroke-dashoffset:0}}
