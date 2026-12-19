@@ -365,7 +365,8 @@ export function SkycutCameraCut({ onClose }: { onClose: () => void }) {
     return paths.filter(item => item.path.points.length > 1).map(item => {
       const points = [...item.path.points, item.path.points[0]]
       const start = points[0]
-      const travelLength = Math.hypot(start.x - current.x, start.y - current.y)
+      const travelStart = current
+      const travelLength = Math.hypot(start.x - travelStart.x, start.y - travelStart.y)
       const travelDuration = Math.max(0.12, travelLength * 0.012)
       const travelDelay = elapsed
       elapsed += travelDuration
@@ -380,18 +381,13 @@ export function SkycutCameraCut({ onClose }: { onClose: () => void }) {
       return {
         color: item.color,
         d: points.map((point, index) => (index === 0 ? 'M ' : 'L ') + point.x + ' ' + point.y).join(' '),
-        travelD: `M ${scanMarkPoints[0].x} ${scanMarkPoints[0].y} L ${start.x} ${start.y}`,
+        travelD: `M ${travelStart.x} ${travelStart.y} L ${start.x} ${start.y}`,
         travelDelay,
         travelDuration,
         delay,
         duration,
       }
-    }).map((segment, index, segments) => ({
-      ...segment,
-      travelD: index === 0
-        ? `M ${scanMarkPoints[0].x} ${scanMarkPoints[0].y} L ${itemStart(segments, index)}`
-        : `M ${itemEnd(segments, index - 1)} L ${itemStart(segments, index)}`,
-    }))
+    })
   }, [kissCutEnabled, kissCutPaths, dieCutEnabled, dieCutPaths, scanMarkPoints])
 
   const handleFile = (selected: File | undefined) => {
