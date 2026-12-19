@@ -8,7 +8,7 @@
 
 .skycut-playback-overlay{position:absolute;inset:0;z-index:5;pointer-events:none;overflow:hidden}
 .skycut-playback-paths{position:absolute;inset:0;width:100%;height:100%;overflow:visible}
- .skycut-playback-cut-line{stroke-linecap:butt;stroke-linejoin:miter;animation-name:skycut-play-path;animation-timing-function:linear;animation-fill-mode:forwards}.skycut-playback-paths circle{filter:drop-shadow(0 0 2px #0ea5e9)}
+.skycut-playback-cut-line{stroke-linecap:butt;stroke-linejoin:miter;animation-name:skycut-play-path;animation-timing-function:linear;animation-fill-mode:forwards}.skycut-playback-paths circle{filter:drop-shadow(0 0 2px #0ea5e9)}
 .skycut-playback-overlay.is-paused *{animation-play-state:paused!important}
 .skycut-playback-controls{display:flex;align-items:center;justify-content:center;flex-wrap:wrap;gap:8px;width:100%;max-width:760px}
 .skycut-playback-controls button{border:1px solid #465365;border-radius:6px;background:#2a3441;color:#f1f5f9;padding:8px 13px;cursor:pointer}
