@@ -1,5 +1,5 @@
 export type SkycutPoint = { x: number; y: number }
-export type SkycutPath = { points: SkycutPoint[]; placementId?: number; closed?: boolean; operation?: 'kiss' | 'die' | 'weeding' }
+export type SkycutPath = { points: SkycutPoint[]; placementId?: number; closed?: boolean; operation?: 'kiss' | 'die' | 'weeding'; colorId?: number }
 
 export type CutSortMode = 'manual' | 'left-right' | 'right-left' | 'top-bottom' | 'bottom-top' | 'nearest' | 'zigzag' | 'inside-first'
 
@@ -79,7 +79,7 @@ export function perforateSkycutPaths(paths: SkycutPath[], cutLength: number, gap
           current.push(to)
           drawing = true
         } else if (drawing) {
-          if (current.length > 1) output.push({ points: current, placementId: path.placementId, closed: false, operation: path.operation })
+          if (current.length > 1) output.push({ points: current, placementId: path.placementId, closed: false, operation: path.operation, colorId: path.colorId })
           current = []
           drawing = false
         }
