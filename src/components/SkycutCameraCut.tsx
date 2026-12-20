@@ -595,7 +595,7 @@ export function SkycutCameraCut({ onClose }: { onClose: () => void }) {
     setBool('showKissCut', setShowKissCut); setBool('showDieCut', setShowDieCut); setString('scaleX', setScaleX); setString('scaleY', setScaleY); setString('offsetX', setOffsetX); setString('offsetY', setOffsetY)
     setString('layoutMode', value => setLayoutMode(value as 'single' | 'array' | 'custom')); setString('arrayRows', setArrayRows); setString('arrayColumns', setArrayColumns)
     if (Array.isArray(settings.customPlacements)) setCustomPlacements(settings.customPlacements as Placement[])
-    if (Array.isArray(settings.layerOrder)) setLayerOrder(settings.layerOrder.filter((item): item is string => ['artwork', 'outline', 'registration', 'kiss', 'die'].includes(String(item))))
+    if (Array.isArray(settings.layerOrder)) { const savedOrder = settings.layerOrder.filter((item): item is string => ['artwork', 'outline', 'registration', 'kiss', 'die'].includes(String(item))); setLayerOrder([...savedOrder, ...['artwork', 'outline', 'registration', 'kiss', 'die'].filter(layer => !savedOrder.includes(layer))]) }
     if (Array.isArray(settings.objectOrder)) setObjectOrder(settings.objectOrder.filter((item): item is number => Number.isFinite(item)))
     if (Array.isArray(settings.lockedLayers)) setLockedLayers(settings.lockedLayers.filter((item): item is string => typeof item === 'string'))
     if (Array.isArray(settings.lockedObjects)) setLockedObjects(settings.lockedObjects.filter((item): item is number => Number.isFinite(item)))
@@ -789,9 +789,9 @@ export function SkycutCameraCut({ onClose }: { onClose: () => void }) {
                   const id = item.id ?? index + 1
                   return <div key={id} className={`skycut-object-row ${selectedPlacementId === id ? 'selected' : ''}`}
                     draggable={!lockedLayers.includes('artwork') && !lockedObjects.includes(id)}
-                    onDragStart={() => setDraggedObject(id)}
-                    onDragOver={event => event.preventDefault()}
-                    onDrop={event => { event.preventDefault(); reorderObject(id) }}
+                    onDragStart={event => { event.stopPropagation(); setDraggedObject(id) }}
+                    onDragOver={event => { event.preventDefault(); event.stopPropagation() }}
+                    onDrop={event => { event.preventDefault(); event.stopPropagation(); reorderObject(id) }}
                     onDragEnd={() => setDraggedObject(null)}>
                     <button onClick={() => setSelectedPlacementId(id)} title="Select object">▧</button>
                     <span onClick={() => setSelectedPlacementId(id)}>Object {index + 1}</span>
