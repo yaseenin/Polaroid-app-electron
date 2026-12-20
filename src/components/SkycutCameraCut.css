@@ -15,3 +15,5 @@
 .skycut-playback-controls button:disabled{opacity:.45;cursor:not-allowed}
 .skycut-playback-controls small{color:#9eacbd;text-align:center}
 @keyframes skycut-play-path{from{stroke-dashoffset:1}to{stroke-dashoffset:0}}
+
+.skycut-project-actions{display:flex;gap:8px}.skycut-project-actions button{border:1px solid #465365;border-radius:6px;background:#2a3441;color:#f1f5f9;padding:8px 13px;cursor:pointer}.skycut-object-editor{padding:8px;border:1px solid #39485a;border-radius:6px}.skycut-object-editor.selected{border-color:#60a5fa}.skycut-object-editor .skycut-fields{margin-top:7px}.skycut-sticker.draggable{cursor:move;touch-action:none}.skycut-sticker.selected{outline:2px solid #0ea5e9;z-index:4}.skycut-margin-link{flex-direction:row!important;align-items:center}.skycut-margin-link input{width:15px!important}.skycut-sheet{touch-action:none}
