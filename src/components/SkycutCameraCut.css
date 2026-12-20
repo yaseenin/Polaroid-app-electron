@@ -39,3 +39,14 @@
 .skycut-layer-help{line-height:1.5}
 @media(max-width:1100px){.skycut-layout{grid-template-columns:260px minmax(300px,1fr)}.skycut-layers-dock{grid-column:1/-1;max-height:230px;border-left:0;border-top:1px solid #344050}.skycut-layer-tree{display:grid;grid-template-columns:repeat(auto-fit,minmax(210px,1fr))}}
 @media(max-width:700px){.skycut-layout{grid-template-columns:1fr;grid-template-rows:auto 1fr auto}.skycut-layers-dock{grid-column:auto;max-height:220px}}
+
+/* Production Studio object inspector and tile controls */
+.skycut-object-settings{display:flex;flex-direction:column;gap:7px;padding:9px;margin:5px;border:1px solid #3b82f6;border-radius:6px;background:#172b3a}
+.skycut-object-settings>strong{font-size:11px;color:#bfdbfe}
+.skycut-object-settings label{display:flex;flex-direction:column;gap:4px;font-size:10px;color:#cbd5e1}
+.skycut-object-settings input,.skycut-object-settings select{min-width:0;width:100%;box-sizing:border-box;background:#202833;border:1px solid #465365;color:#f1f5f9;border-radius:4px;padding:5px;font-size:10px}
+.skycut-object-settings small{font-size:9px;line-height:1.4;color:#fbbf24}
+.skycut-object-row select,.skycut-object-row input{min-width:0;max-width:72px;background:#202833;border:1px solid #465365;color:#e2e8f0;border-radius:3px;padding:3px;font-size:9px}
+.skycut-object-row input{width:34px}
+.skycut-layers-dock .skycut-fields{grid-template-columns:1fr 1fr}
+@media(max-width:1100px){.skycut-object-settings{max-width:360px}}
