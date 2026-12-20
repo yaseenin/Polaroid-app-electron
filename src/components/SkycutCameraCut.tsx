@@ -964,7 +964,7 @@ export function SkycutCameraCut({ onClose }: { onClose: () => void }) {
       orderedExportPaths = repeatSkycutPaths(repeatByObject(orderedExportPaths), Number(cutPasses))
       if (weedingEnabled && rawExportPaths.length) {
         const bounds = buildCutBoundsPlacement(rawExportPaths)[0]
-        if (bounds) orderedExportPaths = [...orderedExportPaths, ...buildSkycutWeedingPaths({ left: bounds.x, top: bounds.y, right: bounds.x + bounds.width, bottom: bounds.y + bounds.height }, Number(weedingHorizontal), Number(weedingVertical))]
+        if (bounds) orderedExportPaths = [...orderedExportPaths, ...buildSkycutWeedingPaths({ left: bounds.x, top: bounds.y, right: bounds.x + bounds.width, bottom: bounds.y + bounds.height }, Number(weedingHorizontal), Number(weedingVertical), customWeedingLinesY, customWeedingLinesX)]
       }
       const tilePaths = tilingEnabled && activeTile ? clipSkycutPathsToTile(orderedExportPaths, activeTile) : orderedExportPaths
       if (!tilePaths.length) throw new Error('There are no cutting paths in the selected tile.')
