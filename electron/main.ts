@@ -2091,9 +2091,17 @@ ipcMain.handle('skycut-start-hotfolder', async (_event, directory: string) => {
       skycutHotFolderPending.add(filePath)
       setTimeout(async () => {
         try {
-          const stat = await fs.promises.stat(filePath)
-          if (stat.isFile() && stat.size > 0 && stat.size <= 100 * 1024 * 1024) {
-            win?.webContents.send('skycut-hotfolder-file', { filePath, fileName: path.basename(filePath), size: stat.size, modifiedAt: stat.mtimeMs })
+          let previousSize = -1
+          let stableStat: fs.Stats | null = null
+          for (let attempt = 0; attempt < 5; attempt += 1) {
+            const stat = await fs.promises.stat(filePath)
+            if (!stat.isFile() || stat.size < 1 || stat.size > 100 * 1024 * 1024) break
+            if (stat.size === previousSize) { stableStat = stat; break }
+            previousSize = stat.size
+            await new Promise(resolve => setTimeout(resolve, 300))
+          }
+          if (stableStat) {
+            win?.webContents.send('skycut-hotfolder-file', { filePath, fileName: path.basename(filePath), size: stableStat.size, modifiedAt: stableStat.mtimeMs })
           }
         } catch {
           // The file may have been moved or removed before the copy completed.
