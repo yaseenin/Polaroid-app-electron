@@ -441,8 +441,8 @@ export function SkycutCameraCut({ onClose }: { onClose: () => void }) {
   }) : [], [contours, printCutPairs, border, sx, sy, ox, oy, contourCanvasWidth, contourCanvasHeight, valid, objectCutSettings])
   const activeCutPaths = useMemo(() => {
     const rawPaths = layerOrder.flatMap(layer => {
-      if (layer === 'kiss' && kissCutEnabled) return kissCutPaths
-      if (layer === 'die' && dieCutEnabled) return dieCutPaths
+      if (layer === 'kiss' && kissCutEnabled) return kissCutPaths.map(path => ({ ...path, operation: 'kiss' as const }))
+      if (layer === 'die' && dieCutEnabled) return dieCutPaths.map(path => ({ ...path, operation: 'die' as const }))
       return []
     })
     let processed = sortSkycutPaths(rawPaths, cutSortMode)
@@ -467,11 +467,7 @@ export function SkycutCameraCut({ onClose }: { onClose: () => void }) {
   const previewScale = Math.min(420 / dimensions.width, 520 / dimensions.height)
   const sheetStyle = { width: dimensions.width * previewScale, height: dimensions.height * previewScale }
   const playbackSegments = useMemo(() => {
-    const paths = layerOrder.flatMap(layer => {
-      if (layer === 'kiss' && kissCutEnabled) return kissCutPaths.map(path => ({ path, color: '#ff2020' }))
-      if (layer === 'die' && dieCutEnabled) return dieCutPaths.map(path => ({ path, color: '#2563eb' }))
-      return []
-    })
+    const paths = activeCutPaths.map(path => ({ path, color: path.operation === 'die' ? '#2563eb' : path.operation === 'weeding' ? '#16a34a' : '#ff2020' }))
     let elapsed = 0.15
     let current = { x: 0, y: 0 }
     return paths.filter(item => item.path.points.length > 1).map(item => {
@@ -500,7 +496,7 @@ export function SkycutCameraCut({ onClose }: { onClose: () => void }) {
         duration,
       }
     })
-  }, [layerOrder, kissCutEnabled, kissCutPaths, dieCutEnabled, dieCutPaths])
+  }, [activeCutPaths])
 
   const handleFile = (selected: File | undefined) => {
     if (!selected) return
@@ -829,7 +825,7 @@ export function SkycutCameraCut({ onClose }: { onClose: () => void }) {
       }) : []
       if (!exportKissPaths.length && !exportDiePaths.length) throw new Error('Enable at least one cut layer and ensure valid contour paths are detected.')
       // Keep PLT cut coordinates in the same physical page coordinate system as the print PDF and registration marks.
-      const rawExportPaths = layerOrder.flatMap(layer => layer === 'kiss' ? exportKissPaths : layer === 'die' ? exportDiePaths : [])
+      const rawExportPaths = layerOrder.flatMap(layer => layer === 'kiss' ? exportKissPaths.map(path => ({ ...path, operation: 'kiss' as const })) : layer === 'die' ? exportDiePaths.map(path => ({ ...path, operation: 'die' as const })) : [])
       let orderedExportPaths = sortSkycutPaths(rawExportPaths, cutSortMode)
       if (perforationEnabled) orderedExportPaths = perforateSkycutPaths(orderedExportPaths, Number(perforationCutLength), Number(perforationGapLength))
       orderedExportPaths = repeatSkycutPaths(repeatByObject(orderedExportPaths), Number(cutPasses))
