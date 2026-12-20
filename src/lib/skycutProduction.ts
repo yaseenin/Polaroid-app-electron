@@ -118,3 +118,63 @@ export function createSkycutTiles(width: number, height: number, tileWidth: numb
   }
   return tiles
 }
+
+export function clipSkycutPathsToTile(paths: SkycutPath[], tile: SkycutTile): SkycutPath[] {
+  const left = tile.left
+  const top = tile.top
+  const right = tile.left + tile.width
+  const bottom = tile.top + tile.height
+  const translate = (points: SkycutPoint[]) => points.map(point => ({ x: point.x - left, y: point.y - top }))
+  const inside = (point: SkycutPoint, edge: 'left' | 'right' | 'top' | 'bottom') =>
+    edge === 'left' ? point.x >= left : edge === 'right' ? point.x <= right : edge === 'top' ? point.y >= top : point.y <= bottom
+  const intersect = (a: SkycutPoint, b: SkycutPoint, edge: 'left' | 'right' | 'top' | 'bottom'): SkycutPoint => {
+    if (edge === 'left' || edge === 'right') {
+      const x = edge === 'left' ? left : right
+      const amount = (x - a.x) / (b.x - a.x)
+      return { x, y: a.y + (b.y - a.y) * amount }
+    }
+    const y = edge === 'top' ? top : bottom
+    const amount = (y - a.y) / (b.y - a.y)
+    return { x: a.x + (b.x - a.x) * amount, y }
+  }
+  const output: SkycutPath[] = []
+  for (const path of paths) {
+    if (path.closed === false) {
+      for (let index = 1; index < path.points.length; index += 1) {
+        let a = path.points[index - 1]
+        let b = path.points[index]
+        let accepted = true
+        for (const edge of ['left', 'right', 'top', 'bottom'] as const) {
+          const aInside = inside(a, edge)
+          const bInside = inside(b, edge)
+          if (!aInside && !bInside) { accepted = false; break }
+          if (aInside !== bInside) {
+            const point = intersect(a, b, edge)
+            if (!aInside) a = point
+            else b = point
+          }
+        }
+        if (accepted && Math.hypot(b.x - a.x, b.y - a.y) > 1e-6) output.push({ points: translate([a, b]), placementId: path.placementId, closed: false })
+      }
+      continue
+    }
+    let polygon = path.points
+    for (const edge of ['left', 'right', 'top', 'bottom'] as const) {
+      const input = polygon
+      polygon = []
+      if (!input.length) break
+      let previous = input[input.length - 1]
+      for (const current of input) {
+        const previousInside = inside(previous, edge)
+        const currentInside = inside(current, edge)
+        if (currentInside) {
+          if (!previousInside) polygon.push(intersect(previous, current, edge))
+          polygon.push(current)
+        } else if (previousInside) polygon.push(intersect(previous, current, edge))
+        previous = current
+      }
+    }
+    if (polygon.length >= 3) output.push({ points: translate(polygon), placementId: path.placementId, closed: true })
+  }
+  return output
+}
