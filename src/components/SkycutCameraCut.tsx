@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState, type PointerEvent } from 'react'
 import { getBridge } from '../lib/bridge'
 import './SkycutCameraCut.css'
 
@@ -501,19 +501,19 @@ export function SkycutCameraCut({ onClose }: { onClose: () => void }) {
     if (!source) return
     const id = Math.max(0, ...customPlacements.map(item => item.id || 0)) + 1
     const copy = { ...source, id, x: source.x + 5, y: source.y + 5 }
-    setCustomPlacements(current => [...current, copy])
+    setCustomPlacements(current => current.length ? [...current, copy] : [...placements.map((item, index) => ({ ...item, id: item.id ?? index + 1 })), copy])
     setLayoutMode('custom')
     setSelectedPlacementId(id)
   }
 
-  const handlePlacementPointerDown = (event: React.PointerEvent<HTMLDivElement>, id: number) => {
+  const handlePlacementPointerDown = (event: PointerEvent<HTMLDivElement>, id: number) => {
     if (layoutMode !== 'custom') return
     event.preventDefault()
     event.currentTarget.setPointerCapture(event.pointerId)
     dragRef.current = { id, x: event.clientX, y: event.clientY }
     setSelectedPlacementId(id)
   }
-  const handlePlacementPointerMove = (event: React.PointerEvent<HTMLDivElement>) => {
+  const handlePlacementPointerMove = (event: PointerEvent<HTMLDivElement>) => {
     const drag = dragRef.current
     if (!drag || !sheetStyle.width || !sheetStyle.height) return
     const deltaX = (event.clientX - drag.x) / previewScale
@@ -677,9 +677,8 @@ export function SkycutCameraCut({ onClose }: { onClose: () => void }) {
             <label>Sticker width (mm)<input type="number" min="1" step="0.5" value={stickerWidth} onChange={event => setStickerWidth(event.target.value)} /></label>
             <label>Sticker height (mm)<input type="number" min="1" step="0.5" value={stickerHeight} onChange={event => setStickerHeight(event.target.value)} /></label>
             <label>Gap (mm)<input type="number" min="0" step="0.5" value={gap} onChange={event => setGap(event.target.value)} /></label>
-            <label className="skycut-margin-master">Sheet margin (mm)<input type="number" min="0" step="0.5" value={marginTop} onChange={event => { setMarginTop(event.target.value); if (linkedMargins) { setMarginRight(event.target.value); setMarginBottom(event.target.value); setMarginLeft(event.target.value) } }} /></label>
-            <label className="skycut-margin-link"><input type="checkbox" checked={linkedMargins} onChange={event => setLinkedMargins(event.target.checked)} /> Link all four margins</label>
-            {!linkedMargins && <><label>Top margin (mm)<input type="number" min="0" step="0.5" value={marginTop} onChange={event => setMarginTop(event.target.value)} /></label><label>Right margin (mm)<input type="number" min="0" step="0.5" value={marginRight} onChange={event => setMarginRight(event.target.value)} /></label><label>Bottom margin (mm)<input type="number" min="0" step="0.5" value={marginBottom} onChange={event => setMarginBottom(event.target.value)} /></label><label>Left margin (mm)<input type="number" min="0" step="0.5" value={marginLeft} onChange={event => setMarginLeft(event.target.value)} /></label></>}
+            <label className="skycut-margin-link"><input type="checkbox" checked={linkedMargins} onChange={event => { const enabled = event.target.checked; setLinkedMargins(enabled); if (enabled) { setMarginRight(marginTop); setMarginBottom(marginTop); setMarginLeft(marginTop) } }} /> Link all four margins</label>
+            {linkedMargins ? <label className="skycut-margin-master">All margins (mm)<input type="number" min="0" step="0.5" value={marginTop} onChange={event => { setMarginTop(event.target.value); setMarginRight(event.target.value); setMarginBottom(event.target.value); setMarginLeft(event.target.value) }} /></label> : <><label>Top margin (mm)<input type="number" min="0" step="0.5" value={marginTop} onChange={event => setMarginTop(event.target.value)} /></label><label>Right margin (mm)<input type="number" min="0" step="0.5" value={marginRight} onChange={event => setMarginRight(event.target.value)} /></label><label>Bottom margin (mm)<input type="number" min="0" step="0.5" value={marginBottom} onChange={event => setMarginBottom(event.target.value)} /></label><label>Left margin (mm)<input type="number" min="0" step="0.5" value={marginLeft} onChange={event => setMarginLeft(event.target.value)} /></>}
             <label>Cut offset (mm)<input type="number" step="0.1" value={contourOffset} onChange={event => setContourOffset(event.target.value)} /></label>
             <label>X scale (%)<input type="number" min="1" step="0.1" value={scaleX} onChange={event => setScaleX(event.target.value)} /></label>
             <label>Y scale (%)<input type="number" min="1" step="0.1" value={scaleY} onChange={event => setScaleY(event.target.value)} /></label>
