@@ -2138,6 +2138,28 @@ ipcMain.handle('skycut-read-hotfolder-file', async (_event, filePath: string) =>
   }
 })
 
+ipcMain.handle('save-skycut-plt-batch', async (_event, payload: { files: Array<{ fileName: string; bytes: ArrayBuffer }> }) => {
+  try {
+    if (!Array.isArray(payload?.files) || payload.files.length < 1 || payload.files.length > 256 || payload.files.some(file => !file || typeof file.fileName !== 'string' || !(file.bytes instanceof ArrayBuffer) || file.bytes.byteLength < 1 || file.bytes.byteLength > 100 * 1024 * 1024)) {
+      return { ok: false, error: 'The PLT tile batch is invalid or exceeds the file limits.' }
+    }
+    const selection = await dialog.showOpenDialog({ title: 'Choose folder for Skycut tile PLT files', properties: ['openDirectory', 'createDirectory'] })
+    if (selection.canceled || !selection.filePaths[0]) return { ok: false, canceled: true }
+    const directory = selection.filePaths[0]
+    const savedFiles: string[] = []
+    for (const file of payload.files) {
+      const safeName = file.fileName.replace(/[<>:"/\\|?*]/g, '_')
+      const finalName = safeName.toLowerCase().endsWith('.plt') ? safeName : safeName + '.plt'
+      const outputPath = path.join(directory, finalName)
+      await fs.promises.writeFile(outputPath, Buffer.from(file.bytes))
+      savedFiles.push(outputPath)
+    }
+    return { ok: true, directory, count: savedFiles.length, files: savedFiles }
+  } catch (error) {
+    return { ok: false, error: error instanceof Error ? error.message : 'Unable to save the Skycut tile files.' }
+  }
+})
+
 ipcMain.handle('save-binary-file', async (_event, payload: { bytes: ArrayBuffer; defaultName: string; extension: 'plt'; filterName: string }) => {
   try {
     if (!payload || !(payload.bytes instanceof ArrayBuffer) || payload.bytes.byteLength < 1 || payload.bytes.byteLength > 100 * 1024 * 1024 || payload.extension !== 'plt') {
