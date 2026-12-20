@@ -225,6 +225,59 @@ function extractAlphaContours(canvas: HTMLCanvasElement): Point[][] {
   }
   return loops
 }
+function extractColorRegions(canvas: HTMLCanvasElement): Array<{ id: number; color: string; contours: Point[][]; touchesEdge: boolean }> {
+  const context = canvas.getContext('2d', { willReadFrequently: true })
+  if (!context) throw new Error('Canvas is unavailable for color separation.')
+  const image = context.getImageData(0, 0, canvas.width, canvas.height)
+  const bins = new Map<number, { count: number; r: number; g: number; b: number }>()
+  for (let y = 0; y < canvas.height; y += 6) for (let x = 0; x < canvas.width; x += 6) {
+    const index = (y * canvas.width + x) * 4
+    if (image.data[index + 3] < 16) continue
+    const r = image.data[index] >> 3
+    const g = image.data[index + 1] >> 3
+    const b = image.data[index + 2] >> 3
+    const key = (r << 10) | (g << 5) | b
+    const bin = bins.get(key) || { count: 0, r: 0, g: 0, b: 0 }
+    bin.count += 1; bin.r += image.data[index]; bin.g += image.data[index + 1]; bin.b += image.data[index + 2]
+    bins.set(key, bin)
+  }
+  const palette = [...bins.values()].sort((a, b) => b.count - a.count).slice(0, 6).map((bin, index) => ({
+    id: index + 1, r: bin.r / bin.count, g: bin.g / bin.count, b: bin.b / bin.count,
+    color: '#' + [bin.r / bin.count, bin.g / bin.count, bin.b / bin.count].map(value => Math.round(value).toString(16).padStart(2, '0')).join(''),
+    touchesEdge: false,
+  }))
+  if (!palette.length) return []
+  const nearestPalette = (r: number, g: number, b: number) => {
+    let best = 0
+    let distance = Infinity
+    palette.forEach((entry, index) => {
+      const current = (r - entry.r) ** 2 + (g - entry.g) ** 2 + (b - entry.b) ** 2
+      if (current < distance) { distance = current; best = index }
+    })
+    return best
+  }
+  const regions: Array<{ id: number; color: string; contours: Point[][]; touchesEdge: boolean }> = []
+  for (let paletteIndex = 0; paletteIndex < palette.length; paletteIndex += 1) {
+    const mask = context.createImageData(canvas.width, canvas.height)
+    let touchesEdge = false
+    for (let y = 0; y < canvas.height; y += 1) for (let x = 0; x < canvas.width; x += 1) {
+      const index = (y * canvas.width + x) * 4
+      const alpha = image.data[index + 3]
+      if (alpha < 16 || nearestPalette(image.data[index], image.data[index + 1], image.data[index + 2]) !== paletteIndex) continue
+      mask.data[index] = 255; mask.data[index + 1] = 255; mask.data[index + 2] = 255; mask.data[index + 3] = alpha
+      if (x === 0 || y === 0 || x === canvas.width - 1 || y === canvas.height - 1) touchesEdge = true
+    }
+    const maskCanvas = document.createElement('canvas')
+    maskCanvas.width = canvas.width; maskCanvas.height = canvas.height
+    const maskContext = maskCanvas.getContext('2d', { willReadFrequently: true })
+    if (!maskContext) continue
+    maskContext.putImageData(mask, 0, 0)
+    const contours = extractAlphaContours(maskCanvas)
+    if (contours.length) regions.push({ id: palette[paletteIndex].id, color: palette[paletteIndex].color, contours, touchesEdge })
+  }
+  return regions
+}
+
 function polygonArea(points: Point[]): number {
   return points.reduce((sum, point, index) => {
     const next = points[(index + 1) % points.length]
@@ -262,7 +315,7 @@ function offsetPolygon(points: Point[], distance: number): Point[] {
   return result.length >= 3 ? result : points
 }
 
-function buildCutPaths(contours: Point[][], pairs: PrintCutPair[], offsetMm: number, scaleX: number, scaleY: number, offsetX: number, offsetY: number, sourceWidthPx: number, sourceHeightPx: number): CutPath[] {
+function buildCutPaths(contours: Point[][], pairs: PrintCutPair[], offsetMm: number, scaleX: number, scaleY: number, offsetX: number, offsetY: number, sourceWidthPx: number, sourceHeightPx: number, colorId?: number): CutPath[] {
   const paths: CutPath[] = []
   for (const pair of pairs) {
     const placement = pair.cut
@@ -277,7 +330,7 @@ function buildCutPaths(contours: Point[][], pairs: PrintCutPair[], offsetMm: num
         const localY = (point.y - placement.height / 2) * scaleY + offsetY
         return { x: placement.x + placement.width / 2 + localX * cos - localY * sin, y: placement.y + placement.height / 2 + localX * sin + localY * cos }
       })
-      if (points.length >= 3 && Math.abs(polygonArea(points)) > 0.01) paths.push({ points, placementId: pair.id, closed: true })
+      if (points.length >= 3 && Math.abs(polygonArea(points)) > 0.01) paths.push({ points, placementId: pair.id, closed: true, colorId })
     }
   }
   return paths
