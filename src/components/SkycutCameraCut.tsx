@@ -534,13 +534,13 @@ export function SkycutCameraCut({ onClose }: { onClose: () => void }) {
   const saveSkycutProject = async () => {
     if (!file || !sourceDataUrl) { setStatus('Import an image before saving the project.'); return }
     const project = { app: 'SkycutCameraCut', version: 1, fileName: file.name, sourceDataUrl, settings: { paper, stickerWidth, stickerHeight, gap, marginTop, marginRight, marginBottom, marginLeft, linkedMargins, contourOffset, kissCutEnabled, dieCutEnabled, previewMode, showArtwork, showOutline, showRegistrationMarks, registrationMarksEnabled, registrationMarkSize, registrationMarkThickness, registrationMarkOffset, registrationMarkReference, showKissCut, showDieCut, scaleX, scaleY, offsetX, offsetY, layoutMode, arrayRows, arrayColumns, customPlacements } }
-    const result = await getBridge()?.saveProject?.(project)
+    const result = await getBridge()?.saveSkycutProject?.({ project, filePath: projectPath || undefined })
     if (result?.ok) { setProjectPath(result.filePath || ''); setStatus('Skycut project saved.') }
     else if (!result?.canceled) setStatus('Unable to save project: ' + (result?.error || 'Project saving is unavailable.'))
   }
 
   const openSkycutProject = async () => {
-    const result = await getBridge()?.openProject?.()
+    const result = await getBridge()?.openSkycutProject?.()
     if (!result || result.canceled) return
     if (result.error) { setStatus(result.error); return }
     const project = result.project as { app?: string; fileName?: string; sourceDataUrl?: string; settings?: Record<string, unknown> } | undefined
@@ -560,7 +560,7 @@ export function SkycutCameraCut({ onClose }: { onClose: () => void }) {
     const blob = await response.blob()
     const restored = new File([blob], project.fileName || 'Skycut-artwork.png', { type: blob.type || 'image/png' })
     if (imageUrl) URL.revokeObjectURL(imageUrl)
-    setFile(restored); setSourceDataUrl(project.sourceDataUrl); setImageUrl(URL.createObjectURL(restored)); setSelectedPlacementId(null); setProjectPath('')
+    setFile(restored); setSourceDataUrl(project.sourceDataUrl); setImageUrl(URL.createObjectURL(restored)); setSelectedPlacementId(null); setProjectPath(result.filePath || '')
     setStatus('Skycut project reopened.')
   }
 
