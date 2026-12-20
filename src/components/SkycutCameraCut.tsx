@@ -507,7 +507,7 @@ export function SkycutCameraCut({ onClose }: { onClose: () => void }) {
   const duplicateSelected = () => {
     const source = placements.find((item, index) => (item.id ?? index + 1) === selectedPlacementId) || placements[placements.length - 1]
     if (!source) return
-    const id = Math.max(0, ...customPlacements.map(item => item.id || 0)) + 1
+    const id = Math.max(0, ...placements.map(item => item.id || 0), ...customPlacements.map(item => item.id || 0)) + 1
     const copy = { ...source, id, x: source.x + 5, y: source.y + 5 }
     setCustomPlacements(current => current.length ? [...current, copy] : [...placements.map((item, index) => ({ ...item, id: item.id ?? index + 1 })), copy])
     setLayoutMode('custom')
