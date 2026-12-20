@@ -902,15 +902,19 @@ export function SkycutCameraCut({ onClose }: { onClose: () => void }) {
       if (tilingEnabled && !activeTile) throw new Error('Tile settings are invalid. Check tile width, height and overlap.')
       const stickerCanvas = await loadCanvas()
       const exportContours = extractAlphaContours(stickerCanvas)
+      const exportColorRegions = colorSeparationEnabled ? extractColorRegions(stickerCanvas) : []
       const exportPairs = buildPrintCutPairs(orderedPlacements)
-      const exportKissPaths = kissCutEnabled ? buildCutPaths(exportContours, exportPairs, border, sx, sy, ox, oy, stickerCanvas.width, stickerCanvas.height).filter(path => {
-        const operation = objectCutSettings[path.placementId || 0]?.operation || 'both'
-        return operation === 'both' || operation === 'kiss'
-      }) : []
-      const exportDiePaths = dieCutEnabled ? buildCutPaths(exportContours, exportPairs, border, sx, sy, ox, oy, stickerCanvas.width, stickerCanvas.height).filter(path => {
-        const operation = objectCutSettings[path.placementId || 0]?.operation || 'both'
-        return operation === 'both' || operation === 'die'
-      }) : []
+      const exportBasePaths = colorSeparationEnabled
+        ? exportColorRegions.flatMap(region => buildCutPaths(region.contours, exportPairs, border, sx, sy, ox, oy, stickerCanvas.width, stickerCanvas.height, region.id))
+        : buildCutPaths(exportContours, exportPairs, border, sx, sy, ox, oy, stickerCanvas.width, stickerCanvas.height)
+      const filterExportPaths = (operation: 'kiss' | 'die') => exportBasePaths.filter(path => {
+        const objectOperation = objectCutSettings[path.placementId || 0]?.operation || 'both'
+        const colorRegion = exportColorRegions.find(region => region.id === path.colorId)
+        const colorOperation = colorOperations[path.colorId || 0] || (colorRegion?.touchesEdge ? 'none' : 'both')
+        return (objectOperation === 'both' || objectOperation === operation) && (!colorSeparationEnabled || colorOperation === 'both' || colorOperation === operation)
+      })
+      const exportKissPaths = kissCutEnabled ? filterExportPaths('kiss') : []
+      const exportDiePaths = dieCutEnabled ? filterExportPaths('die') : []
       if (!exportKissPaths.length && !exportDiePaths.length) throw new Error('Enable at least one cut layer and ensure valid contour paths are detected.')
       // Keep PLT cut coordinates in the same physical page coordinate system as the print PDF and registration marks.
       const rawExportPaths = layerOrder.flatMap(layer => layer === 'kiss' ? exportKissPaths.map(path => ({ ...path, operation: 'kiss' as const })) : layer === 'die' ? exportDiePaths.map(path => ({ ...path, operation: 'die' as const })) : [])
