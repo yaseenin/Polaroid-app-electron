@@ -343,27 +343,13 @@ export function SkycutCameraCut({ onClose }: { onClose: () => void }) {
   }, [dimensions, registrationPlacements, registrationMarkReference, markSize, markThickness, markOffset, valid])
   const previewScale = Math.min(420 / dimensions.width, 520 / dimensions.height)
   const sheetStyle = { width: dimensions.width * previewScale, height: dimensions.height * previewScale }
-  // Skycut's documented first registration point is the lower-right mark. The manual confirms
-  // four marks plus a second read of the first, but does not publish the intermediate travel order.
-  const scanMarkPoints = useMemo(() => {
-    const corner = (lineIndex: number, fallback: Point): Point => registrationLines[lineIndex]
-      ? { x: registrationLines[lineIndex].x1, y: registrationLines[lineIndex].y1 }
-      : fallback
-    const tl = corner(0, { x: 0, y: 0 })
-    const tr = corner(2, { x: dimensions.width, y: 0 })
-    const bl = corner(4, { x: 0, y: dimensions.height })
-    const br = corner(6, { x: dimensions.width, y: dimensions.height })
-    return [br, bl, tl, tr, br]
-  }, [registrationLines, dimensions])
-  const scanRoute = scanMarkPoints.map((point, index) => (index === 0 ? 'M ' : 'L ') + point.x + ' ' + point.y).join(' ')
-  const hasScanMarks = registrationMarksEnabled && registrationLines.length === 8
   const playbackSegments = useMemo(() => {
     const paths = [
       ...(kissCutEnabled ? kissCutPaths.map(path => ({ path, color: '#ff2020' })) : []),
       ...(dieCutEnabled ? dieCutPaths.map(path => ({ path, color: '#2563eb' })) : []),
     ]
-    let elapsed = hasScanMarks ? 4.35 : 0.15
-    let current = scanMarkPoints[0]
+    let elapsed = 0.15
+    let current = { x: 0, y: 0 }
     return paths.filter(item => item.path.points.length > 1).map(item => {
       const points = [...item.path.points, item.path.points[0]]
       const start = points[0]
@@ -390,7 +376,7 @@ export function SkycutCameraCut({ onClose }: { onClose: () => void }) {
         duration,
       }
     })
-  }, [kissCutEnabled, kissCutPaths, dieCutEnabled, dieCutPaths, scanMarkPoints, hasScanMarks])
+  }, [kissCutEnabled, kissCutPaths, dieCutEnabled, dieCutPaths])
 
   const handleFile = (selected: File | undefined) => {
     if (!selected) return
@@ -584,23 +570,17 @@ export function SkycutCameraCut({ onClose }: { onClose: () => void }) {
           </div>
           {previewStarted && <div key={previewRun} className={`skycut-playback-overlay ${previewPlaying ? 'is-playing' : 'is-paused'}`}>
             <svg ref={playbackSvgRef} className="skycut-playback-paths" viewBox={`0 0 ${dimensions.width} ${dimensions.height}`} preserveAspectRatio="none">
-              {hasScanMarks && <>
-                <polyline points={scanMarkPoints.map(point => point.x + ',' + point.y).join(' ')} fill="none" stroke="#00bfff" strokeWidth="0.45" strokeDasharray="1.5 1.5" />
-                <circle cx={scanMarkPoints[0].x} cy={scanMarkPoints[0].y} r="2.1" fill="#00d5ff" stroke="#075985" strokeWidth="0.7">
-                  <animateMotion path={scanRoute} dur="4.2s" begin="0s" fill="freeze" calcMode="linear" keyPoints="0;0;0.25;0.25;0.5;0.5;0.75;0.75;1" keyTimes="0;0.12;0.25;0.37;0.5;0.62;0.75;0.87;1" />
-                </circle>
-              </>}
               {playbackSegments.map((segment, index) => <path key={`play-cut-${index}`} d={segment.d} fill="none" stroke={segment.color} strokeWidth="0.55" pathLength="1" strokeDasharray="1" strokeDashoffset="1" className="skycut-playback-cut-line" style={{ animationDelay: `${segment.delay}s`, animationDuration: `${segment.duration}s` }} />)}
-              <circle cx={scanMarkPoints[0].x} cy={scanMarkPoints[0].y} r="2.2" fill="#facc15" stroke="#111827" strokeWidth="0.8">
+              <circle cx="0" cy="0" r="2.2" fill="#facc15" stroke="#111827" strokeWidth="0.8">
                 {playbackSegments.map((segment, index) => <animateMotion key={`pen-up-${index}`} path={segment.travelD} dur={`${segment.travelDuration}s`} begin={`${segment.travelDelay}s`} fill="freeze" calcMode="linear" />)}
                 {playbackSegments.map((segment, index) => <animateMotion key={`pen-down-${index}`} path={segment.d} dur={`${segment.duration}s`} begin={`${segment.delay}s`} fill="freeze" calcMode="linear" />)}
               </circle>
             </svg>
           </div>}
           <div className="skycut-playback-controls">
-            <button disabled={!file || !valid || !placements.length || !activeCutPaths.length} onClick={togglePlaybackPreview}>{previewPlaying ? 'Pause preview' : previewStarted ? 'Resume preview' : 'Play scan & cut preview'}</button>
+            <button disabled={!file || !valid || !placements.length || !activeCutPaths.length} onClick={togglePlaybackPreview}>{previewPlaying ? 'Pause preview' : previewStarted ? 'Resume preview' : 'Play cut preview'}</button>
             <button disabled={!file || !valid || !placements.length || !activeCutPaths.length} onClick={restartPlaybackPreview}>Restart</button>
-            <small>Camera starts at the lower-right mark and reads all four marks plus the first again. The manual does not specify the intermediate scan order, so the displayed corner route is illustrative. The pen follows the generated PLT path order, including pen-up travel between contours; this does not control the physical cutter.</small>
+            <small>Preview follows the generated PLT cutting-path order, showing pen-up travel between contours and pen-down cutting movements. Registration scanning is not shown.</small>
           </div>
           <small>{dimensions.label} · {placements.length} copies · {contours.length} artwork contours · {kissCutPaths.length} kiss paths · {dieCutPaths.length} die paths · {registrationLines.length / 2} registration marks · 300 DPI</small>
         </section>
