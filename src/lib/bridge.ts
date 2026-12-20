@@ -16,7 +16,7 @@ export function getFolderOf(filePath: string | undefined): string | null {
 
 export type PickerResult = { canceled: boolean; filePaths: string[]; fileModifiedTimes?: Array<number | null> }
 export type SaveResult = { ok: boolean; canceled?: boolean; filePath?: string; error?: string }
-export type OpenProjectResult = { canceled: boolean; project?: unknown; error?: string }
+export type OpenProjectResult = { canceled: boolean; project?: unknown; filePath?: string; error?: string }
 export type PdfVectorPayload = {
   path: string
   fill: string | null
@@ -74,6 +74,8 @@ export type ExportPayload = {
 /** Everything the preload script exposes as `window.polaroidEngine`. */
 export type Bridge = {
   openImagePicker?: () => Promise<PickerResult>
+  openSkycutProject?: () => Promise<OpenProjectResult>
+  saveSkycutProject?: (payload: { project: unknown; filePath?: string }) => Promise<SaveResult>
   openProject?: () => Promise<OpenProjectResult>
   saveProject?: (project: unknown) => Promise<SaveResult>
   addRecentFile?: (filePath: string) => Promise<void>
