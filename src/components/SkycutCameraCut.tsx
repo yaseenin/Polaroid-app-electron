@@ -897,6 +897,18 @@ export function SkycutCameraCut({ onClose }: { onClose: () => void }) {
     else if (!result?.canceled) setStatus(result?.error || 'Unable to export queued PLT job.')
   }
 
+  const exportAllQueuedJobs = async () => {
+    if (!jobQueue.length) return
+    const files = jobQueue.map(job => {
+      const encoded = new TextEncoder().encode(job.content)
+      const bytes = encoded.buffer.slice(encoded.byteOffset, encoded.byteOffset + encoded.byteLength) as ArrayBuffer
+      return { fileName: job.name, bytes }
+    })
+    const result = await getBridge()?.saveSkycutPltBatch?.(files)
+    if (result?.ok) setStatus(`Saved ${result.count || files.length} queued PLT jobs to ${result.directory}.`)
+    else if (!result?.canceled) setStatus(result?.error || 'Unable to export the queued PLT jobs.')
+  }
+
   const exportAllTilePlts = async () => {
     setBusy(true)
     try {
@@ -1017,6 +1029,7 @@ export function SkycutCameraCut({ onClose }: { onClose: () => void }) {
           <div className="skycut-layer-panel">
             <strong>PLT Job Spooler · local queue</strong>
             <button onClick={addPltJobToQueue} disabled={!file || busy || !activeCutPaths.length || !placementsFit}>Add current cut job to queue</button>
+            <button onClick={exportAllQueuedJobs} disabled={!jobQueue.length || busy}>Export all queued jobs to folder</button>
             <small>{jobQueue.length} queued job(s). Jobs are staged locally; this does not send commands directly to the C24.</small>
             {jobQueue.map(job => <div className="skycut-hotfolder-file" key={job.id}><span title={job.name}>{job.name} · {job.pathCount} paths</span><button onClick={() => void exportQueuedJob(job)}>Save PLT</button><button onClick={() => setJobQueue(current => current.filter(item => item.id !== job.id))}>×</button></div>)}
           </div>
