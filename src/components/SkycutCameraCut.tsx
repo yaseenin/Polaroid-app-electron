@@ -20,6 +20,7 @@ const mmToPltUnits = (mm: number) => Math.round(mm * PLT_UNITS_PER_MM)
 
 type Point = { x: number; y: number }
 type Placement = { x: number; y: number; width: number; height: number; rotationDeg?: number; id?: number }
+type ObjectCutSettings = { operation: 'both' | 'kiss' | 'die' | 'none'; passes: string; speed: string; pressure: string; bladeOffset: string }
 // SCAL stores each print image and its cut shape as one grouped pair with a shared transform.
 type PrintCutPair = { id: number; print: Placement; cut: Placement }
 type CutPath = SkycutPath
@@ -355,6 +356,7 @@ export function SkycutCameraCut({ onClose }: { onClose: () => void }) {
   const [showDieCut, setShowDieCut] = useState(true)
   const [layerOrder, setLayerOrder] = useState(['artwork', 'outline', 'registration', 'kiss', 'die'])
   const [objectOrder, setObjectOrder] = useState<number[]>([])
+  const [objectCutSettings, setObjectCutSettings] = useState<Record<number, ObjectCutSettings>>({})
   const [lockedLayers, setLockedLayers] = useState<string[]>([])
   const [lockedObjects, setLockedObjects] = useState<number[]>([])
   const [collapsedLayers, setCollapsedLayers] = useState<string[]>([])
@@ -415,8 +417,14 @@ export function SkycutCameraCut({ onClose }: { onClose: () => void }) {
   const contourCanvasWidth = px(w)
   const contourCanvasHeight = px(h)
   const outlinePaths = useMemo(() => contours.length && valid ? buildCutPaths(contours, printCutPairs, 0, sx, sy, ox, oy, contourCanvasWidth, contourCanvasHeight) : [], [contours, printCutPairs, sx, sy, ox, oy, contourCanvasWidth, contourCanvasHeight, valid])
-  const kissCutPaths = useMemo(() => contours.length && valid ? buildCutPaths(contours, printCutPairs, border, sx, sy, ox, oy, contourCanvasWidth, contourCanvasHeight) : [], [contours, printCutPairs, border, sx, sy, ox, oy, contourCanvasWidth, contourCanvasHeight, valid])
-  const dieCutPaths = useMemo(() => contours.length && valid ? buildCutPaths(contours, printCutPairs, border, sx, sy, ox, oy, contourCanvasWidth, contourCanvasHeight) : [], [contours, printCutPairs, border, sx, sy, ox, oy, contourCanvasWidth, contourCanvasHeight, valid])
+  const kissCutPaths = useMemo(() => contours.length && valid ? buildCutPaths(contours, printCutPairs, border, sx, sy, ox, oy, contourCanvasWidth, contourCanvasHeight).filter(path => {
+    const operation = objectCutSettings[path.placementId || 0]?.operation || 'both'
+    return operation === 'both' || operation === 'kiss'
+  }) : [], [contours, printCutPairs, border, sx, sy, ox, oy, contourCanvasWidth, contourCanvasHeight, valid, objectCutSettings])
+  const dieCutPaths = useMemo(() => contours.length && valid ? buildCutPaths(contours, printCutPairs, border, sx, sy, ox, oy, contourCanvasWidth, contourCanvasHeight).filter(path => {
+    const operation = objectCutSettings[path.placementId || 0]?.operation || 'both'
+    return operation === 'both' || operation === 'die'
+  }) : [], [contours, printCutPairs, border, sx, sy, ox, oy, contourCanvasWidth, contourCanvasHeight, valid, objectCutSettings])
   const activeCutPaths = useMemo(() => {
     const rawPaths = layerOrder.flatMap(layer => {
       if (layer === 'kiss' && kissCutEnabled) return kissCutPaths
@@ -610,7 +618,7 @@ export function SkycutCameraCut({ onClose }: { onClose: () => void }) {
 
   const saveSkycutProject = async () => {
     if (!file || !sourceDataUrl) { setStatus('Import an image before saving the project.'); return }
-    const project = { app: 'SkycutCameraCut', version: 1, fileName: file.name, sourceDataUrl, settings: { cutSortMode, cutPasses, perforationEnabled, perforationCutLength, perforationGapLength, weedingEnabled, weedingHorizontal, weedingVertical, tilingEnabled, tileWidth, tileHeight, tileOverlap, paper, stickerWidth, stickerHeight, gap, marginTop, marginRight, marginBottom, marginLeft, linkedMargins, contourOffset, kissCutEnabled, dieCutEnabled, previewMode, showArtwork, showOutline, showRegistrationMarks, registrationMarksEnabled, registrationMarkSize, registrationMarkThickness, registrationMarkOffset, registrationMarkReference, showKissCut, showDieCut, scaleX, scaleY, offsetX, offsetY, layoutMode, arrayRows, arrayColumns, customPlacements, layerOrder, objectOrder, lockedLayers, lockedObjects, collapsedLayers, layerNames } }
+    const project = { app: 'SkycutCameraCut', version: 1, fileName: file.name, sourceDataUrl, settings: { objectCutSettings, cutSortMode, cutPasses, perforationEnabled, perforationCutLength, perforationGapLength, weedingEnabled, weedingHorizontal, weedingVertical, tilingEnabled, tileWidth, tileHeight, tileOverlap, paper, stickerWidth, stickerHeight, gap, marginTop, marginRight, marginBottom, marginLeft, linkedMargins, contourOffset, kissCutEnabled, dieCutEnabled, previewMode, showArtwork, showOutline, showRegistrationMarks, registrationMarksEnabled, registrationMarkSize, registrationMarkThickness, registrationMarkOffset, registrationMarkReference, showKissCut, showDieCut, scaleX, scaleY, offsetX, offsetY, layoutMode, arrayRows, arrayColumns, customPlacements, layerOrder, objectOrder, lockedLayers, lockedObjects, collapsedLayers, layerNames } }
     const result = await getBridge()?.saveSkycutProject?.({ project, filePath: projectPath || undefined })
     if (result?.ok) { setProjectPath(result.filePath || ''); setStatus('Skycut project saved.') }
     else if (!result?.canceled) setStatus('Unable to save project: ' + (result?.error || 'Project saving is unavailable.'))
@@ -627,6 +635,7 @@ export function SkycutCameraCut({ onClose }: { onClose: () => void }) {
     const setBool = (key: string, setter: (value: boolean) => void) => { if (typeof settings[key] === 'boolean') setter(settings[key] as boolean) }
     setString('paper', value => setPaper(value as PaperKey)); setString('stickerWidth', setStickerWidth); setString('stickerHeight', setStickerHeight); setString('gap', setGap)
     setString('marginTop', setMarginTop); setString('marginRight', setMarginRight); setString('marginBottom', setMarginBottom); setString('marginLeft', setMarginLeft); setBool('linkedMargins', setLinkedMargins)
+    if (settings.objectCutSettings && typeof settings.objectCutSettings === 'object') setObjectCutSettings(settings.objectCutSettings as Record<number, ObjectCutSettings>);
     setString('cutSortMode', value => setCutSortMode(value as CutSortMode)); setString('cutPasses', setCutPasses); setBool('perforationEnabled', setPerforationEnabled); setString('perforationCutLength', setPerforationCutLength); setString('perforationGapLength', setPerforationGapLength); setBool('weedingEnabled', setWeedingEnabled); setString('weedingHorizontal', setWeedingHorizontal); setString('weedingVertical', setWeedingVertical); setBool('tilingEnabled', setTilingEnabled); setString('tileWidth', setTileWidth); setString('tileHeight', setTileHeight); setString('tileOverlap', setTileOverlap);
     setString('contourOffset', setContourOffset); setBool('kissCutEnabled', setKissCutEnabled); setBool('dieCutEnabled', setDieCutEnabled); setString('previewMode', value => setPreviewMode(value as 'print' | 'cut'))
     setBool('showArtwork', setShowArtwork); setBool('showOutline', setShowOutline); setBool('showRegistrationMarks', setShowRegistrationMarks); setBool('registrationMarksEnabled', setRegistrationMarksEnabled)
@@ -857,6 +866,8 @@ export function SkycutCameraCut({ onClose }: { onClose: () => void }) {
                     <button onClick={() => setSelectedPlacementId(id)} title="Select object">▧</button>
                     <span onClick={() => setSelectedPlacementId(id)}>Object {index + 1}</span>
                     <small>{item.width.toFixed(1)} × {item.height.toFixed(1)} mm</small>
+                    <select aria-label={`Object ${index + 1} cut operation`} value={objectCutSettings[id]?.operation || 'both'} onChange={event => setObjectCutSettings(current => ({ ...current, [id]: { operation: event.target.value as ObjectCutSettings['operation'], passes: current[id]?.passes || '1', speed: current[id]?.speed || '300', pressure: current[id]?.pressure || '100', bladeOffset: current[id]?.bladeOffset || '0' } }))}><option value="both">Both</option><option value="kiss">Kiss</option><option value="die">Die</option><option value="none">No cut</option></select>
+                    <input aria-label={`Object ${index + 1} passes`} title="Object passes" type="number" min="1" max="10" value={objectCutSettings[id]?.passes || '1'} onChange={event => setObjectCutSettings(current => ({ ...current, [id]: { operation: current[id]?.operation || 'both', passes: event.target.value, speed: current[id]?.speed || '300', pressure: current[id]?.pressure || '100', bladeOffset: current[id]?.bladeOffset || '0' } }))} />
                     <button title="Duplicate object" onClick={() => duplicateLayerObject(id)}>＋</button>
                     <button title="Delete object" disabled={orderedPlacements.length <= 1} onClick={() => deleteLayerObject(id)}>×</button>
                     <button title={lockedObjects.includes(id) ? 'Unlock object' : 'Lock object'} onClick={() => toggleObjectLock(id)}>{lockedObjects.includes(id) ? '🔒' : '🔓'}</button>
