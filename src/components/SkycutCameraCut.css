@@ -19,3 +19,23 @@
 .skycut-project-actions{display:flex;gap:8px}.skycut-project-actions button{border:1px solid #465365;border-radius:6px;background:#2a3441;color:#f1f5f9;padding:8px 13px;cursor:pointer}.skycut-object-editor{padding:8px;border:1px solid #39485a;border-radius:6px}.skycut-object-editor.selected{border-color:#60a5fa}.skycut-object-editor .skycut-fields{margin-top:7px}.skycut-sticker.draggable{cursor:move;touch-action:none}.skycut-sticker.selected{outline:2px solid #0ea5e9;z-index:4}.skycut-margin-link{flex-direction:row!important;align-items:center}.skycut-margin-link input{width:15px!important}.skycut-sheet{touch-action:none}
 
 .skycut-margin-guide{position:absolute;box-sizing:border-box;border:1px dashed #0ea5e9;background:#0ea5e9;opacity:.12;pointer-events:none;z-index:1}.skycut-margin-guide:after{content:"SAFE MARGIN AREA";position:absolute;top:3px;left:4px;color:#0369a1;font-size:8px;font-weight:700;letter-spacing:.08em;opacity:1}.skycut-fit-warning{color:#fbbf24!important;font-size:12px}
+
+/* Docked Photoshop/Illustrator-style layer stack */
+.skycut-layout{grid-template-columns:290px minmax(360px,1fr) 260px}
+.skycut-layers-dock{min-width:0;display:flex;flex-direction:column;gap:10px;padding:12px 9px;border-left:1px solid #344050;background:#1b222c;overflow:auto}
+.skycut-layers-title{display:flex;align-items:baseline;justify-content:space-between;padding:2px 4px 9px;border-bottom:1px solid #39485a}
+.skycut-layers-title strong{font-size:15px;color:#f1f5f9}.skycut-layers-title small,.skycut-layer-help{font-size:10px;color:#94a3b8}
+.skycut-layer-tree{display:flex;flex-direction:column;gap:3px}
+.skycut-layer-group{border:1px solid #344050;border-radius:5px;background:#202833;overflow:hidden}
+.skycut-layer-row{min-height:34px;display:flex;align-items:center;gap:5px;padding:3px 5px;background:#283341}
+.skycut-layer-row button,.skycut-object-row button{border:0;background:transparent;color:#cbd5e1;padding:3px;cursor:pointer;min-width:20px}
+.skycut-layer-row .skycut-layer-name{min-width:0;flex:1;padding:4px 3px;border:1px solid transparent;background:transparent;color:#e2e8f0;font-size:11px}
+.skycut-layer-row .skycut-layer-name:focus{border-color:#60a5fa;background:#202833;outline:0}
+.skycut-layer-row small{color:#94a3b8;font-size:10px}.skycut-layer-row .is-locked{color:#fbbf24}
+.skycut-layer-disclosure{font-size:13px}.skycut-layer-eye{font-size:15px;color:#93c5fd!important}
+.skycut-object-row{display:flex;align-items:center;gap:5px;padding:4px 5px 4px 27px;min-height:29px;border-top:1px solid #303b49;color:#cbd5e1;font-size:11px;cursor:grab}
+.skycut-object-row.selected{background:#164e63;color:#f0fdfa}.skycut-object-row span{flex:1;cursor:pointer}.skycut-object-row small{font-size:9px;color:#94a3b8}.skycut-object-row button{font-size:11px}
+.skycut-layer-detail{padding:7px 10px 7px 30px;font-size:10px;color:#94a3b8;border-top:1px solid #303b49}
+.skycut-layer-help{line-height:1.5}
+@media(max-width:1100px){.skycut-layout{grid-template-columns:260px minmax(300px,1fr)}.skycut-layers-dock{grid-column:1/-1;max-height:230px;border-left:0;border-top:1px solid #344050}.skycut-layer-tree{display:grid;grid-template-columns:repeat(auto-fit,minmax(210px,1fr))}}
+@media(max-width:700px){.skycut-layout{grid-template-columns:1fr;grid-template-rows:auto 1fr auto}.skycut-layers-dock{grid-column:auto;max-height:220px}}
