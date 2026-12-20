@@ -76,6 +76,12 @@ export type Bridge = {
   openImagePicker?: () => Promise<PickerResult>
   openSkycutProject?: () => Promise<OpenProjectResult>
   saveSkycutProject?: (payload: { project: unknown; filePath?: string }) => Promise<SaveResult>
+  selectSkycutHotFolder?: () => Promise<{ canceled?: boolean; directory?: string }>
+  startSkycutHotFolder?: (directory: string) => Promise<{ ok: boolean; directory?: string; error?: string }>
+  stopSkycutHotFolder?: () => Promise<{ ok: boolean }>
+  readSkycutHotFolderFile?: (filePath: string) => Promise<{ ok: boolean; fileName?: string; dataUrl?: string; error?: string }>
+  onSkycutHotFolderFile?: (callback: (file: { filePath: string; fileName: string; size: number; modifiedAt: number }) => void) => () => void
+  onSkycutHotFolderError?: (callback: (message: string) => void) => () => void
   openProject?: () => Promise<OpenProjectResult>
   saveProject?: (project: unknown) => Promise<SaveResult>
   addRecentFile?: (filePath: string) => Promise<void>
