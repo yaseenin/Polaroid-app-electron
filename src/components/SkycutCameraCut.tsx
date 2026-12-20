@@ -130,61 +130,113 @@ function extractAlphaContours(canvas: HTMLCanvasElement): Point[][] {
   const context = canvas.getContext('2d', { willReadFrequently: true })
   if (!context) throw new Error('Canvas is unavailable for contour detection.')
   const { data, width, height } = context.getImageData(0, 0, canvas.width, canvas.height)
-  const filled = (x: number, y: number) => x >= 0 && y >= 0 && x < width && y < height && data[(y * width + x) * 4 + 3] >= 16
-  type Edge = { a: Point; b: Point; used: boolean }
-  const edges: Edge[] = []
-  const outgoing = new Map<string, number[]>()
-  const key = (p: Point) => p.x + ',' + p.y
-  const add = (a: Point, b: Point) => {
-    const index = edges.length
-    edges.push({ a, b, used: false })
-    const k = key(a)
-    const list = outgoing.get(k) || []
-    list.push(index)
-    outgoing.set(k, list)
+  const threshold = 16
+  // Marching squares interpolates the alpha boundary between pixel centres,
+  // avoiding the one-pixel staircase produced by tracing binary pixel edges.
+  const alphaAt = (x: number, y: number) => (
+    x < 0 || y < 0 || x >= width || y >= height
+      ? 0
+      : data[(y * width + x) * 4 + 3]
+  )
+  type Segment = { a: Point; b: Point; used: boolean }
+  const segments: Segment[] = []
+  const pointKey = (point: Point) => point.x.toFixed(4) + ',' + point.y.toFixed(4)
+  const addSegment = (a: Point, b: Point) => {
+    if (Math.hypot(a.x - b.x, a.y - b.y) > 1e-8) segments.push({ a, b, used: false })
   }
-  for (let y = 0; y < height; y += 1) {
-    for (let x = 0; x < width; x += 1) {
-      if (!filled(x, y)) continue
-      if (!filled(x, y - 1)) add({ x, y }, { x: x + 1, y })
-      if (!filled(x + 1, y)) add({ x: x + 1, y }, { x: x + 1, y: y + 1 })
-      if (!filled(x, y + 1)) add({ x: x + 1, y: y + 1 }, { x, y: y + 1 })
-      if (!filled(x - 1, y)) add({ x, y: y + 1 }, { x, y })
-    }
+  const interpolate = (a: Point, b: Point, va: number, vb: number): Point => {
+    const amount = Math.max(0, Math.min(1, (threshold - va) / (vb - va)))
+    return { x: a.x + (b.x - a.x) * amount, y: a.y + (b.y - a.y) * amount }
   }
-  const loops: Point[][] = []
-  for (let startIndex = 0; startIndex < edges.length; startIndex += 1) {
-    if (edges[startIndex].used) continue
-    const loop: Point[] = []
-    let index = startIndex
-    let guard = 0
-    while (!edges[index].used && guard <= edges.length + 1) {
-      const edge = edges[index]
-      edge.used = true
-      loop.push(edge.a)
-      const candidates = (outgoing.get(key(edge.b)) || []).filter(candidate => !edges[candidate].used)
-      if (!candidates.length) break
-      const dx = edge.b.x - edge.a.x
-      const dy = edge.b.y - edge.a.y
-      const turnRank = (candidate: number) => {
-        const next = edges[candidate]
-        const ndx = next.b.x - next.a.x
-        const ndy = next.b.y - next.a.y
-        const cross = dx * ndy - dy * ndx
-        const dot = dx * ndx + dy * ndy
-        return cross > 0 ? 0 : dot > 0 ? 1 : cross < 0 ? 2 : 3
+
+  for (let y = -1; y < height; y += 1) {
+    for (let x = -1; x < width; x += 1) {
+      const values = [
+        alphaAt(x, y),
+        alphaAt(x + 1, y),
+        alphaAt(x + 1, y + 1),
+        alphaAt(x, y + 1),
+      ]
+      const high = values.map(value => value >= threshold)
+      const code = (high[0] ? 1 : 0) | (high[1] ? 2 : 0) | (high[2] ? 4 : 0) | (high[3] ? 8 : 0)
+      if (code === 0 || code === 15) continue
+
+      const corners: Point[] = [
+        { x: x + 0.5, y: y + 0.5 },
+        { x: x + 1.5, y: y + 0.5 },
+        { x: x + 1.5, y: y + 1.5 },
+        { x: x + 0.5, y: y + 1.5 },
+      ]
+      const edgePoints: Array<Point | null> = [null, null, null, null]
+      const edgeCorners: Array<[number, number]> = [[0, 1], [1, 2], [2, 3], [3, 0]]
+      for (let edge = 0; edge < edgeCorners.length; edge += 1) {
+        const [first, second] = edgeCorners[edge]
+        if (high[first] !== high[second]) {
+          edgePoints[edge] = interpolate(corners[first], corners[second], values[first], values[second])
+        }
       }
-      candidates.sort((a, b) => turnRank(a) - turnRank(b))
-      index = candidates[0]
-      guard += 1
-      if (key(edges[index].a) === key(loop[0]) && edges[index].used) break
+      const pairs: Array<[number, number]> = []
+      const crossed = edgePoints.map((point, index) => point ? index : -1).filter(index => index >= 0)
+      if (crossed.length === 2) {
+        pairs.push([crossed[0], crossed[1]])
+      } else if (crossed.length === 4) {
+        // Resolve diagonal pixel patterns from the cell's interpolated centre.
+        const centreHigh = values.reduce((sum, value) => sum + value, 0) / 4 >= threshold
+        if (code === 5) {
+          if (centreHigh) pairs.push([0, 1], [2, 3])
+          else pairs.push([0, 3], [1, 2])
+        } else {
+          if (centreHigh) pairs.push([0, 3], [1, 2])
+          else pairs.push([0, 1], [2, 3])
+        }
+      }
+      for (const [first, second] of pairs) {
+        const a = edgePoints[first]
+        const b = edgePoints[second]
+        if (a && b) addSegment(a, b)
+      }
     }
-    const clean = simplifyLoop(loop)
-    if (clean.length >= 3) loops.push(clean)
+  }
+
+  const outgoing = new Map<string, number[]>()
+  segments.forEach((segment, index) => {
+    for (const point of [segment.a, segment.b]) {
+      const key = pointKey(point)
+      const connected = outgoing.get(key) || []
+      connected.push(index)
+      outgoing.set(key, connected)
+    }
+  })
+
+  const loops: Point[][] = []
+  for (let startIndex = 0; startIndex < segments.length; startIndex += 1) {
+    if (segments[startIndex].used) continue
+    const first = segments[startIndex]
+    const startPoint = first.a
+    const loop: Point[] = [startPoint]
+    let currentPoint = first.b
+    let currentKey = pointKey(currentPoint)
+    first.used = true
+    let closed = currentKey === pointKey(startPoint)
+    let guard = 0
+    while (!closed && guard <= segments.length) {
+      loop.push(currentPoint)
+      const nextIndex = (outgoing.get(currentKey) || []).find(index => !segments[index].used)
+      if (nextIndex === undefined) break
+      const next = segments[nextIndex]
+      next.used = true
+      currentPoint = pointKey(next.a) === currentKey ? next.b : next.a
+      currentKey = pointKey(currentPoint)
+      closed = currentKey === pointKey(startPoint)
+      guard += 1
+    }
+    if (closed) {
+      const clean = simplifyLoop(loop)
+      if (clean.length >= 3) loops.push(clean)
+    }
   }
   return loops
 }
-
 function polygonArea(points: Point[]): number {
   return points.reduce((sum, point, index) => {
     const next = points[(index + 1) % points.length]
