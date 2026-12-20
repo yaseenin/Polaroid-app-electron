@@ -92,12 +92,18 @@ export function perforateSkycutPaths(paths: SkycutPath[], cutLength: number, gap
   return output
 }
 
-export function buildSkycutWeedingPaths(bounds: { left: number; top: number; right: number; bottom: number }, horizontal: number, vertical: number): SkycutPath[] {
+export function buildSkycutWeedingPaths(bounds: { left: number; top: number; right: number; bottom: number }, horizontal: number, vertical: number, customHorizontal: number[] = [], customVertical: number[] = []): SkycutPath[] {
   const paths: SkycutPath[] = []
   if (horizontal > 0) for (let y = bounds.top + horizontal; y < bounds.bottom - 0.01; y += horizontal) {
     paths.push({ points: [{ x: bounds.left, y }, { x: bounds.right, y }], closed: false, operation: 'weeding' })
   }
   if (vertical > 0) for (let x = bounds.left + vertical; x < bounds.right - 0.01; x += vertical) {
+    paths.push({ points: [{ x, y: bounds.top }, { x, y: bounds.bottom }], closed: false, operation: 'weeding' })
+  }
+  for (const y of customHorizontal) if (Number.isFinite(y) && y > bounds.top && y < bounds.bottom) {
+    paths.push({ points: [{ x: bounds.left, y }, { x: bounds.right, y }], closed: false, operation: 'weeding' })
+  }
+  for (const x of customVertical) if (Number.isFinite(x) && x > bounds.left && x < bounds.right) {
     paths.push({ points: [{ x, y: bounds.top }, { x, y: bounds.bottom }], closed: false, operation: 'weeding' })
   }
   return paths
