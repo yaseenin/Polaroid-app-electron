@@ -50,6 +50,7 @@ contextBridge.exposeInMainWorld('polaroidEngine', {
   }>,
   openSkycutProject: () => ipcRenderer.invoke('open-skycut-project') as Promise<{ canceled: boolean; project?: unknown; filePath?: string; error?: string }>,
   saveSkycutProject: (payload: { project: unknown; filePath?: string }) => ipcRenderer.invoke('save-skycut-project', payload) as Promise<{ ok: boolean; canceled?: boolean; filePath?: string; error?: string }>,
+  saveSkycutPltBatch: (files: Array<{ fileName: string; bytes: ArrayBuffer }>) => ipcRenderer.invoke('save-skycut-plt-batch', { files }) as Promise<{ ok: boolean; canceled?: boolean; directory?: string; count?: number; error?: string }>,
   selectSkycutHotFolder: () => ipcRenderer.invoke('skycut-select-hotfolder') as Promise<{ canceled?: boolean; directory?: string }>,
   startSkycutHotFolder: (directory: string) => ipcRenderer.invoke('skycut-start-hotfolder', directory) as Promise<{ ok: boolean; directory?: string; error?: string }>,
   stopSkycutHotFolder: () => ipcRenderer.invoke('skycut-stop-hotfolder') as Promise<{ ok: boolean }>,
