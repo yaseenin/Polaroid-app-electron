@@ -320,6 +320,9 @@ export function SkycutCameraCut({ onClose }: { onClose: () => void }) {
   const [linkedMargins, setLinkedMargins] = useState(true)
   const dragRef = useRef<{ id: number; x: number; y: number } | null>(null)
   const [projectPath, setProjectPath] = useState('')
+  const [hotFolderPath, setHotFolderPath] = useState('')
+  const [hotFolderWatching, setHotFolderWatching] = useState(false)
+  const [hotFolderFiles, setHotFolderFiles] = useState<Array<{ filePath: string; fileName: string; size: number; modifiedAt: number }>>([])
   const [paper, setPaper] = useState<PaperKey>('a4')
   const [stickerWidth, setStickerWidth] = useState('40')
   const [stickerHeight, setStickerHeight] = useState('40')
@@ -516,6 +519,30 @@ export function SkycutCameraCut({ onClose }: { onClose: () => void }) {
     setStatus(`Loaded ${selected.name}`)
   }
 
+  const selectAndStartHotFolder = async () => {
+    const bridge = getBridge()
+    const selected = await bridge?.selectSkycutHotFolder?.()
+    if (!selected || selected.canceled || !selected.directory) return
+    setHotFolderPath(selected.directory)
+    const result = await bridge?.startSkycutHotFolder?.(selected.directory)
+    if (!result?.ok) { setHotFolderWatching(false); setStatus(result?.error || 'Unable to start Hot Folder.'); return }
+    setHotFolderWatching(true)
+    setStatus('Hot Folder is watching: ' + selected.directory)
+  }
+  const stopHotFolder = async () => {
+    await getBridge()?.stopSkycutHotFolder?.()
+    setHotFolderWatching(false)
+    setStatus('Hot Folder stopped.')
+  }
+  const loadHotFolderArtwork = async (filePath: string) => {
+    const result = await getBridge()?.readSkycutHotFolderFile?.(filePath)
+    if (!result?.ok || !result.dataUrl) { setStatus(result?.error || 'Unable to load Hot Folder artwork.'); return }
+    const response = await fetch(result.dataUrl)
+    const blob = await response.blob()
+    handleFile(new File([blob], result.fileName || 'Hot-Folder-Artwork.png', { type: blob.type || 'image/png' }))
+    setHotFolderFiles(current => current.filter(item => item.filePath !== filePath))
+  }
+
   const loadCanvas = useCallback(async () => {
     if (!imageUrl) throw new Error('Import an image first.')
     const image = new Image()
@@ -558,6 +585,23 @@ export function SkycutCameraCut({ onClose }: { onClose: () => void }) {
     if (previewPlaying) svg.unpauseAnimations()
     else svg.pauseAnimations()
   }, [previewPlaying, previewStarted, previewRun])
+
+  useEffect(() => {
+    const bridge = getBridge()
+    const removeFileListener = bridge?.onSkycutHotFolderFile?.(file => {
+      setHotFolderFiles(current => current.some(item => item.filePath === file.filePath) ? current : [...current, file])
+      setStatus(`Hot Folder received ${file.fileName}`)
+    })
+    const removeErrorListener = bridge?.onSkycutHotFolderError?.(message => {
+      setHotFolderWatching(false)
+      setStatus('Hot Folder error: ' + message)
+    })
+    return () => {
+      removeFileListener?.()
+      removeErrorListener?.()
+      void bridge?.stopSkycutHotFolder?.()
+    }
+  }, [])
 
   const updatePlacement = (id: number, patch: Partial<Placement>) => setCustomPlacements(current => current.map((item, index) => (item.id ?? index + 1) === id ? { ...item, ...patch } : item))
 
@@ -799,6 +843,13 @@ export function SkycutCameraCut({ onClose }: { onClose: () => void }) {
         <aside className="skycut-controls">
           <label className="skycut-file">Sticker artwork<input type="file" accept="image/png,image/jpeg,image/webp" onChange={event => handleFile(event.target.files?.[0])} /></label>
           {file && <small>{file.name}</small>}
+          <div className="skycut-layer-panel">
+            <strong>Hot Folder · automated artwork intake</strong>
+            <small>{hotFolderPath || 'No folder selected'}</small>
+            <div className="skycut-fields"><button onClick={selectAndStartHotFolder} disabled={hotFolderWatching}>Select &amp; Start</button><button onClick={stopHotFolder} disabled={!hotFolderWatching}>Stop</button></div>
+            <small>{hotFolderWatching ? 'Watching for PNG, JPG, JPEG and WebP files.' : 'Folder watcher is stopped.'} · {hotFolderFiles.length} pending file(s)</small>
+            {hotFolderFiles.map(item => <div className="skycut-hotfolder-file" key={item.filePath}><span>{item.fileName}</span><button onClick={() => loadHotFolderArtwork(item.filePath)}>Load</button></div>)}
+          </div>
           <label>Paper<select value={paper} onChange={event => setPaper(event.target.value as PaperKey)}><option value="a4">A4</option><option value="a3">A3</option><option value="4x6">4 × 6 inch</option><option value="12x18">12 × 18 inch</option><option value="13x19">13 × 19 inch</option></select></label>
           <label>Preview mode<select value={previewMode} onChange={event => setPreviewMode(event.target.value as 'print' | 'cut')}><option value="print">Print Preview</option><option value="cut">Cut Preview</option></select></label>
           <div className="skycut-layer-panel">
