@@ -566,6 +566,21 @@ export function SkycutCameraCut({ onClose }: { onClose: () => void }) {
     setObjectOrder(moveItem(ids, ids.indexOf(draggedObject), ids.indexOf(target)))
     setDraggedObject(null)
   }
+  const duplicateLayerObject = (id: number) => {
+    const source = orderedPlacements.find(item => (item.id ?? 0) === id)
+    if (!source) return
+    const nextId = Math.max(0, ...orderedPlacements.map(item => item.id || 0)) + 1
+    const copy = { ...source, id: nextId, x: source.x + 5, y: source.y + 5 }
+    setCustomPlacements(current => [...(layoutMode === 'custom' ? current : orderedPlacements), copy])
+    setLayoutMode('custom')
+    setSelectedPlacementId(nextId)
+  }
+  const deleteLayerObject = (id: number) => {
+    if (orderedPlacements.length <= 1) return
+    setCustomPlacements(current => (layoutMode === 'custom' ? current : orderedPlacements).filter(item => (item.id ?? 0) !== id))
+    setLayoutMode('custom')
+    setSelectedPlacementId(null)
+  }
   const toggleLayerLock = (id: string) => setLockedLayers(current => current.includes(id) ? current.filter(item => item !== id) : [...current, id])
   const toggleObjectLock = (id: number) => setLockedObjects(current => current.includes(id) ? current.filter(item => item !== id) : [...current, id])
   const toggleLayerCollapsed = (id: string) => setCollapsedLayers(current => current.includes(id) ? current.filter(item => item !== id) : [...current, id])
@@ -796,6 +811,8 @@ export function SkycutCameraCut({ onClose }: { onClose: () => void }) {
                     <button onClick={() => setSelectedPlacementId(id)} title="Select object">▧</button>
                     <span onClick={() => setSelectedPlacementId(id)}>Object {index + 1}</span>
                     <small>{item.width.toFixed(1)} × {item.height.toFixed(1)} mm</small>
+                    <button title="Duplicate object" onClick={() => duplicateLayerObject(id)}>＋</button>
+                    <button title="Delete object" disabled={orderedPlacements.length <= 1} onClick={() => deleteLayerObject(id)}>×</button>
                     <button title={lockedObjects.includes(id) ? 'Unlock object' : 'Lock object'} onClick={() => toggleObjectLock(id)}>{lockedObjects.includes(id) ? '🔒' : '🔓'}</button>
                   </div>
                 })}
