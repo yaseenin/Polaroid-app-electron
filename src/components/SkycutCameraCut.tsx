@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type PointerEvent } from 'react'
 import { getBridge } from '../lib/bridge'
-import { buildSkycutWeedingPaths, createSkycutTiles, perforateSkycutPaths, repeatSkycutPaths, sortSkycutPaths, type CutSortMode, type SkycutPath } from '../lib/skycutProduction'
+import { buildSkycutWeedingPaths, clipSkycutPathsToTile, createSkycutTiles, perforateSkycutPaths, repeatSkycutPaths, sortSkycutPaths, type CutSortMode, type SkycutPath } from '../lib/skycutProduction'
 import './SkycutCameraCut.css'
 
 type PaperKey = 'a4' | 'a3' | '4x6' | '12x18' | '13x19'
@@ -343,6 +343,7 @@ export function SkycutCameraCut({ onClose }: { onClose: () => void }) {
   const [tileWidth, setTileWidth] = useState('300')
   const [tileHeight, setTileHeight] = useState('450')
   const [tileOverlap, setTileOverlap] = useState('5')
+  const [selectedTile, setSelectedTile] = useState('1')
   const [previewMode, setPreviewMode] = useState<'print' | 'cut'>('print')
   const [showArtwork, setShowArtwork] = useState(true)
   const [showOutline, setShowOutline] = useState(true)
@@ -377,6 +378,10 @@ export function SkycutCameraCut({ onClose }: { onClose: () => void }) {
   const playbackSvgRef = useRef<SVGSVGElement | null>(null)
 
   const dimensions = PAPERS[paper]
+  const tiles = useMemo(() => tilingEnabled
+    ? createSkycutTiles(dimensions.width, dimensions.height, Number(tileWidth), Number(tileHeight), Number(tileOverlap))
+    : [], [tilingEnabled, dimensions.width, dimensions.height, tileWidth, tileHeight, tileOverlap])
+  const activeTile = tiles.find(tile => tile.index === Number(selectedTile)) || tiles[0]
   const w = Number(stickerWidth)
   const h = Number(stickerHeight)
   const g = Number(gap)
@@ -622,7 +627,7 @@ export function SkycutCameraCut({ onClose }: { onClose: () => void }) {
 
   const saveSkycutProject = async () => {
     if (!file || !sourceDataUrl) { setStatus('Import an image before saving the project.'); return }
-    const project = { app: 'SkycutCameraCut', version: 1, fileName: file.name, sourceDataUrl, settings: { objectCutSettings, cutSortMode, cutPasses, perforationEnabled, perforationCutLength, perforationGapLength, weedingEnabled, weedingHorizontal, weedingVertical, tilingEnabled, tileWidth, tileHeight, tileOverlap, paper, stickerWidth, stickerHeight, gap, marginTop, marginRight, marginBottom, marginLeft, linkedMargins, contourOffset, kissCutEnabled, dieCutEnabled, previewMode, showArtwork, showOutline, showRegistrationMarks, registrationMarksEnabled, registrationMarkSize, registrationMarkThickness, registrationMarkOffset, registrationMarkReference, showKissCut, showDieCut, scaleX, scaleY, offsetX, offsetY, layoutMode, arrayRows, arrayColumns, customPlacements, layerOrder, objectOrder, lockedLayers, lockedObjects, collapsedLayers, layerNames } }
+    const project = { app: 'SkycutCameraCut', version: 1, fileName: file.name, sourceDataUrl, settings: { selectedTile, objectCutSettings, cutSortMode, cutPasses, perforationEnabled, perforationCutLength, perforationGapLength, weedingEnabled, weedingHorizontal, weedingVertical, tilingEnabled, tileWidth, tileHeight, tileOverlap, paper, stickerWidth, stickerHeight, gap, marginTop, marginRight, marginBottom, marginLeft, linkedMargins, contourOffset, kissCutEnabled, dieCutEnabled, previewMode, showArtwork, showOutline, showRegistrationMarks, registrationMarksEnabled, registrationMarkSize, registrationMarkThickness, registrationMarkOffset, registrationMarkReference, showKissCut, showDieCut, scaleX, scaleY, offsetX, offsetY, layoutMode, arrayRows, arrayColumns, customPlacements, layerOrder, objectOrder, lockedLayers, lockedObjects, collapsedLayers, layerNames } }
     const result = await getBridge()?.saveSkycutProject?.({ project, filePath: projectPath || undefined })
     if (result?.ok) { setProjectPath(result.filePath || ''); setStatus('Skycut project saved.') }
     else if (!result?.canceled) setStatus('Unable to save project: ' + (result?.error || 'Project saving is unavailable.'))
@@ -639,7 +644,7 @@ export function SkycutCameraCut({ onClose }: { onClose: () => void }) {
     const setBool = (key: string, setter: (value: boolean) => void) => { if (typeof settings[key] === 'boolean') setter(settings[key] as boolean) }
     setString('paper', value => setPaper(value as PaperKey)); setString('stickerWidth', setStickerWidth); setString('stickerHeight', setStickerHeight); setString('gap', setGap)
     setString('marginTop', setMarginTop); setString('marginRight', setMarginRight); setString('marginBottom', setMarginBottom); setString('marginLeft', setMarginLeft); setBool('linkedMargins', setLinkedMargins)
-    if (settings.objectCutSettings && typeof settings.objectCutSettings === 'object') setObjectCutSettings(settings.objectCutSettings as Record<number, ObjectCutSettings>);
+    setString('selectedTile', setSelectedTile); if (settings.objectCutSettings && typeof settings.objectCutSettings === 'object') setObjectCutSettings(settings.objectCutSettings as Record<number, ObjectCutSettings>);
     setString('cutSortMode', value => setCutSortMode(value as CutSortMode)); setString('cutPasses', setCutPasses); setBool('perforationEnabled', setPerforationEnabled); setString('perforationCutLength', setPerforationCutLength); setString('perforationGapLength', setPerforationGapLength); setBool('weedingEnabled', setWeedingEnabled); setString('weedingHorizontal', setWeedingHorizontal); setString('weedingVertical', setWeedingVertical); setBool('tilingEnabled', setTilingEnabled); setString('tileWidth', setTileWidth); setString('tileHeight', setTileHeight); setString('tileOverlap', setTileOverlap);
     setString('contourOffset', setContourOffset); setBool('kissCutEnabled', setKissCutEnabled); setBool('dieCutEnabled', setDieCutEnabled); setString('previewMode', value => setPreviewMode(value as 'print' | 'cut'))
     setBool('showArtwork', setShowArtwork); setBool('showOutline', setShowOutline); setBool('showRegistrationMarks', setShowRegistrationMarks); setBool('registrationMarksEnabled', setRegistrationMarksEnabled)
@@ -713,6 +718,7 @@ export function SkycutCameraCut({ onClose }: { onClose: () => void }) {
     setBusy(true)
     try {
       if (!valid || !placements.length || !placementsFit) throw new Error('The artwork must fit inside the sheet margins. Adjust the layout or margins.')
+      if (tilingEnabled && !activeTile) throw new Error('Tile settings are invalid. Check tile width, height and overlap.')
       const stickerCanvas = await loadCanvas()
       const exportContours = extractAlphaContours(stickerCanvas)
       const exportPairs = buildPrintCutPairs(orderedPlacements)
@@ -734,13 +740,16 @@ export function SkycutCameraCut({ onClose }: { onClose: () => void }) {
         const bounds = buildCutBoundsPlacement(rawExportPaths)[0]
         if (bounds) orderedExportPaths = [...orderedExportPaths, ...buildSkycutWeedingPaths({ left: bounds.x, top: bounds.y, right: bounds.x + bounds.width, bottom: bounds.y + bounds.height }, Number(weedingHorizontal), Number(weedingVertical))]
       }
-      const content = buildScalPlt(orderedExportPaths, dimensions.width, dimensions.height)
+      const tilePaths = tilingEnabled && activeTile ? clipSkycutPathsToTile(orderedExportPaths, activeTile) : orderedExportPaths
+      if (!tilePaths.length) throw new Error('There are no cutting paths in the selected tile.')
+      const content = buildScalPlt(tilePaths, tilingEnabled && activeTile ? activeTile.width : dimensions.width, tilingEnabled && activeTile ? activeTile.height : dimensions.height)
       const encoded = new TextEncoder().encode(content)
       const bytes = encoded.buffer.slice(encoded.byteOffset, encoded.byteOffset + encoded.byteLength) as ArrayBuffer
-      const defaultName = kissCutEnabled && dieCutEnabled ? 'Skycut-Cut-Paths.plt' : kissCutEnabled ? 'Skycut-Kiss-Cut.plt' : 'Skycut-Die-Cut.plt'
+      const baseName = kissCutEnabled && dieCutEnabled ? 'Skycut-Cut-Paths' : kissCutEnabled ? 'Skycut-Kiss-Cut' : 'Skycut-Die-Cut'
+      const defaultName = `${baseName}${tilingEnabled && activeTile ? `-Tile-${activeTile.index}` : ''}.plt`
       const result = await getBridge()?.saveBinaryFile?.({ bytes, defaultName, extension: 'plt', filterName: 'Skycut PLT Plotter File' })
       if (!result?.ok && !result?.canceled) throw new Error(result?.error || 'PLT export is unavailable.')
-      setStatus(result.canceled ? 'PLT export cancelled.' : `PLT cutting paths saved. Kiss: ${exportKissPaths.length}, Die: ${exportDiePaths.length}.`)
+      setStatus(result.canceled ? 'PLT export cancelled.' : `PLT cutting paths saved${tilingEnabled && activeTile ? ` for tile ${activeTile.index}/${tiles.length}` : ''}. Kiss: ${exportKissPaths.length}, Die: ${exportDiePaths.length}.`)
     } catch (error) {
       setStatus(error instanceof Error ? error.message : String(error))
     } finally {
@@ -786,7 +795,8 @@ export function SkycutCameraCut({ onClose }: { onClose: () => void }) {
             <strong>Tile planning</strong>
             <label><input type="checkbox" checked={tilingEnabled} onChange={event => setTilingEnabled(event.target.checked)} /> Enable tile planning</label>
             {tilingEnabled && <div className="skycut-fields"><label>Tile width (mm)<input type="number" min="1" step="1" value={tileWidth} onChange={event => setTileWidth(event.target.value)} /></label><label>Tile height (mm)<input type="number" min="1" step="1" value={tileHeight} onChange={event => setTileHeight(event.target.value)} /></label><label>Overlap (mm)<input type="number" min="0" step="0.5" value={tileOverlap} onChange={event => setTileOverlap(event.target.value)} /></label></div>}
-            <small>{tilingEnabled ? createSkycutTiles(dimensions.width, dimensions.height, Number(tileWidth), Number(tileHeight), Number(tileOverlap)).length + ' planned tile(s). Tile-specific export and registration are the next integration step.' : 'Tile planning is off.'}</small>
+            {tilingEnabled && <label>Export tile<select value={activeTile?.index || ''} onChange={event => setSelectedTile(event.target.value)}>{tiles.map(tile => <option key={tile.index} value={tile.index}>Tile {tile.index} · row {tile.row}, column {tile.column} · {tile.width.toFixed(1)} × {tile.height.toFixed(1)} mm</option>)}</select></label>}
+            <small>{tilingEnabled ? tiles.length + ' planned tile(s). PLT export clips paths to the selected tile and uses its local origin.' : 'Tile planning is off.'}</small>
           </div>
           <div className="skycut-layer-panel">
             <strong>Imposition</strong>
