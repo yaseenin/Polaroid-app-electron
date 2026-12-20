@@ -340,6 +340,14 @@ export function SkycutCameraCut({ onClose }: { onClose: () => void }) {
   const [registrationMarkReference, setRegistrationMarkReference] = useState<'design' | 'page'>('design')
   const [showKissCut, setShowKissCut] = useState(true)
   const [showDieCut, setShowDieCut] = useState(true)
+  const [layerOrder, setLayerOrder] = useState(['artwork', 'outline', 'registration', 'kiss', 'die'])
+  const [objectOrder, setObjectOrder] = useState<number[]>([])
+  const [lockedLayers, setLockedLayers] = useState<string[]>([])
+  const [lockedObjects, setLockedObjects] = useState<number[]>([])
+  const [collapsedLayers, setCollapsedLayers] = useState<string[]>([])
+  const [layerNames, setLayerNames] = useState<Record<string, string>>({ artwork: 'Artwork', outline: 'Detected Outline', registration: 'Registration Marks', kiss: 'Kiss Cut', die: 'Die Cut' })
+  const [draggedLayer, setDraggedLayer] = useState<string | null>(null)
+  const [draggedObject, setDraggedObject] = useState<number | null>(null)
   const [scaleX, setScaleX] = useState('100')
   const [scaleY, setScaleY] = useState('100')
   const [offsetX, setOffsetX] = useState('0')
@@ -385,16 +393,22 @@ export function SkycutCameraCut({ onClose }: { onClose: () => void }) {
     const centreY = item.y + item.height / 2
     return centreX - rotatedW / 2 >= mLeft && centreY - rotatedH / 2 >= mTop && centreX + rotatedW / 2 <= dimensions.width - mRight && centreY + rotatedH / 2 <= dimensions.height - mBottom
   })
-  const printCutPairs = useMemo(() => buildPrintCutPairs(placements), [placements])
+  const orderedPlacements = useMemo(() => {
+    if (!objectOrder.length) return placements
+    const rank = new Map(objectOrder.map((id, index) => [id, index]))
+    return [...placements].sort((a, b) => (rank.get(a.id ?? 0) ?? Number.MAX_SAFE_INTEGER) - (rank.get(b.id ?? 0) ?? Number.MAX_SAFE_INTEGER))
+  }, [placements, objectOrder])
+  const printCutPairs = useMemo(() => buildPrintCutPairs(orderedPlacements), [orderedPlacements])
   const contourCanvasWidth = px(w)
   const contourCanvasHeight = px(h)
   const outlinePaths = useMemo(() => contours.length && valid ? buildCutPaths(contours, printCutPairs, 0, sx, sy, ox, oy, contourCanvasWidth, contourCanvasHeight) : [], [contours, printCutPairs, sx, sy, ox, oy, contourCanvasWidth, contourCanvasHeight, valid])
   const kissCutPaths = useMemo(() => contours.length && valid ? buildCutPaths(contours, printCutPairs, border, sx, sy, ox, oy, contourCanvasWidth, contourCanvasHeight) : [], [contours, printCutPairs, border, sx, sy, ox, oy, contourCanvasWidth, contourCanvasHeight, valid])
   const dieCutPaths = useMemo(() => contours.length && valid ? buildCutPaths(contours, printCutPairs, border, sx, sy, ox, oy, contourCanvasWidth, contourCanvasHeight) : [], [contours, printCutPairs, border, sx, sy, ox, oy, contourCanvasWidth, contourCanvasHeight, valid])
-  const activeCutPaths = useMemo(() => [
-    ...(kissCutEnabled ? kissCutPaths : []),
-    ...(dieCutEnabled ? dieCutPaths : []),
-  ], [kissCutEnabled, kissCutPaths, dieCutEnabled, dieCutPaths])
+  const activeCutPaths = useMemo(() => layerOrder.flatMap(layer => {
+    if (layer === 'kiss' && kissCutEnabled) return kissCutPaths
+    if (layer === 'die' && dieCutEnabled) return dieCutPaths
+    return []
+  }), [layerOrder, kissCutEnabled, kissCutPaths, dieCutEnabled, dieCutPaths])
   const registrationPlacements = useMemo(() => {
     const cutBounds = buildCutBoundsPlacement(activeCutPaths)
     return cutBounds.length ? cutBounds : placements
@@ -408,10 +422,11 @@ export function SkycutCameraCut({ onClose }: { onClose: () => void }) {
   const previewScale = Math.min(420 / dimensions.width, 520 / dimensions.height)
   const sheetStyle = { width: dimensions.width * previewScale, height: dimensions.height * previewScale }
   const playbackSegments = useMemo(() => {
-    const paths = [
-      ...(kissCutEnabled ? kissCutPaths.map(path => ({ path, color: '#ff2020' })) : []),
-      ...(dieCutEnabled ? dieCutPaths.map(path => ({ path, color: '#2563eb' })) : []),
-    ]
+    const paths = layerOrder.flatMap(layer => {
+      if (layer === 'kiss' && kissCutEnabled) return kissCutPaths.map(path => ({ path, color: '#ff2020' }))
+      if (layer === 'die' && dieCutEnabled) return dieCutPaths.map(path => ({ path, color: '#2563eb' }))
+      return []
+    })
     let elapsed = 0.15
     let current = { x: 0, y: 0 }
     return paths.filter(item => item.path.points.length > 1).map(item => {
@@ -440,7 +455,7 @@ export function SkycutCameraCut({ onClose }: { onClose: () => void }) {
         duration,
       }
     })
-  }, [kissCutEnabled, kissCutPaths, dieCutEnabled, dieCutPaths])
+  }, [layerOrder, kissCutEnabled, kissCutPaths, dieCutEnabled, dieCutPaths])
 
   const handleFile = (selected: File | undefined) => {
     if (!selected) return
@@ -453,6 +468,8 @@ export function SkycutCameraCut({ onClose }: { onClose: () => void }) {
     setImageUrl(url)
     setLayoutMode('single')
     setCustomPlacements([])
+    setObjectOrder([])
+    setLockedObjects([])
     setSelectedPlacementId(null)
     setContours([])
     setContourError('')
@@ -515,7 +532,7 @@ export function SkycutCameraCut({ onClose }: { onClose: () => void }) {
   }
 
   const handlePlacementPointerDown = (event: PointerEvent<HTMLDivElement>, id: number) => {
-    if (layoutMode !== 'custom') return
+    if (layoutMode !== 'custom' || lockedLayers.includes('artwork') || lockedObjects.includes(id)) return
     event.preventDefault()
     event.currentTarget.setPointerCapture(event.pointerId)
     dragRef.current = { id, x: event.clientX, y: event.clientY }
@@ -531,9 +548,31 @@ export function SkycutCameraCut({ onClose }: { onClose: () => void }) {
   }
   const handlePlacementPointerUp = () => { dragRef.current = null }
 
+  const moveItem = <T,>(items: T[], from: number, to: number): T[] => {
+    if (from < 0 || to < 0 || from >= items.length || to >= items.length || from === to) return items
+    const next = [...items]
+    const [item] = next.splice(from, 1)
+    next.splice(to, 0, item)
+    return next
+  }
+  const reorderLayer = (target: string) => {
+    if (!draggedLayer || draggedLayer === target || lockedLayers.includes(draggedLayer) || lockedLayers.includes(target)) return
+    setLayerOrder(current => moveItem(current, current.indexOf(draggedLayer), current.indexOf(target)))
+    setDraggedLayer(null)
+  }
+  const reorderObject = (target: number) => {
+    if (draggedObject === null || draggedObject === target || lockedLayers.includes('artwork') || lockedObjects.includes(draggedObject) || lockedObjects.includes(target)) return
+    const ids = orderedPlacements.map((item, index) => item.id ?? index + 1)
+    setObjectOrder(moveItem(ids, ids.indexOf(draggedObject), ids.indexOf(target)))
+    setDraggedObject(null)
+  }
+  const toggleLayerLock = (id: string) => setLockedLayers(current => current.includes(id) ? current.filter(item => item !== id) : [...current, id])
+  const toggleObjectLock = (id: number) => setLockedObjects(current => current.includes(id) ? current.filter(item => item !== id) : [...current, id])
+  const toggleLayerCollapsed = (id: string) => setCollapsedLayers(current => current.includes(id) ? current.filter(item => item !== id) : [...current, id])
+
   const saveSkycutProject = async () => {
     if (!file || !sourceDataUrl) { setStatus('Import an image before saving the project.'); return }
-    const project = { app: 'SkycutCameraCut', version: 1, fileName: file.name, sourceDataUrl, settings: { paper, stickerWidth, stickerHeight, gap, marginTop, marginRight, marginBottom, marginLeft, linkedMargins, contourOffset, kissCutEnabled, dieCutEnabled, previewMode, showArtwork, showOutline, showRegistrationMarks, registrationMarksEnabled, registrationMarkSize, registrationMarkThickness, registrationMarkOffset, registrationMarkReference, showKissCut, showDieCut, scaleX, scaleY, offsetX, offsetY, layoutMode, arrayRows, arrayColumns, customPlacements } }
+    const project = { app: 'SkycutCameraCut', version: 1, fileName: file.name, sourceDataUrl, settings: { paper, stickerWidth, stickerHeight, gap, marginTop, marginRight, marginBottom, marginLeft, linkedMargins, contourOffset, kissCutEnabled, dieCutEnabled, previewMode, showArtwork, showOutline, showRegistrationMarks, registrationMarksEnabled, registrationMarkSize, registrationMarkThickness, registrationMarkOffset, registrationMarkReference, showKissCut, showDieCut, scaleX, scaleY, offsetX, offsetY, layoutMode, arrayRows, arrayColumns, customPlacements, layerOrder, objectOrder, lockedLayers, lockedObjects, collapsedLayers, layerNames } }
     const result = await getBridge()?.saveSkycutProject?.({ project, filePath: projectPath || undefined })
     if (result?.ok) { setProjectPath(result.filePath || ''); setStatus('Skycut project saved.') }
     else if (!result?.canceled) setStatus('Unable to save project: ' + (result?.error || 'Project saving is unavailable.'))
@@ -556,6 +595,12 @@ export function SkycutCameraCut({ onClose }: { onClose: () => void }) {
     setBool('showKissCut', setShowKissCut); setBool('showDieCut', setShowDieCut); setString('scaleX', setScaleX); setString('scaleY', setScaleY); setString('offsetX', setOffsetX); setString('offsetY', setOffsetY)
     setString('layoutMode', value => setLayoutMode(value as 'single' | 'array' | 'custom')); setString('arrayRows', setArrayRows); setString('arrayColumns', setArrayColumns)
     if (Array.isArray(settings.customPlacements)) setCustomPlacements(settings.customPlacements as Placement[])
+    if (Array.isArray(settings.layerOrder)) setLayerOrder(settings.layerOrder.filter((item): item is string => ['artwork', 'outline', 'registration', 'kiss', 'die'].includes(String(item))))
+    if (Array.isArray(settings.objectOrder)) setObjectOrder(settings.objectOrder.filter((item): item is number => Number.isFinite(item)))
+    if (Array.isArray(settings.lockedLayers)) setLockedLayers(settings.lockedLayers.filter((item): item is string => typeof item === 'string'))
+    if (Array.isArray(settings.lockedObjects)) setLockedObjects(settings.lockedObjects.filter((item): item is number => Number.isFinite(item)))
+    if (Array.isArray(settings.collapsedLayers)) setCollapsedLayers(settings.collapsedLayers.filter((item): item is string => typeof item === 'string'))
+    if (settings.layerNames && typeof settings.layerNames === 'object') setLayerNames(settings.layerNames as Record<string, string>)
     const response = await fetch(project.sourceDataUrl)
     const blob = await response.blob()
     const restored = new File([blob], project.fileName || 'Skycut-artwork.png', { type: blob.type || 'image/png' })
@@ -618,12 +663,13 @@ export function SkycutCameraCut({ onClose }: { onClose: () => void }) {
       if (!valid || !placements.length || !placementsFit) throw new Error('The artwork must fit inside the sheet margins. Adjust the layout or margins.')
       const stickerCanvas = await loadCanvas()
       const exportContours = extractAlphaContours(stickerCanvas)
-      const exportPairs = buildPrintCutPairs(placements)
+      const exportPairs = buildPrintCutPairs(orderedPlacements)
       const exportKissPaths = kissCutEnabled ? buildCutPaths(exportContours, exportPairs, border, sx, sy, ox, oy, stickerCanvas.width, stickerCanvas.height) : []
       const exportDiePaths = dieCutEnabled ? buildCutPaths(exportContours, exportPairs, border, sx, sy, ox, oy, stickerCanvas.width, stickerCanvas.height) : []
       if (!exportKissPaths.length && !exportDiePaths.length) throw new Error('Enable at least one cut layer and ensure valid contour paths are detected.')
       // Keep PLT cut coordinates in the same physical page coordinate system as the print PDF and registration marks.
-      const content = buildScalPlt([...exportKissPaths, ...exportDiePaths], dimensions.width, dimensions.height)
+      const orderedExportPaths = layerOrder.flatMap(layer => layer === 'kiss' ? exportKissPaths : layer === 'die' ? exportDiePaths : [])
+      const content = buildScalPlt(orderedExportPaths, dimensions.width, dimensions.height)
       const encoded = new TextEncoder().encode(content)
       const bytes = encoded.buffer.slice(encoded.byteOffset, encoded.byteOffset + encoded.byteLength) as ArrayBuffer
       const defaultName = kissCutEnabled && dieCutEnabled ? 'Skycut-Cut-Paths.plt' : kissCutEnabled ? 'Skycut-Kiss-Cut.plt' : 'Skycut-Die-Cut.plt'
@@ -649,15 +695,6 @@ export function SkycutCameraCut({ onClose }: { onClose: () => void }) {
           {file && <small>{file.name}</small>}
           <label>Paper<select value={paper} onChange={event => setPaper(event.target.value as PaperKey)}><option value="a4">A4</option><option value="a3">A3</option><option value="4x6">4 × 6 inch</option><option value="12x18">12 × 18 inch</option><option value="13x19">13 × 19 inch</option></select></label>
           <label>Preview mode<select value={previewMode} onChange={event => setPreviewMode(event.target.value as 'print' | 'cut')}><option value="print">Print Preview</option><option value="cut">Cut Preview</option></select></label>
-          <div className="skycut-layer-panel">
-            <strong>Project Layers · 5</strong>
-            <small>{file ? '1 source artwork' : 'No artwork loaded'} · {placements.length} placed object(s) · {kissCutPaths.length} kiss paths · {dieCutPaths.length} die paths</small>
-            <label><input type="checkbox" checked={showArtwork} onChange={event => setShowArtwork(event.target.checked)} /> Artwork</label>
-            <label><input type="checkbox" checked={showOutline} onChange={event => setShowOutline(event.target.checked)} /> Detected outline</label>
-            <label><input type="checkbox" checked={showRegistrationMarks} onChange={event => setShowRegistrationMarks(event.target.checked)} /> Registration marks</label>
-            <label><input type="checkbox" checked={showKissCut} onChange={event => setShowKissCut(event.target.checked)} /> Show Kiss Cut path</label>
-            <label><input type="checkbox" checked={showDieCut} onChange={event => setShowDieCut(event.target.checked)} /> Show Die Cut path</label>
-          </div>
           <div className="skycut-layer-panel">
             <strong>Skycut C24 registration marks</strong>
             <label><input type="checkbox" checked={registrationMarksEnabled} onChange={event => setRegistrationMarksEnabled(event.target.checked)} /> Enable registration marks on this page</label>
@@ -727,6 +764,47 @@ export function SkycutCameraCut({ onClose }: { onClose: () => void }) {
           </div>
           <small>{dimensions.label} · {placements.length} placed object(s) · {contours.length} artwork contours · {kissCutPaths.length} kiss paths · {dieCutPaths.length} die paths · {registrationLines.length / 2} registration marks · 300 DPI</small>
         </section>
+        <aside className="skycut-layers-dock">
+          <div className="skycut-layers-title"><strong>Layers</strong><small>{placements.length} object(s) · {layerOrder.length} layers</small></div>
+          <div className="skycut-layer-tree">
+            {layerOrder.map(layer => {
+              const visible = layer === 'artwork' ? showArtwork : layer === 'outline' ? showOutline : layer === 'registration' ? showRegistrationMarks : layer === 'kiss' ? showKissCut : showDieCut
+              const setVisible = layer === 'artwork' ? setShowArtwork : layer === 'outline' ? setShowOutline : layer === 'registration' ? setShowRegistrationMarks : layer === 'kiss' ? setShowKissCut : setShowDieCut
+              const count = layer === 'artwork' ? placements.length : layer === 'outline' ? outlinePaths.length : layer === 'registration' ? registrationLines.length / 2 : layer === 'kiss' ? kissCutPaths.length : dieCutPaths.length
+              const isCollapsed = collapsedLayers.includes(layer)
+              return <div className="skycut-layer-group" key={layer}
+                draggable={!lockedLayers.includes(layer)}
+                onDragStart={() => setDraggedLayer(layer)}
+                onDragOver={event => event.preventDefault()}
+                onDrop={event => { event.preventDefault(); reorderLayer(layer) }}
+                onDragEnd={() => setDraggedLayer(null)}>
+                <div className="skycut-layer-row">
+                  <button className="skycut-layer-disclosure" title={isCollapsed ? 'Expand layer' : 'Collapse layer'} onClick={() => toggleLayerCollapsed(layer)}>{isCollapsed ? '▸' : '▾'}</button>
+                  <button className="skycut-layer-eye" title={visible ? 'Hide layer' : 'Show layer'} onClick={() => setVisible(!visible)}>{visible ? '◉' : '○'}</button>
+                  <input className="skycut-layer-name" aria-label="Layer name" value={layerNames[layer] || layer} onChange={event => setLayerNames(current => ({ ...current, [layer]: event.target.value }))} />
+                  <small>{count}</small>
+                  <button className={lockedLayers.includes(layer) ? 'is-locked' : 'skycut-layer-lock'} title={lockedLayers.includes(layer) ? 'Unlock layer' : 'Lock layer'} onClick={() => toggleLayerLock(layer)}>{lockedLayers.includes(layer) ? '🔒' : '🔓'}</button>
+                </div>
+                {!isCollapsed && layer === 'artwork' && orderedPlacements.map((item, index) => {
+                  const id = item.id ?? index + 1
+                  return <div key={id} className={`skycut-object-row ${selectedPlacementId === id ? 'selected' : ''}`}
+                    draggable={!lockedLayers.includes('artwork') && !lockedObjects.includes(id)}
+                    onDragStart={() => setDraggedObject(id)}
+                    onDragOver={event => event.preventDefault()}
+                    onDrop={event => { event.preventDefault(); reorderObject(id) }}
+                    onDragEnd={() => setDraggedObject(null)}>
+                    <button onClick={() => setSelectedPlacementId(id)} title="Select object">▧</button>
+                    <span onClick={() => setSelectedPlacementId(id)}>Object {index + 1}</span>
+                    <small>{item.width.toFixed(1)} × {item.height.toFixed(1)} mm</small>
+                    <button title={lockedObjects.includes(id) ? 'Unlock object' : 'Lock object'} onClick={() => toggleObjectLock(id)}>{lockedObjects.includes(id) ? '🔒' : '🔓'}</button>
+                  </div>
+                })}
+                {!isCollapsed && layer !== 'artwork' && <div className="skycut-layer-detail">{layer === 'outline' ? 'Detected artwork contours' : layer === 'registration' ? 'Four camera registration marks' : layer === 'kiss' ? 'Kiss-cut tool paths · red' : 'Die-cut tool paths · blue'}</div>}
+              </div>
+            })}
+          </div>
+          <small className="skycut-layer-help">Drag layers to change operation order. Drag artwork objects to change their cutting sequence. Locked items cannot be moved.</small>
+        </aside>
       </div>
     </div>
   )
