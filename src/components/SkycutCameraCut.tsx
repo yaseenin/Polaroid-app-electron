@@ -895,6 +895,29 @@ export function SkycutCameraCut({ onClose }: { onClose: () => void }) {
     else if (!result?.canceled) setStatus(result?.error || 'Unable to export queued PLT job.')
   }
 
+  const exportAllTilePlts = async () => {
+    setBusy(true)
+    try {
+      if (!tilingEnabled || !tiles.length || !activeCutPaths.length) throw new Error('Enable valid tile planning and create cutting paths first.')
+      const files = tiles.map(tile => {
+        const paths = clipSkycutPathsToTile(activeCutPaths, tile)
+        if (!paths.length) return null
+        const content = buildScalPlt(paths, tile.width, tile.height)
+        const encoded = new TextEncoder().encode(content)
+        const bytes = encoded.buffer.slice(encoded.byteOffset, encoded.byteOffset + encoded.byteLength) as ArrayBuffer
+        return { fileName: `Skycut-Tile-${String(tile.index).padStart(3, '0')}-of-${String(tiles.length).padStart(3, '0')}.plt`, bytes }
+      }).filter((file): file is { fileName: string; bytes: ArrayBuffer } => !!file)
+      if (!files.length) throw new Error('No cutting paths intersect the planned tiles.')
+      const result = await getBridge()?.saveSkycutPltBatch?.(files)
+      if (!result?.ok && !result?.canceled) throw new Error(result?.error || 'Tile batch export is unavailable.')
+      setStatus(result.canceled ? 'Tile batch export cancelled.' : `Saved ${result.count || files.length} tile PLT files to ${result.directory}.`)
+    } catch (error) {
+      setStatus(error instanceof Error ? error.message : String(error))
+    } finally {
+      setBusy(false)
+    }
+  }
+
   const exportPlt = async () => {
     setBusy(true)
     try {
@@ -1001,6 +1024,7 @@ export function SkycutCameraCut({ onClose }: { onClose: () => void }) {
             {tilingEnabled && <div className="skycut-fields"><label>Tile width (mm)<input type="number" min="1" step="1" value={tileWidth} onChange={event => setTileWidth(event.target.value)} /></label><label>Tile height (mm)<input type="number" min="1" step="1" value={tileHeight} onChange={event => setTileHeight(event.target.value)} /></label><label>Overlap (mm)<input type="number" min="0" step="0.5" value={tileOverlap} onChange={event => setTileOverlap(event.target.value)} /></label></div>}
             {tilingEnabled && <label>Export tile<select value={activeTile?.index || ''} onChange={event => setSelectedTile(event.target.value)}>{tiles.map(tile => <option key={tile.index} value={tile.index}>Tile {tile.index} · row {tile.row}, column {tile.column} · {tile.width.toFixed(1)} × {tile.height.toFixed(1)} mm</option>)}</select></label>}
             <small>{tilingEnabled ? tiles.length + ' planned tile(s). PLT export clips paths to the selected tile and uses its local origin.' : 'Tile planning is off.'}</small>
+            {tilingEnabled && <button onClick={exportAllTilePlts} disabled={!file || busy || !tiles.length || !activeCutPaths.length || !placementsFit}>Export all tile PLT files</button>}
           </div>
           <div className="skycut-layer-panel">
             <strong>Imposition</strong>
