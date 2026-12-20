@@ -21,6 +21,7 @@ const mmToPltUnits = (mm: number) => Math.round(mm * PLT_UNITS_PER_MM)
 type Point = { x: number; y: number }
 type Placement = { x: number; y: number; width: number; height: number; rotationDeg?: number; id?: number }
 type ObjectCutSettings = { operation: 'both' | 'kiss' | 'die' | 'none'; passes: string; speed: string; pressure: string; bladeOffset: string }
+type SkycutQueueJob = { id: number; name: string; content: string; pathCount: number; createdAt: string }
 // SCAL stores each print image and its cut shape as one grouped pair with a shared transform.
 type PrintCutPair = { id: number; print: Placement; cut: Placement }
 type CutPath = SkycutPath
@@ -323,6 +324,7 @@ export function SkycutCameraCut({ onClose }: { onClose: () => void }) {
   const [hotFolderPath, setHotFolderPath] = useState('')
   const [hotFolderWatching, setHotFolderWatching] = useState(false)
   const [hotFolderFiles, setHotFolderFiles] = useState<Array<{ filePath: string; fileName: string; size: number; modifiedAt: number }>>([])
+  const [jobQueue, setJobQueue] = useState<SkycutQueueJob[]>([])
   const [paper, setPaper] = useState<PaperKey>('a4')
   const [stickerWidth, setStickerWidth] = useState('40')
   const [stickerHeight, setStickerHeight] = useState('40')
@@ -671,7 +673,7 @@ export function SkycutCameraCut({ onClose }: { onClose: () => void }) {
 
   const saveSkycutProject = async () => {
     if (!file || !sourceDataUrl) { setStatus('Import an image before saving the project.'); return }
-    const project = { app: 'SkycutCameraCut', version: 1, fileName: file.name, sourceDataUrl, settings: { selectedTile, objectCutSettings, cutSortMode, cutPasses, perforationEnabled, perforationCutLength, perforationGapLength, weedingEnabled, weedingHorizontal, weedingVertical, tilingEnabled, tileWidth, tileHeight, tileOverlap, paper, stickerWidth, stickerHeight, gap, marginTop, marginRight, marginBottom, marginLeft, linkedMargins, contourOffset, kissCutEnabled, dieCutEnabled, previewMode, showArtwork, showOutline, showRegistrationMarks, registrationMarksEnabled, registrationMarkSize, registrationMarkThickness, registrationMarkOffset, registrationMarkReference, showKissCut, showDieCut, scaleX, scaleY, offsetX, offsetY, layoutMode, arrayRows, arrayColumns, customPlacements, layerOrder, objectOrder, lockedLayers, lockedObjects, collapsedLayers, layerNames } }
+    const project = { app: 'SkycutCameraCut', version: 1, fileName: file.name, sourceDataUrl, settings: { jobQueue, selectedTile, objectCutSettings, cutSortMode, cutPasses, perforationEnabled, perforationCutLength, perforationGapLength, weedingEnabled, weedingHorizontal, weedingVertical, tilingEnabled, tileWidth, tileHeight, tileOverlap, paper, stickerWidth, stickerHeight, gap, marginTop, marginRight, marginBottom, marginLeft, linkedMargins, contourOffset, kissCutEnabled, dieCutEnabled, previewMode, showArtwork, showOutline, showRegistrationMarks, registrationMarksEnabled, registrationMarkSize, registrationMarkThickness, registrationMarkOffset, registrationMarkReference, showKissCut, showDieCut, scaleX, scaleY, offsetX, offsetY, layoutMode, arrayRows, arrayColumns, customPlacements, layerOrder, objectOrder, lockedLayers, lockedObjects, collapsedLayers, layerNames } }
     const result = await getBridge()?.saveSkycutProject?.({ project, filePath: projectPath || undefined })
     if (result?.ok) { setProjectPath(result.filePath || ''); setStatus('Skycut project saved.') }
     else if (!result?.canceled) setStatus('Unable to save project: ' + (result?.error || 'Project saving is unavailable.'))
@@ -688,6 +690,7 @@ export function SkycutCameraCut({ onClose }: { onClose: () => void }) {
     const setBool = (key: string, setter: (value: boolean) => void) => { if (typeof settings[key] === 'boolean') setter(settings[key] as boolean) }
     setString('paper', value => setPaper(value as PaperKey)); setString('stickerWidth', setStickerWidth); setString('stickerHeight', setStickerHeight); setString('gap', setGap)
     setString('marginTop', setMarginTop); setString('marginRight', setMarginRight); setString('marginBottom', setMarginBottom); setString('marginLeft', setMarginLeft); setBool('linkedMargins', setLinkedMargins)
+    if (Array.isArray(settings.jobQueue)) setJobQueue(settings.jobQueue.filter((job): job is SkycutQueueJob => !!job && typeof job === 'object' && typeof (job as SkycutQueueJob).content === 'string' && typeof (job as SkycutQueueJob).name === 'string'));
     setString('selectedTile', setSelectedTile); if (settings.objectCutSettings && typeof settings.objectCutSettings === 'object') setObjectCutSettings(settings.objectCutSettings as Record<number, ObjectCutSettings>);
     setString('cutSortMode', value => setCutSortMode(value as CutSortMode)); setString('cutPasses', setCutPasses); setBool('perforationEnabled', setPerforationEnabled); setString('perforationCutLength', setPerforationCutLength); setString('perforationGapLength', setPerforationGapLength); setBool('weedingEnabled', setWeedingEnabled); setString('weedingHorizontal', setWeedingHorizontal); setString('weedingVertical', setWeedingVertical); setBool('tilingEnabled', setTilingEnabled); setString('tileWidth', setTileWidth); setString('tileHeight', setTileHeight); setString('tileOverlap', setTileOverlap);
     setString('contourOffset', setContourOffset); setBool('kissCutEnabled', setKissCutEnabled); setBool('dieCutEnabled', setDieCutEnabled); setString('previewMode', value => setPreviewMode(value as 'print' | 'cut'))
@@ -790,6 +793,24 @@ export function SkycutCameraCut({ onClose }: { onClose: () => void }) {
     }
   }
 
+  const addPltJobToQueue = () => {
+    if (!valid || !placements.length || !placementsFit || !activeCutPaths.length) { setStatus('Create valid cutting paths before adding a job.'); return }
+    if (tilingEnabled && !activeTile) { setStatus('Tile settings are invalid.'); return }
+    const paths = tilingEnabled && activeTile ? clipSkycutPathsToTile(activeCutPaths, activeTile) : activeCutPaths
+    if (!paths.length) { setStatus('The selected tile contains no cutting paths.'); return }
+    const content = buildScalPlt(paths, tilingEnabled && activeTile ? activeTile.width : dimensions.width, tilingEnabled && activeTile ? activeTile.height : dimensions.height)
+    const name = `Skycut-${tilingEnabled && activeTile ? `Tile-${activeTile.index}` : 'Cut-Job'}-${new Date().toISOString().replace(/[:.]/g, '-')}.plt`
+    setJobQueue(current => [...current, { id: Date.now() + Math.floor(Math.random() * 1000), name, content, pathCount: paths.length, createdAt: new Date().toLocaleString() }])
+    setStatus('PLT job added to the local spooler queue.')
+  }
+  const exportQueuedJob = async (job: SkycutQueueJob) => {
+    const encoded = new TextEncoder().encode(job.content)
+    const bytes = encoded.buffer.slice(encoded.byteOffset, encoded.byteOffset + encoded.byteLength) as ArrayBuffer
+    const result = await getBridge()?.saveBinaryFile?.({ bytes, defaultName: job.name, extension: 'plt', filterName: 'Skycut PLT Plotter File' })
+    if (result?.ok) setStatus('Queued PLT job saved: ' + result.filePath)
+    else if (!result?.canceled) setStatus(result?.error || 'Unable to export queued PLT job.')
+  }
+
   const exportPlt = async () => {
     setBusy(true)
     try {
@@ -873,6 +894,12 @@ export function SkycutCameraCut({ onClose }: { onClose: () => void }) {
             {perforationEnabled && <div className="skycut-fields"><label>Cut length (mm)<input type="number" min="0.1" step="0.1" value={perforationCutLength} onChange={event => setPerforationCutLength(event.target.value)} /></label><label>Gap length (mm)<input type="number" min="0.1" step="0.1" value={perforationGapLength} onChange={event => setPerforationGapLength(event.target.value)} /></label></div>}
             <label><input type="checkbox" checked={weedingEnabled} onChange={event => setWeedingEnabled(event.target.checked)} /> Add weeding lines</label>
             {weedingEnabled && <div className="skycut-fields"><label>Horizontal spacing (mm)<input type="number" min="0" step="1" value={weedingHorizontal} onChange={event => setWeedingHorizontal(event.target.value)} /></label><label>Vertical spacing (mm)<input type="number" min="0" step="1" value={weedingVertical} onChange={event => setWeedingVertical(event.target.value)} /></label></div>}
+          </div>
+          <div className="skycut-layer-panel">
+            <strong>PLT Job Spooler · local queue</strong>
+            <button onClick={addPltJobToQueue} disabled={!file || busy || !activeCutPaths.length || !placementsFit}>Add current cut job to queue</button>
+            <small>{jobQueue.length} queued job(s). Jobs are staged locally; this does not send commands directly to the C24.</small>
+            {jobQueue.map(job => <div className="skycut-hotfolder-file" key={job.id}><span title={job.name}>{job.name} · {job.pathCount} paths</span><button onClick={() => void exportQueuedJob(job)}>Save PLT</button><button onClick={() => setJobQueue(current => current.filter(item => item.id !== job.id))}>×</button></div>)}
           </div>
           <div className="skycut-layer-panel">
             <strong>Tile planning</strong>
