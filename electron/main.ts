@@ -79,6 +79,9 @@ type PrinterConfiguration = {
 type PrinterPreferenceInput = PrinterPaperSize & { orientation: 'portrait' | 'landscape' }
 
 let printPreviewWindow: BrowserWindow | null = null
+let skycutHotFolderWatcher: fs.FSWatcher | null = null
+let skycutHotFolderPath: string | null = null
+const skycutHotFolderPending = new Set<string>()
 
 // ---- DPI metadata injection for raster exports ----
 
@@ -2065,6 +2068,76 @@ function createPrintPreviewHtml(payload: PrintPreviewPayload): string {
 </html>`
 }
 
+ipcMain.handle('skycut-select-hotfolder', async () => {
+  const result = await dialog.showOpenDialog({ title: 'Select Skycut Hot Folder', properties: ['openDirectory', 'createDirectory'] })
+  return result.canceled || !result.filePaths[0] ? { canceled: true } : { canceled: false, directory: result.filePaths[0] }
+})
+
+ipcMain.handle('skycut-start-hotfolder', async (_event, directory: string) => {
+  try {
+    if (typeof directory !== 'string' || !directory.trim()) throw new Error('Choose a valid hot folder.')
+    const resolved = path.resolve(directory)
+    const info = await fs.promises.stat(resolved)
+    if (!info.isDirectory()) throw new Error('The selected hot folder is not a directory.')
+    skycutHotFolderWatcher?.close()
+    skycutHotFolderPath = resolved
+    skycutHotFolderWatcher = fs.watch(resolved, { persistent: false }, (_eventType, filename) => {
+      if (!filename) return
+      const name = filename.toString()
+      if (!/\.(png|jpe?g|webp)$/i.test(name)) return
+      const filePath = path.resolve(resolved, name)
+      if (skycutHotFolderPending.has(filePath)) return
+      skycutHotFolderPending.add(filePath)
+      setTimeout(async () => {
+        try {
+          const stat = await fs.promises.stat(filePath)
+          if (stat.isFile() && stat.size > 0 && stat.size <= 100 * 1024 * 1024) {
+            win?.webContents.send('skycut-hotfolder-file', { filePath, fileName: path.basename(filePath), size: stat.size, modifiedAt: stat.mtimeMs })
+          }
+        } catch {
+          // The file may have been moved or removed before the copy completed.
+        } finally {
+          skycutHotFolderPending.delete(filePath)
+        }
+      }, 600)
+    })
+    skycutHotFolderWatcher.on('error', error => {
+      skycutHotFolderWatcher?.close()
+      skycutHotFolderWatcher = null
+      win?.webContents.send('skycut-hotfolder-error', error.message)
+    })
+    return { ok: true, directory: resolved }
+  } catch (error) {
+    return { ok: false, error: error instanceof Error ? error.message : 'Unable to watch the hot folder.' }
+  }
+})
+
+ipcMain.handle('skycut-stop-hotfolder', async () => {
+  skycutHotFolderWatcher?.close()
+  skycutHotFolderWatcher = null
+  skycutHotFolderPath = null
+  skycutHotFolderPending.clear()
+  return { ok: true }
+})
+
+ipcMain.handle('skycut-read-hotfolder-file', async (_event, filePath: string) => {
+  try {
+    if (!skycutHotFolderPath || typeof filePath !== 'string') throw new Error('The hot folder is not active.')
+    const root = path.resolve(skycutHotFolderPath)
+    const target = path.resolve(filePath)
+    const relative = path.relative(root, target)
+    if (!relative || relative.startsWith('..') || path.isAbsolute(relative)) throw new Error('The file is outside the active hot folder.')
+    if (!/\.(png|jpe?g|webp)$/i.test(target)) throw new Error('Only PNG, JPEG and WebP artwork files are supported.')
+    const stat = await fs.promises.stat(target)
+    if (!stat.isFile() || stat.size < 1 || stat.size > 100 * 1024 * 1024) throw new Error('The artwork file is empty or exceeds the 100 MB limit.')
+    const data = await fs.promises.readFile(target)
+    const mime = /\.png$/i.test(target) ? 'image/png' : /\.webp$/i.test(target) ? 'image/webp' : 'image/jpeg'
+    return { ok: true, fileName: path.basename(target), dataUrl: `data:${mime};base64,${data.toString('base64')}` }
+  } catch (error) {
+    return { ok: false, error: error instanceof Error ? error.message : 'Unable to read the hot-folder artwork.' }
+  }
+})
+
 ipcMain.handle('save-binary-file', async (_event, payload: { bytes: ArrayBuffer; defaultName: string; extension: 'plt'; filterName: string }) => {
   try {
     if (!payload || !(payload.bytes instanceof ArrayBuffer) || payload.bytes.byteLength < 1 || payload.bytes.byteLength > 100 * 1024 * 1024 || payload.extension !== 'plt') {
@@ -2402,6 +2475,8 @@ function createWindow() {
     win.loadFile(path.join(RENDERER_DIST, 'index.html'))
   }
 }
+
+app.on('before-quit', () => { skycutHotFolderWatcher?.close(); skycutHotFolderWatcher = null })
 
 app.on('window-all-closed', () => {
   if (process.platform !== 'darwin') {
