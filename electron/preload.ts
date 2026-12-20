@@ -48,6 +48,8 @@ contextBridge.exposeInMainWorld('polaroidEngine', {
     }
     error?: string
   }>,
+  openSkycutProject: () => ipcRenderer.invoke('open-skycut-project') as Promise<{ canceled: boolean; project?: unknown; filePath?: string; error?: string }>,
+  saveSkycutProject: (payload: { project: unknown; filePath?: string }) => ipcRenderer.invoke('save-skycut-project', payload) as Promise<{ ok: boolean; canceled?: boolean; filePath?: string; error?: string }>,
   saveProject: (project: unknown) => ipcRenderer.invoke('save-project', project) as Promise<{
     ok: boolean
     canceled?: boolean
