@@ -594,6 +594,7 @@ export function SkycutCameraCut({ onClose }: { onClose: () => void }) {
     const selected = await bridge?.selectSkycutHotFolder?.()
     if (!selected || selected.canceled || !selected.directory) return
     setHotFolderPath(selected.directory)
+    setHotFolderFiles([])
     const result = await bridge?.startSkycutHotFolder?.(selected.directory)
     if (!result?.ok) { setHotFolderWatching(false); setStatus(result?.error || 'Unable to start Hot Folder.'); return }
     setHotFolderWatching(true)
@@ -813,6 +814,7 @@ export function SkycutCameraCut({ onClose }: { onClose: () => void }) {
 
   const buildPrintPage = async () => {
     if (!valid || !placements.length || !placementsFit) throw new Error('The artwork must fit inside the sheet margins. Adjust the layout or margins.')
+    if (tilingEnabled && !activeTile) throw new Error('Tile settings are invalid. Check tile width, height and overlap.')
     const stickerCanvas = await loadCanvas()
     const blob = await new Promise<Blob | null>(resolve => stickerCanvas.toBlob(resolve, 'image/png'))
     if (!blob) throw new Error('Could not encode the sticker image.')
