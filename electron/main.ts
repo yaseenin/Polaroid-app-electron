@@ -2151,8 +2151,19 @@ ipcMain.handle('save-skycut-plt-batch', async (_event, payload: { files: Array<{
     for (const file of payload.files) {
       const safeName = file.fileName.replace(/[<>:"/\\|?*]/g, '_')
       const finalName = safeName.toLowerCase().endsWith('.plt') ? safeName : safeName + '.plt'
-      const outputPath = path.join(directory, finalName)
-      await fs.promises.writeFile(outputPath, Buffer.from(file.bytes))
+      const extension = path.extname(finalName)
+      const baseName = finalName.slice(0, -extension.length)
+      let outputPath = path.join(directory, finalName)
+      let suffix = 2
+      while (true) {
+        try {
+          await fs.promises.writeFile(outputPath, Buffer.from(file.bytes), { flag: 'wx' })
+          break
+        } catch (error) {
+          if ((error as NodeJS.ErrnoException).code !== 'EEXIST') throw error
+          outputPath = path.join(directory, `${baseName} (${suffix++})${extension}`)
+        }
+      }
       savedFiles.push(outputPath)
     }
     return { ok: true, directory, count: savedFiles.length, files: savedFiles }
