@@ -475,6 +475,48 @@ ipcMain.handle('open-project', async () => {
   }
 })
 
+ipcMain.handle('open-skycut-project', async () => {
+  const { canceled, filePaths } = await dialog.showOpenDialog({
+    title: 'Open Skycut Camera Cut project', properties: ['openFile'],
+    filters: [{ name: 'Skycut Camera Cut Project', extensions: ['skycut', 'json'] }],
+  })
+  if (canceled || !filePaths[0]) return { canceled: true }
+  try {
+    const project = JSON.parse(await fs.promises.readFile(filePaths[0], 'utf8'))
+    if (!project || project.app !== 'SkycutCameraCut' || typeof project.sourceDataUrl !== 'string' || !project.settings || typeof project.settings !== 'object') {
+      throw new Error('This file is not a valid Skycut Camera Cut project.')
+    }
+    addRecentFile(filePaths[0])
+    return { canceled: false, project, filePath: filePaths[0] }
+  } catch (error) {
+    return { canceled: false, error: error instanceof Error ? error.message : 'Unable to open Skycut project.' }
+  }
+})
+
+ipcMain.handle('save-skycut-project', async (_event, payload: { project: unknown; filePath?: string }) => {
+  try {
+    const project = payload?.project as { app?: string; sourceDataUrl?: string; settings?: unknown } | undefined
+    if (!project || project.app !== 'SkycutCameraCut' || typeof project.sourceDataUrl !== 'string' || !project.settings) {
+      return { ok: false, error: 'The Skycut project data is invalid.' }
+    }
+    let targetPath = payload.filePath
+    if (!targetPath) {
+      const selection = await dialog.showSaveDialog({
+        title: 'Save Skycut Camera Cut project',
+        defaultPath: `Skycut Project ${formatDateTimeForFilename()}.skycut`,
+        filters: [{ name: 'Skycut Camera Cut Project', extensions: ['skycut'] }],
+      })
+      if (selection.canceled || !selection.filePath) return { ok: false, canceled: true }
+      targetPath = selection.filePath.toLowerCase().endsWith('.skycut') ? selection.filePath : `${selection.filePath}.skycut`
+    }
+    await fs.promises.writeFile(targetPath, JSON.stringify(payload.project, null, 2), 'utf8')
+    addRecentFile(targetPath)
+    return { ok: true, filePath: targetPath }
+  } catch (error) {
+    return { ok: false, error: error instanceof Error ? error.message : 'Unable to save Skycut project.' }
+  }
+})
+
 ipcMain.handle('add-recent-file', (_event, filePath: string) => {
   if (typeof filePath === 'string' && filePath.length > 0) {
     addRecentFile(filePath)
