@@ -3,7 +3,7 @@ import { PDFDocument, degrees, rgb, LineCapStyle } from 'pdf-lib'
 import { execFile, spawn, spawnSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
 import fs from 'node:fs'
-import type { FSWatcher } from 'node:fs'
+import type { FSWatcher, Stats } from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
@@ -2092,7 +2092,7 @@ ipcMain.handle('skycut-start-hotfolder', async (_event, directory: string) => {
       setTimeout(async () => {
         try {
           let previousSize = -1
-          let stableStat: fs.Stats | null = null
+          let stableStat: Stats | null = null
           for (let attempt = 0; attempt < 5; attempt += 1) {
             const stat = await fs.promises.stat(filePath)
             if (!stat.isFile() || stat.size < 1 || stat.size > 100 * 1024 * 1024) break
