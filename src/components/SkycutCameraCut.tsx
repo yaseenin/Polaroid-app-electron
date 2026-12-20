@@ -398,6 +398,10 @@ export function SkycutCameraCut({ onClose }: { onClose: () => void }) {
   const [weedingEnabled, setWeedingEnabled] = useState(false)
   const [weedingHorizontal, setWeedingHorizontal] = useState('0')
   const [weedingVertical, setWeedingVertical] = useState('0')
+  const [customWeedingX, setCustomWeedingX] = useState('')
+  const [customWeedingY, setCustomWeedingY] = useState('')
+  const [customWeedingLinesX, setCustomWeedingLinesX] = useState<number[]>([])
+  const [customWeedingLinesY, setCustomWeedingLinesY] = useState<number[]>([])
   const [tilingEnabled, setTilingEnabled] = useState(false)
   const [tileWidth, setTileWidth] = useState('300')
   const [tileHeight, setTileHeight] = useState('450')
@@ -520,10 +524,10 @@ export function SkycutCameraCut({ onClose }: { onClose: () => void }) {
     processed = repeatSkycutPaths(repeatByObject(processed), Number(cutPasses))
     if (weedingEnabled && rawPaths.length) {
       const bounds = buildCutBoundsPlacement(rawPaths)[0]
-      if (bounds) processed = [...processed, ...buildSkycutWeedingPaths({ left: bounds.x, top: bounds.y, right: bounds.x + bounds.width, bottom: bounds.y + bounds.height }, Number(weedingHorizontal), Number(weedingVertical))]
+      if (bounds) processed = [...processed, ...buildSkycutWeedingPaths({ left: bounds.x, top: bounds.y, right: bounds.x + bounds.width, bottom: bounds.y + bounds.height }, Number(weedingHorizontal), Number(weedingVertical), customWeedingLinesY, customWeedingLinesX)]
     }
     return processed
-  }, [layerOrder, kissCutEnabled, kissCutPaths, dieCutEnabled, dieCutPaths, cutSortMode, cutPasses, perforationEnabled, perforationCutLength, perforationGapLength, weedingEnabled, weedingHorizontal, weedingVertical, objectCutSettings])
+  }, [layerOrder, kissCutEnabled, kissCutPaths, dieCutEnabled, dieCutPaths, cutSortMode, cutPasses, perforationEnabled, perforationCutLength, perforationGapLength, weedingEnabled, weedingHorizontal, weedingVertical, customWeedingLinesX, customWeedingLinesY, objectCutSettings])
   const registrationPlacements = useMemo(() => {
     const cutBounds = buildCutBoundsPlacement(activeCutPaths)
     return cutBounds.length ? cutBounds : placements
@@ -757,7 +761,7 @@ export function SkycutCameraCut({ onClose }: { onClose: () => void }) {
 
   const saveSkycutProject = async () => {
     if (!file || !sourceDataUrl) { setStatus('Import an image before saving the project.'); return }
-    const project = { app: 'SkycutCameraCut', version: 1, fileName: file.name, sourceDataUrl, settings: { jobQueue, selectedTile, objectCutSettings, colorSeparationEnabled, colorOperations, cutSortMode, cutPasses, perforationEnabled, perforationCutLength, perforationGapLength, weedingEnabled, weedingHorizontal, weedingVertical, tilingEnabled, tileWidth, tileHeight, tileOverlap, paper, stickerWidth, stickerHeight, gap, marginTop, marginRight, marginBottom, marginLeft, linkedMargins, contourOffset, kissCutEnabled, dieCutEnabled, previewMode, showArtwork, showOutline, showRegistrationMarks, registrationMarksEnabled, registrationMarkSize, registrationMarkThickness, registrationMarkOffset, registrationMarkReference, showKissCut, showDieCut, scaleX, scaleY, offsetX, offsetY, layoutMode, arrayRows, arrayColumns, customPlacements, layerOrder, objectOrder, lockedLayers, lockedObjects, collapsedLayers, layerNames } }
+    const project = { app: 'SkycutCameraCut', version: 1, fileName: file.name, sourceDataUrl, settings: { jobQueue, selectedTile, objectCutSettings, colorSeparationEnabled, colorOperations, cutSortMode, cutPasses, perforationEnabled, perforationCutLength, perforationGapLength, weedingEnabled, weedingHorizontal, weedingVertical, customWeedingLinesX, customWeedingLinesY, tilingEnabled, tileWidth, tileHeight, tileOverlap, paper, stickerWidth, stickerHeight, gap, marginTop, marginRight, marginBottom, marginLeft, linkedMargins, contourOffset, kissCutEnabled, dieCutEnabled, previewMode, showArtwork, showOutline, showRegistrationMarks, registrationMarksEnabled, registrationMarkSize, registrationMarkThickness, registrationMarkOffset, registrationMarkReference, showKissCut, showDieCut, scaleX, scaleY, offsetX, offsetY, layoutMode, arrayRows, arrayColumns, customPlacements, layerOrder, objectOrder, lockedLayers, lockedObjects, collapsedLayers, layerNames } }
     const result = await getBridge()?.saveSkycutProject?.({ project, filePath: projectPath || undefined })
     if (result?.ok) { setProjectPath(result.filePath || ''); setStatus('Skycut project saved.') }
     else if (!result?.canceled) setStatus('Unable to save project: ' + (result?.error || 'Project saving is unavailable.'))
@@ -777,7 +781,7 @@ export function SkycutCameraCut({ onClose }: { onClose: () => void }) {
     if (Array.isArray(settings.jobQueue)) setJobQueue(settings.jobQueue.filter((job): job is SkycutQueueJob => !!job && typeof job === 'object' && typeof (job as SkycutQueueJob).content === 'string' && typeof (job as SkycutQueueJob).name === 'string'));
     setBool('colorSeparationEnabled', setColorSeparationEnabled); if (settings.colorOperations && typeof settings.colorOperations === 'object') setColorOperations(settings.colorOperations as Record<number, ColorCutOperation>);
     setString('selectedTile', setSelectedTile); if (settings.objectCutSettings && typeof settings.objectCutSettings === 'object') setObjectCutSettings(settings.objectCutSettings as Record<number, ObjectCutSettings>);
-    setString('cutSortMode', value => setCutSortMode(value as CutSortMode)); setString('cutPasses', setCutPasses); setBool('perforationEnabled', setPerforationEnabled); setString('perforationCutLength', setPerforationCutLength); setString('perforationGapLength', setPerforationGapLength); setBool('weedingEnabled', setWeedingEnabled); setString('weedingHorizontal', setWeedingHorizontal); setString('weedingVertical', setWeedingVertical); setBool('tilingEnabled', setTilingEnabled); setString('tileWidth', setTileWidth); setString('tileHeight', setTileHeight); setString('tileOverlap', setTileOverlap);
+    setString('cutSortMode', value => setCutSortMode(value as CutSortMode)); setString('cutPasses', setCutPasses); setBool('perforationEnabled', setPerforationEnabled); setString('perforationCutLength', setPerforationCutLength); setString('perforationGapLength', setPerforationGapLength); setBool('weedingEnabled', setWeedingEnabled); setString('weedingHorizontal', setWeedingHorizontal); setString('weedingVertical', setWeedingVertical); setString('customWeedingX', setCustomWeedingX); setString('customWeedingY', setCustomWeedingY); if (Array.isArray(settings.customWeedingLinesX)) setCustomWeedingLinesX(settings.customWeedingLinesX.filter((item): item is number => Number.isFinite(item))); if (Array.isArray(settings.customWeedingLinesY)) setCustomWeedingLinesY(settings.customWeedingLinesY.filter((item): item is number => Number.isFinite(item))); setBool('tilingEnabled', setTilingEnabled); setString('tileWidth', setTileWidth); setString('tileHeight', setTileHeight); setString('tileOverlap', setTileOverlap);
     setString('contourOffset', setContourOffset); setBool('kissCutEnabled', setKissCutEnabled); setBool('dieCutEnabled', setDieCutEnabled); setString('previewMode', value => setPreviewMode(value as 'print' | 'cut'))
     setBool('showArtwork', setShowArtwork); setBool('showOutline', setShowOutline); setBool('showRegistrationMarks', setShowRegistrationMarks); setBool('registrationMarksEnabled', setRegistrationMarksEnabled)
     setString('registrationMarkSize', setRegistrationMarkSize); setString('registrationMarkThickness', setRegistrationMarkThickness); setString('registrationMarkOffset', setRegistrationMarkOffset); setString('registrationMarkReference', value => setRegistrationMarkReference(value as 'design' | 'page'))
@@ -1024,7 +1028,11 @@ export function SkycutCameraCut({ onClose }: { onClose: () => void }) {
             <label><input type="checkbox" checked={perforationEnabled} onChange={event => setPerforationEnabled(event.target.checked)} /> Perforated cutting</label>
             {perforationEnabled && <div className="skycut-fields"><label>Cut length (mm)<input type="number" min="0.1" step="0.1" value={perforationCutLength} onChange={event => setPerforationCutLength(event.target.value)} /></label><label>Gap length (mm)<input type="number" min="0.1" step="0.1" value={perforationGapLength} onChange={event => setPerforationGapLength(event.target.value)} /></label></div>}
             <label><input type="checkbox" checked={weedingEnabled} onChange={event => setWeedingEnabled(event.target.checked)} /> Add weeding lines</label>
-            {weedingEnabled && <div className="skycut-fields"><label>Horizontal spacing (mm)<input type="number" min="0" step="1" value={weedingHorizontal} onChange={event => setWeedingHorizontal(event.target.value)} /></label><label>Vertical spacing (mm)<input type="number" min="0" step="1" value={weedingVertical} onChange={event => setWeedingVertical(event.target.value)} /></label></div>}
+            {weedingEnabled && <>
+              <div className="skycut-fields"><label>Horizontal spacing (mm)<input type="number" min="0" step="1" value={weedingHorizontal} onChange={event => setWeedingHorizontal(event.target.value)} /></label><label>Vertical spacing (mm)<input type="number" min="0" step="1" value={weedingVertical} onChange={event => setWeedingVertical(event.target.value)} /></label></div>
+              <div className="skycut-fields"><label>Custom horizontal Y (mm)<input type="number" step="0.5" value={customWeedingY} onChange={event => setCustomWeedingY(event.target.value)} /></label><button onClick={() => { const value = Number(customWeedingY); if (Number.isFinite(value)) setCustomWeedingLinesY(current => [...current, value]); setCustomWeedingY('') }}>Add Y line</button><label>Custom vertical X (mm)<input type="number" step="0.5" value={customWeedingX} onChange={event => setCustomWeedingX(event.target.value)} /></label><button onClick={() => { const value = Number(customWeedingX); if (Number.isFinite(value)) setCustomWeedingLinesX(current => [...current, value]); setCustomWeedingX('') }}>Add X line</button></div>
+              {[...customWeedingLinesY.map((value, index) => ({ axis: 'Y', value, index })), ...customWeedingLinesX.map((value, index) => ({ axis: 'X', value, index }))].map(item => <div className="skycut-hotfolder-file" key={item.axis + item.index}><span>Custom {item.axis}: {item.value} mm</span><button onClick={() => item.axis === 'Y' ? setCustomWeedingLinesY(current => current.filter((_, index) => index !== item.index)) : setCustomWeedingLinesX(current => current.filter((_, index) => index !== item.index))}>Remove</button></div>)}
+            </>}
           </div>
           <div className="skycut-layer-panel">
             <strong>PLT Job Spooler · local queue</strong>
