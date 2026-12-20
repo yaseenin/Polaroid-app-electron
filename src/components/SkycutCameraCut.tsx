@@ -686,6 +686,36 @@ export function SkycutCameraCut({ onClose }: { onClose: () => void }) {
     const blob = await new Promise<Blob | null>(resolve => stickerCanvas.toBlob(resolve, 'image/png'))
     if (!blob) throw new Error('Could not encode the sticker image.')
     const buffer = await blob.arrayBuffer()
+    if (tilingEnabled && activeTile) {
+      const tileCanvas = document.createElement('canvas')
+      tileCanvas.width = px(activeTile.width)
+      tileCanvas.height = px(activeTile.height)
+      const tileContext = tileCanvas.getContext('2d')
+      if (!tileContext) throw new Error('Canvas is unavailable for tile PDF export.')
+      for (const pair of printCutPairs) {
+        const placement = pair.print
+        tileContext.save()
+        tileContext.translate(px(placement.x - activeTile.left + placement.width / 2), px(placement.y - activeTile.top + placement.height / 2))
+        tileContext.rotate((placement.rotationDeg || 0) * Math.PI / 180)
+        tileContext.drawImage(stickerCanvas, -px(placement.width) / 2, -px(placement.height) / 2, px(placement.width), px(placement.height))
+        tileContext.restore()
+      }
+      if (registrationMarksEnabled && showRegistrationMarks) {
+        tileContext.strokeStyle = '#000000'
+        tileContext.lineWidth = Math.max(1, px(markThickness))
+        tileContext.lineCap = 'square'
+        for (const line of registrationLines) {
+          tileContext.beginPath()
+          tileContext.moveTo(px(line.x1 - activeTile.left), px(line.y1 - activeTile.top))
+          tileContext.lineTo(px(line.x2 - activeTile.left), px(line.y2 - activeTile.top))
+          tileContext.stroke()
+        }
+      }
+      const tileBlob = await new Promise<Blob | null>(resolve => tileCanvas.toBlob(resolve, 'image/png'))
+      if (!tileBlob) throw new Error('Could not encode the tile print image.')
+      const tileBuffer = await tileBlob.arrayBuffer()
+      return { width: tileCanvas.width, height: tileCanvas.height, images: [{ buffer: tileBuffer, x: 0, y: 0, width: tileCanvas.width, height: tileCanvas.height }], lines: [] }
+    }
     const sheetWidth = px(dimensions.width)
     const sheetHeight = px(dimensions.height)
     const images = printCutPairs.map(pair => pair.print).map(p => ({ buffer, x: px(p.x), y: px(p.y), width: px(p.width), height: px(p.height), rotationDeg: p.rotationDeg || 0 }))
@@ -704,9 +734,9 @@ export function SkycutCameraCut({ onClose }: { onClose: () => void }) {
     setBusy(true)
     try {
       const page = await buildPrintPage()
-      const result = await getBridge()?.saveExport?.({ mime: 'image/jpeg', defaultName: 'Skycut-Print-Sheet.pdf', format: 'pdf', dpi: DPI, pdfPages: [page] })
+      const result = await getBridge()?.saveExport?.({ mime: 'image/jpeg', defaultName: `Skycut-Print-Sheet${tilingEnabled && activeTile ? `-Tile-${activeTile.index}` : ''}.pdf`, format: 'pdf', dpi: DPI, pdfPages: [page] })
       if (!result?.ok && !result?.canceled) throw new Error(result?.error || 'PDF export is unavailable.')
-      setStatus(result.canceled ? 'PDF export cancelled.' : `Print PDF saved. ${placements.length} stickers.`)
+      setStatus(result.canceled ? 'PDF export cancelled.' : `Print PDF saved${tilingEnabled && activeTile ? ` for tile ${activeTile.index}/${tiles.length}` : ''}. ${placements.length} stickers.`)
     } catch (error) {
       setStatus(error instanceof Error ? error.message : String(error))
     } finally {
