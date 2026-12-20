@@ -1,5 +1,5 @@
 export type SkycutPoint = { x: number; y: number }
-export type SkycutPath = { points: SkycutPoint[]; placementId?: number; closed?: boolean }
+export type SkycutPath = { points: SkycutPoint[]; placementId?: number; closed?: boolean; operation?: 'kiss' | 'die' | 'weeding' }
 
 export type CutSortMode = 'manual' | 'left-right' | 'right-left' | 'top-bottom' | 'bottom-top' | 'nearest' | 'zigzag' | 'inside-first'
 
@@ -79,7 +79,7 @@ export function perforateSkycutPaths(paths: SkycutPath[], cutLength: number, gap
           current.push(to)
           drawing = true
         } else if (drawing) {
-          if (current.length > 1) output.push({ points: current, placementId: path.placementId, closed: false })
+          if (current.length > 1) output.push({ points: current, placementId: path.placementId, closed: false, operation: path.operation })
           current = []
           drawing = false
         }
@@ -95,10 +95,10 @@ export function perforateSkycutPaths(paths: SkycutPath[], cutLength: number, gap
 export function buildSkycutWeedingPaths(bounds: { left: number; top: number; right: number; bottom: number }, horizontal: number, vertical: number): SkycutPath[] {
   const paths: SkycutPath[] = []
   if (horizontal > 0) for (let y = bounds.top + horizontal; y < bounds.bottom - 0.01; y += horizontal) {
-    paths.push({ points: [{ x: bounds.left, y }, { x: bounds.right, y }], closed: false })
+    paths.push({ points: [{ x: bounds.left, y }, { x: bounds.right, y }], closed: false, operation: 'weeding' })
   }
   if (vertical > 0) for (let x = bounds.left + vertical; x < bounds.right - 0.01; x += vertical) {
-    paths.push({ points: [{ x, y: bounds.top }, { x, y: bounds.bottom }], closed: false })
+    paths.push({ points: [{ x, y: bounds.top }, { x, y: bounds.bottom }], closed: false, operation: 'weeding' })
   }
   return paths
 }
@@ -154,7 +154,7 @@ export function clipSkycutPathsToTile(paths: SkycutPath[], tile: SkycutTile): Sk
             else b = point
           }
         }
-        if (accepted && Math.hypot(b.x - a.x, b.y - a.y) > 1e-6) output.push({ points: translate([a, b]), placementId: path.placementId, closed: false })
+        if (accepted && Math.hypot(b.x - a.x, b.y - a.y) > 1e-6) output.push({ points: translate([a, b]), placementId: path.placementId, closed: false, operation: path.operation })
       }
       continue
     }
@@ -174,7 +174,7 @@ export function clipSkycutPathsToTile(paths: SkycutPath[], tile: SkycutTile): Sk
         previous = current
       }
     }
-    if (polygon.length >= 3) output.push({ points: translate(polygon), placementId: path.placementId, closed: true })
+    if (polygon.length >= 3) output.push({ points: translate(polygon), placementId: path.placementId, closed: true, operation: path.operation })
   }
   return output
 }
