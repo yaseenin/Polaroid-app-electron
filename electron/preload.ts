@@ -50,6 +50,20 @@ contextBridge.exposeInMainWorld('polaroidEngine', {
   }>,
   openSkycutProject: () => ipcRenderer.invoke('open-skycut-project') as Promise<{ canceled: boolean; project?: unknown; filePath?: string; error?: string }>,
   saveSkycutProject: (payload: { project: unknown; filePath?: string }) => ipcRenderer.invoke('save-skycut-project', payload) as Promise<{ ok: boolean; canceled?: boolean; filePath?: string; error?: string }>,
+  selectSkycutHotFolder: () => ipcRenderer.invoke('skycut-select-hotfolder') as Promise<{ canceled?: boolean; directory?: string }>,
+  startSkycutHotFolder: (directory: string) => ipcRenderer.invoke('skycut-start-hotfolder', directory) as Promise<{ ok: boolean; directory?: string; error?: string }>,
+  stopSkycutHotFolder: () => ipcRenderer.invoke('skycut-stop-hotfolder') as Promise<{ ok: boolean }>,
+  readSkycutHotFolderFile: (filePath: string) => ipcRenderer.invoke('skycut-read-hotfolder-file', filePath) as Promise<{ ok: boolean; fileName?: string; dataUrl?: string; error?: string }>,
+  onSkycutHotFolderFile: (callback: (file: { filePath: string; fileName: string; size: number; modifiedAt: number }) => void) => {
+    const handler = (_event: unknown, file: { filePath: string; fileName: string; size: number; modifiedAt: number }) => callback(file)
+    ipcRenderer.on('skycut-hotfolder-file', handler)
+    return () => ipcRenderer.removeListener('skycut-hotfolder-file', handler)
+  },
+  onSkycutHotFolderError: (callback: (message: string) => void) => {
+    const handler = (_event: unknown, message: string) => callback(message)
+    ipcRenderer.on('skycut-hotfolder-error', handler)
+    return () => ipcRenderer.removeListener('skycut-hotfolder-error', handler)
+  },
   saveProject: (project: unknown) => ipcRenderer.invoke('save-project', project) as Promise<{
     ok: boolean
     canceled?: boolean
