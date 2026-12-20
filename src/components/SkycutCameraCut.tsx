@@ -377,6 +377,14 @@ export function SkycutCameraCut({ onClose }: { onClose: () => void }) {
     if (layoutMode === 'custom') return customPlacements
     return buildPlacements(w, h, g, mTop, mLeft, layoutMode === 'array' ? rows : 1, layoutMode === 'array' ? columns : 1)
   }, [valid, layoutMode, customPlacements, w, h, g, mTop, mLeft, rows, columns])
+  const placementsFit = placements.length > 0 && placements.every(item => {
+    const angle = (item.rotationDeg || 0) * Math.PI / 180
+    const rotatedW = Math.abs(Math.cos(angle)) * item.width + Math.abs(Math.sin(angle)) * item.height
+    const rotatedH = Math.abs(Math.sin(angle)) * item.width + Math.abs(Math.cos(angle)) * item.height
+    const centreX = item.x + item.width / 2
+    const centreY = item.y + item.height / 2
+    return centreX - rotatedW / 2 >= mLeft && centreY - rotatedH / 2 >= mTop && centreX + rotatedW / 2 <= dimensions.width - mRight && centreY + rotatedH / 2 <= dimensions.height - mBottom
+  })
   const printCutPairs = useMemo(() => buildPrintCutPairs(placements), [placements])
   const contourCanvasWidth = px(w)
   const contourCanvasHeight = px(h)
@@ -571,7 +579,7 @@ export function SkycutCameraCut({ onClose }: { onClose: () => void }) {
   }
 
   const buildPrintPage = async () => {
-    if (!valid || !placements.length) throw new Error('The sticker size and sheet settings do not fit any stickers on this page.')
+    if (!valid || !placements.length || !placementsFit) throw new Error('The artwork must fit inside the sheet margins. Adjust the layout or margins.')
     const stickerCanvas = await loadCanvas()
     const blob = await new Promise<Blob | null>(resolve => stickerCanvas.toBlob(resolve, 'image/png'))
     if (!blob) throw new Error('Could not encode the sticker image.')
@@ -607,7 +615,7 @@ export function SkycutCameraCut({ onClose }: { onClose: () => void }) {
   const exportPlt = async () => {
     setBusy(true)
     try {
-      if (!valid || !placements.length) throw new Error('The sticker size and sheet settings do not fit any stickers on this page.')
+      if (!valid || !placements.length || !placementsFit) throw new Error('The artwork must fit inside the sheet margins. Adjust the layout or margins.')
       const stickerCanvas = await loadCanvas()
       const exportContours = extractAlphaContours(stickerCanvas)
       const exportPairs = buildPrintCutPairs(placements)
@@ -685,14 +693,16 @@ export function SkycutCameraCut({ onClose }: { onClose: () => void }) {
             <label>X cut offset (mm)<input type="number" step="0.1" value={offsetX} onChange={event => setOffsetX(event.target.value)} /></label>
             <label>Y cut offset (mm)<input type="number" step="0.1" value={offsetY} onChange={event => setOffsetY(event.target.value)} /></label>
           </div>
-          <p className="skycut-count">Fits on sheet: <b>{placements.length}</b></p>
-          <button disabled={!file || busy || !valid || !placements.length || !!contourError || !contours.length} onClick={exportPdf}>Export print PDF</button>
-          <button disabled={!file || busy || !valid || !placements.length || !!contourError || !contours.length || (!kissCutEnabled && !dieCutEnabled)} onClick={exportPlt}>Export cut PLT</button>
+          <p className="skycut-count">Placed objects: <b>{placements.length}</b></p>
+          {!placementsFit && <p className="skycut-status skycut-fit-warning">One or more objects cross the sheet margin guides. Move or resize them before exporting.</p>
+          <button disabled={!file || busy || !valid || !placements.length || !placementsFit || !!contourError || !contours.length} onClick={exportPdf}>Export print PDF</button>
+          <button disabled={!file || busy || !valid || !placements.length || !placementsFit || !!contourError || !contours.length || (!kissCutEnabled && !dieCutEnabled)} onClick={exportPlt}>Export cut PLT</button>
           <p className="skycut-status">{contourError || status}</p>
           <p className="skycut-warning">Alpha-transparent artwork is cut around its visible pixels, including enclosed transparent areas. Opaque JPGs produce a rectangular outline. Positive contour offset expands the path; negative offset insets it. X/Y scale is applied around each sticker centre, and X/Y offsets shift the cut only. Print PDF contains artwork and four inward-facing L registration marks. The C24 manual specifies four corner marks, 15 mm default size, 1 mm thickness and a 0.75 mm minimum; the default 40 mm A4 layout uses 15 mm marks, 1 mm thickness, a 5 mm offset and 20 mm sheet margins; this preserves 24 stickers and places the marks 15 mm from the paper edge. Mark size and offset remain adjustable. Design-reference marks follow the actual enabled cut-path bounds; mark size and offset are independent settings. Page-bound marks use the paper dimensions; the app does not yet read a printer driver's printable-area bounds. Cut Preview displays independent Kiss Cut and Die Cut paths. PLT uses the SCAL command structure (TB25, CT1, PA, P0, U/D, @) and 1041 units/inch, matching the newer A4 reference header (8607 × 12172) and the SCUT6 mat_f value; the older v2 PLT reference uses 600 units/inch. PLT coordinates use the SCAL top-left origin, matching the print PDF and preview. Both enabled cut layers are combined into one single-tool PLT; enable only one layer to export it separately, and the filename identifies Kiss or Die. Separate blade-force/depth commands are not encoded. Camera recognition and physical cutting still require a controlled C24 test.</p>
         </aside>
         <section className="skycut-preview-area">
           <div className="skycut-sheet" style={sheetStyle} onPointerMove={handlePlacementPointerMove} onPointerUp={handlePlacementPointerUp} onPointerCancel={handlePlacementPointerUp}>
+            <div className="skycut-margin-guide" style={{ left: `${mLeft / dimensions.width * 100}%`, top: `${mTop / dimensions.height * 100}%`, width: `${(dimensions.width - mLeft - mRight) / dimensions.width * 100}%`, height: `${(dimensions.height - mTop - mBottom) / dimensions.height * 100}%` }} />
             {imageUrl && showArtwork && printCutPairs.map((pair, index) => { const p = pair.print; const id = p.id ?? index + 1; return <div key={id} onPointerDown={event => handlePlacementPointerDown(event, id)} className={`skycut-sticker ${layoutMode === 'custom' ? 'draggable' : ''} ${selectedPlacementId === id ? 'selected' : ''}`} style={{ left: p.x / dimensions.width * sheetStyle.width, top: p.y / dimensions.height * sheetStyle.height, width: p.width / dimensions.width * sheetStyle.width, height: p.height / dimensions.height * sheetStyle.height, backgroundImage: 'url("' + imageUrl + '")', backgroundSize: 'contain', backgroundPosition: 'center', backgroundColor: 'transparent', transform: `rotate(${p.rotationDeg || 0}deg)` }} /> })}
             {imageUrl && previewMode === 'cut' && <svg className="skycut-cut-overlay" viewBox={'0 0 ' + dimensions.width + ' ' + dimensions.height} preserveAspectRatio="none">
               {showOutline && outlinePaths.map((path, index) => <polygon key={'outline-' + index} points={path.points.map(point => point.x + ',' + point.y).join(' ')} fill="none" stroke="#64748b" strokeWidth="0.16" strokeDasharray="0.7 0.5" vectorEffect="non-scaling-stroke" />)}
@@ -711,8 +721,8 @@ export function SkycutCameraCut({ onClose }: { onClose: () => void }) {
             </svg>
           </div>}
           <div className="skycut-playback-controls">
-            <button disabled={!file || !valid || !placements.length || !activeCutPaths.length} onClick={togglePlaybackPreview}>{previewPlaying ? 'Pause preview' : previewStarted ? 'Resume preview' : 'Play cut preview'}</button>
-            <button disabled={!file || !valid || !placements.length || !activeCutPaths.length} onClick={restartPlaybackPreview}>Restart</button>
+            <button disabled={!file || !valid || !placements.length || !placementsFit || !activeCutPaths.length} onClick={togglePlaybackPreview}>{previewPlaying ? 'Pause preview' : previewStarted ? 'Resume preview' : 'Play cut preview'}</button>
+            <button disabled={!file || !valid || !placements.length || !placementsFit || !activeCutPaths.length} onClick={restartPlaybackPreview}>Restart</button>
             <small>Preview follows the generated PLT cutting-path order, showing pen-up travel between contours and pen-down cutting movements. Registration scanning is not shown.</small>
           </div>
           <small>{dimensions.label} · {placements.length} placed object(s) · {contours.length} artwork contours · {kissCutPaths.length} kiss paths · {dieCutPaths.length} die paths · {registrationLines.length / 2} registration marks · 300 DPI</small>
