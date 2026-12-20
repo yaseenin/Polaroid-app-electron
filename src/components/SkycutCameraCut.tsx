@@ -701,13 +701,15 @@ export function SkycutCameraCut({ onClose }: { onClose: () => void }) {
         tileContext.restore()
       }
       if (registrationMarksEnabled && showRegistrationMarks) {
+        const tileCutBounds = buildCutBoundsPlacement(clipSkycutPathsToTile(activeCutPaths, activeTile))
+        const tileRegistrationLines = buildRegistrationMarks(activeTile.width, activeTile.height, tileCutBounds, registrationMarkReference, markSize, markOffset)
         tileContext.strokeStyle = '#000000'
         tileContext.lineWidth = Math.max(1, px(markThickness))
         tileContext.lineCap = 'square'
-        for (const line of registrationLines) {
+        for (const line of tileRegistrationLines) {
           tileContext.beginPath()
-          tileContext.moveTo(px(line.x1 - activeTile.left), px(line.y1 - activeTile.top))
-          tileContext.lineTo(px(line.x2 - activeTile.left), px(line.y2 - activeTile.top))
+          tileContext.moveTo(px(line.x1), px(line.y1))
+          tileContext.lineTo(px(line.x2), px(line.y2))
           tileContext.stroke()
         }
       }
