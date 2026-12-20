@@ -22,6 +22,7 @@ type Point = { x: number; y: number }
 type Placement = { x: number; y: number; width: number; height: number; rotationDeg?: number; id?: number }
 type ObjectCutSettings = { operation: 'both' | 'kiss' | 'die' | 'none'; passes: string; speed: string; pressure: string; bladeOffset: string }
 type SkycutQueueJob = { id: number; name: string; content: string; pathCount: number; createdAt: string }
+type ColorCutOperation = 'both' | 'kiss' | 'die' | 'none'
 // SCAL stores each print image and its cut shape as one grouped pair with a shared transform.
 type PrintCutPair = { id: number; print: Placement; cut: Placement }
 type CutPath = SkycutPath
@@ -416,6 +417,9 @@ export function SkycutCameraCut({ onClose }: { onClose: () => void }) {
   const [layerOrder, setLayerOrder] = useState(['artwork', 'outline', 'registration', 'kiss', 'die'])
   const [objectOrder, setObjectOrder] = useState<number[]>([])
   const [objectCutSettings, setObjectCutSettings] = useState<Record<number, ObjectCutSettings>>({})
+  const [colorSeparationEnabled, setColorSeparationEnabled] = useState(false)
+  const [colorRegions, setColorRegions] = useState<Array<{ id: number; color: string; contours: Point[][]; touchesEdge: boolean }>>([])
+  const [colorOperations, setColorOperations] = useState<Record<number, ColorCutOperation>>({})
   const [lockedLayers, setLockedLayers] = useState<string[]>([])
   const [lockedObjects, setLockedObjects] = useState<number[]>([])
   const [collapsedLayers, setCollapsedLayers] = useState<string[]>([])
@@ -484,14 +488,27 @@ export function SkycutCameraCut({ onClose }: { onClose: () => void }) {
   const contourCanvasWidth = px(w)
   const contourCanvasHeight = px(h)
   const outlinePaths = useMemo(() => contours.length && valid ? buildCutPaths(contours, printCutPairs, 0, sx, sy, ox, oy, contourCanvasWidth, contourCanvasHeight) : [], [contours, printCutPairs, sx, sy, ox, oy, contourCanvasWidth, contourCanvasHeight, valid])
-  const kissCutPaths = useMemo(() => contours.length && valid ? buildCutPaths(contours, printCutPairs, border, sx, sy, ox, oy, contourCanvasWidth, contourCanvasHeight).filter(path => {
-    const operation = objectCutSettings[path.placementId || 0]?.operation || 'both'
-    return operation === 'both' || operation === 'kiss'
-  }) : [], [contours, printCutPairs, border, sx, sy, ox, oy, contourCanvasWidth, contourCanvasHeight, valid, objectCutSettings])
-  const dieCutPaths = useMemo(() => contours.length && valid ? buildCutPaths(contours, printCutPairs, border, sx, sy, ox, oy, contourCanvasWidth, contourCanvasHeight).filter(path => {
-    const operation = objectCutSettings[path.placementId || 0]?.operation || 'both'
-    return operation === 'both' || operation === 'die'
-  }) : [], [contours, printCutPairs, border, sx, sy, ox, oy, contourCanvasWidth, contourCanvasHeight, valid, objectCutSettings])
+  const colorPaths = (offset: number) => colorRegions.flatMap(region =>
+    buildCutPaths(region.contours, printCutPairs, offset, sx, sy, ox, oy, contourCanvasWidth, contourCanvasHeight, region.id)
+  )
+  const kissCutPaths = useMemo(() => {
+    const paths = colorSeparationEnabled ? colorPaths(border) : contours.length && valid ? buildCutPaths(contours, printCutPairs, border, sx, sy, ox, oy, contourCanvasWidth, contourCanvasHeight) : []
+    return paths.filter(path => {
+      const objectOperation = objectCutSettings[path.placementId || 0]?.operation || 'both'
+      const colorRegion = colorRegions.find(region => region.id === path.colorId)
+      const colorOperation = colorOperations[path.colorId || 0] || (colorRegion?.touchesEdge ? 'none' : 'both')
+      return (objectOperation === 'both' || objectOperation === 'kiss') && (!colorSeparationEnabled || colorOperation === 'both' || colorOperation === 'kiss')
+    })
+  }, [colorSeparationEnabled, colorRegions, colorOperations, contours, valid, printCutPairs, border, sx, sy, ox, oy, contourCanvasWidth, contourCanvasHeight, objectCutSettings])
+  const dieCutPaths = useMemo(() => {
+    const paths = colorSeparationEnabled ? colorPaths(border) : contours.length && valid ? buildCutPaths(contours, printCutPairs, border, sx, sy, ox, oy, contourCanvasWidth, contourCanvasHeight) : []
+    return paths.filter(path => {
+      const objectOperation = objectCutSettings[path.placementId || 0]?.operation || 'both'
+      const colorRegion = colorRegions.find(region => region.id === path.colorId)
+      const colorOperation = colorOperations[path.colorId || 0] || (colorRegion?.touchesEdge ? 'none' : 'both')
+      return (objectOperation === 'both' || objectOperation === 'die') && (!colorSeparationEnabled || colorOperation === 'both' || colorOperation === 'die')
+    })
+  }, [colorSeparationEnabled, colorRegions, colorOperations, contours, valid, printCutPairs, border, sx, sy, ox, oy, contourCanvasWidth, contourCanvasHeight, objectCutSettings])
   const activeCutPaths = useMemo(() => {
     const rawPaths = layerOrder.flatMap(layer => {
       if (layer === 'kiss' && kissCutEnabled) return kissCutPaths.map(path => ({ ...path, operation: 'kiss' as const }))
@@ -559,6 +576,8 @@ export function SkycutCameraCut({ onClose }: { onClose: () => void }) {
     reader.onload = () => setSourceDataUrl(String(reader.result || ''))
     reader.readAsDataURL(selected)
     setFile(selected)
+    setColorRegions([])
+    setColorOperations({})
     setImageUrl(url)
     setLayoutMode('single')
     setCustomPlacements([])
@@ -629,6 +648,21 @@ export function SkycutCameraCut({ onClose }: { onClose: () => void }) {
     })
     return () => { cancelled = true }
   }, [imageUrl, loadCanvas, valid])
+
+  useEffect(() => {
+    let cancelled = false
+    if (!imageUrl || !valid || !colorSeparationEnabled) {
+      setColorRegions([])
+      return
+    }
+    loadCanvas().then(canvas => {
+      const regions = extractColorRegions(canvas)
+      if (!cancelled) setColorRegions(regions)
+    }).catch(error => {
+      if (!cancelled) setStatus(error instanceof Error ? error.message : String(error))
+    })
+    return () => { cancelled = true }
+  }, [imageUrl, loadCanvas, valid, colorSeparationEnabled])
 
   useEffect(() => {
     const svg = playbackSvgRef.current
@@ -722,7 +756,7 @@ export function SkycutCameraCut({ onClose }: { onClose: () => void }) {
 
   const saveSkycutProject = async () => {
     if (!file || !sourceDataUrl) { setStatus('Import an image before saving the project.'); return }
-    const project = { app: 'SkycutCameraCut', version: 1, fileName: file.name, sourceDataUrl, settings: { jobQueue, selectedTile, objectCutSettings, cutSortMode, cutPasses, perforationEnabled, perforationCutLength, perforationGapLength, weedingEnabled, weedingHorizontal, weedingVertical, tilingEnabled, tileWidth, tileHeight, tileOverlap, paper, stickerWidth, stickerHeight, gap, marginTop, marginRight, marginBottom, marginLeft, linkedMargins, contourOffset, kissCutEnabled, dieCutEnabled, previewMode, showArtwork, showOutline, showRegistrationMarks, registrationMarksEnabled, registrationMarkSize, registrationMarkThickness, registrationMarkOffset, registrationMarkReference, showKissCut, showDieCut, scaleX, scaleY, offsetX, offsetY, layoutMode, arrayRows, arrayColumns, customPlacements, layerOrder, objectOrder, lockedLayers, lockedObjects, collapsedLayers, layerNames } }
+    const project = { app: 'SkycutCameraCut', version: 1, fileName: file.name, sourceDataUrl, settings: { jobQueue, selectedTile, objectCutSettings, colorSeparationEnabled, colorOperations, cutSortMode, cutPasses, perforationEnabled, perforationCutLength, perforationGapLength, weedingEnabled, weedingHorizontal, weedingVertical, tilingEnabled, tileWidth, tileHeight, tileOverlap, paper, stickerWidth, stickerHeight, gap, marginTop, marginRight, marginBottom, marginLeft, linkedMargins, contourOffset, kissCutEnabled, dieCutEnabled, previewMode, showArtwork, showOutline, showRegistrationMarks, registrationMarksEnabled, registrationMarkSize, registrationMarkThickness, registrationMarkOffset, registrationMarkReference, showKissCut, showDieCut, scaleX, scaleY, offsetX, offsetY, layoutMode, arrayRows, arrayColumns, customPlacements, layerOrder, objectOrder, lockedLayers, lockedObjects, collapsedLayers, layerNames } }
     const result = await getBridge()?.saveSkycutProject?.({ project, filePath: projectPath || undefined })
     if (result?.ok) { setProjectPath(result.filePath || ''); setStatus('Skycut project saved.') }
     else if (!result?.canceled) setStatus('Unable to save project: ' + (result?.error || 'Project saving is unavailable.'))
@@ -740,6 +774,7 @@ export function SkycutCameraCut({ onClose }: { onClose: () => void }) {
     setString('paper', value => setPaper(value as PaperKey)); setString('stickerWidth', setStickerWidth); setString('stickerHeight', setStickerHeight); setString('gap', setGap)
     setString('marginTop', setMarginTop); setString('marginRight', setMarginRight); setString('marginBottom', setMarginBottom); setString('marginLeft', setMarginLeft); setBool('linkedMargins', setLinkedMargins)
     if (Array.isArray(settings.jobQueue)) setJobQueue(settings.jobQueue.filter((job): job is SkycutQueueJob => !!job && typeof job === 'object' && typeof (job as SkycutQueueJob).content === 'string' && typeof (job as SkycutQueueJob).name === 'string'));
+    setBool('colorSeparationEnabled', setColorSeparationEnabled); if (settings.colorOperations && typeof settings.colorOperations === 'object') setColorOperations(settings.colorOperations as Record<number, ColorCutOperation>);
     setString('selectedTile', setSelectedTile); if (settings.objectCutSettings && typeof settings.objectCutSettings === 'object') setObjectCutSettings(settings.objectCutSettings as Record<number, ObjectCutSettings>);
     setString('cutSortMode', value => setCutSortMode(value as CutSortMode)); setString('cutPasses', setCutPasses); setBool('perforationEnabled', setPerforationEnabled); setString('perforationCutLength', setPerforationCutLength); setString('perforationGapLength', setPerforationGapLength); setBool('weedingEnabled', setWeedingEnabled); setString('weedingHorizontal', setWeedingHorizontal); setString('weedingVertical', setWeedingVertical); setBool('tilingEnabled', setTilingEnabled); setString('tileWidth', setTileWidth); setString('tileHeight', setTileHeight); setString('tileOverlap', setTileOverlap);
     setString('contourOffset', setContourOffset); setBool('kissCutEnabled', setKissCutEnabled); setBool('dieCutEnabled', setDieCutEnabled); setString('previewMode', value => setPreviewMode(value as 'print' | 'cut'))
@@ -929,6 +964,12 @@ export function SkycutCameraCut({ onClose }: { onClose: () => void }) {
             <label>Mark size (mm)<input type="number" min="5" max="30" step="0.5" value={registrationMarkSize} onChange={event => setRegistrationMarkSize(event.target.value)} /></label>
             <label>Mark thickness (mm)<input type="number" min="0.75" step="0.05" value={registrationMarkThickness} onChange={event => setRegistrationMarkThickness(event.target.value)} /></label>
             <label>Mark offset / inset (mm)<input type="number" min="0" step="0.5" value={registrationMarkOffset} onChange={event => setRegistrationMarkOffset(event.target.value)} /></label>
+          </div>
+          <div className="skycut-layer-panel">
+            <strong>Colour separation</strong>
+            <label><input type="checkbox" checked={colorSeparationEnabled} onChange={event => setColorSeparationEnabled(event.target.checked)} /> Separate cutting paths by dominant artwork colours</label>
+            {colorSeparationEnabled && (colorRegions.length ? colorRegions.map(region => <label className="skycut-color-row" key={region.id}><span><i style={{ background: region.color }} />{region.color}{region.touchesEdge ? ' · touches image edge' : ''}</span><select value={colorOperations[region.id] || (region.touchesEdge ? 'none' : 'both')} onChange={event => setColorOperations(current => ({ ...current, [region.id]: event.target.value as ColorCutOperation }))}><option value="both">Kiss + Die</option><option value="kiss">Kiss Cut</option><option value="die">Die Cut</option><option value="none">No cut</option></select></label>) : <small>Analysing artwork colours…</small>)}
+            <small>Up to six dominant colour regions are extracted. Edge-touching regions default to No cut to avoid cutting opaque image backgrounds.</small>
           </div>
           <div className="skycut-layer-panel">
             <strong>Cut operations</strong>
