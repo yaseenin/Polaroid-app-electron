@@ -3,6 +3,7 @@ import { PDFDocument, degrees, rgb, LineCapStyle } from 'pdf-lib'
 import { execFile, spawn, spawnSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
 import fs from 'node:fs'
+import type { FSWatcher } from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
@@ -79,7 +80,7 @@ type PrinterConfiguration = {
 type PrinterPreferenceInput = PrinterPaperSize & { orientation: 'portrait' | 'landscape' }
 
 let printPreviewWindow: BrowserWindow | null = null
-let skycutHotFolderWatcher: fs.FSWatcher | null = null
+let skycutHotFolderWatcher: FSWatcher | null = null
 let skycutHotFolderPath: string | null = null
 const skycutHotFolderPending = new Set<string>()
 
