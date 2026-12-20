@@ -59,3 +59,6 @@
 .skycut-color-row>span{display:flex;align-items:center;gap:6px;min-width:0;font-size:10px;color:#cbd5e1}
 .skycut-color-row i{display:inline-block;width:13px;height:13px;flex:0 0 13px;border:1px solid #94a3b8;border-radius:3px}
 .skycut-color-row select{min-width:0;padding:5px!important;font-size:10px}
+
+.skycut-tile-guide{position:absolute;box-sizing:border-box;border:2px dashed #f97316;background:#f97316;opacity:.18;pointer-events:none;z-index:2}
+.skycut-tile-guide span{position:absolute;top:3px;left:4px;padding:2px 4px;border-radius:3px;background:#9a3412;color:#fff;font-size:9px;font-weight:700;opacity:1}
