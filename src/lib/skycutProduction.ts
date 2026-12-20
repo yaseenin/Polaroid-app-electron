@@ -87,7 +87,7 @@ export function perforateSkycutPaths(paths: SkycutPath[], cutLength: number, gap
         distanceOn += step
       }
     }
-    if (drawing && current.length > 1) output.push({ points: current, placementId: path.placementId, closed: false })
+    if (drawing && current.length > 1) output.push({ points: current, placementId: path.placementId, closed: false, operation: path.operation, colorId: path.colorId })
   }
   return output
 }
@@ -154,7 +154,7 @@ export function clipSkycutPathsToTile(paths: SkycutPath[], tile: SkycutTile): Sk
             else b = point
           }
         }
-        if (accepted && Math.hypot(b.x - a.x, b.y - a.y) > 1e-6) output.push({ points: translate([a, b]), placementId: path.placementId, closed: false, operation: path.operation })
+        if (accepted && Math.hypot(b.x - a.x, b.y - a.y) > 1e-6) output.push({ points: translate([a, b]), placementId: path.placementId, closed: false, operation: path.operation, colorId: path.colorId })
       }
       continue
     }
@@ -174,7 +174,7 @@ export function clipSkycutPathsToTile(paths: SkycutPath[], tile: SkycutTile): Sk
         previous = current
       }
     }
-    if (polygon.length >= 3) output.push({ points: translate(polygon), placementId: path.placementId, closed: true, operation: path.operation })
+    if (polygon.length >= 3) output.push({ points: translate(polygon), placementId: path.placementId, closed: true, operation: path.operation, colorId: path.colorId })
   }
   return output
 }
