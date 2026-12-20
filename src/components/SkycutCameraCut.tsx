@@ -296,9 +296,9 @@ function buildScalPlt(
   sheetW: number,
   sheetH: number,
 ): string {
-  // Skycut/SCAL uses the full page as the PLT coordinate system. TB25 is the
-  // page size, not the registration-mark bounding box. Coordinates are
-  // absolute page coordinates with the PLT Y axis measured from the bottom.
+  // Skycut/SCAL PLT uses the full page as its coordinate system. TB25 is the
+  // page size, not the registration-mark bounding box. The SCAL PLT reference
+  // uses a top-left origin, matching the PDF and preview page coordinates.
   const width = mmToPltUnits(sheetW)
   const height = mmToPltUnits(sheetH)
   const commands = ['IN;', `TB25,${width},${height};`, 'CT1;', 'PA;', 'P0;']
@@ -306,10 +306,10 @@ function buildScalPlt(
     if (path.points.length < 3) continue
     const first = path.points[0]
     const x = mmToPltUnits(first.x)
-    const y = mmToPltUnits(sheetH - first.y)
+    const y = mmToPltUnits(first.y)
     commands.push(`U${x},${y};`)
     for (const point of path.points.slice(1)) {
-      commands.push(`D${mmToPltUnits(point.x)},${mmToPltUnits(sheetH - point.y)};`)
+      commands.push(`D${mmToPltUnits(point.x)},${mmToPltUnits(point.y)};`)
     }
     commands.push(`D${x},${y};`)
   }
@@ -608,7 +608,7 @@ export function SkycutCameraCut({ onClose }: { onClose: () => void }) {
           <button disabled={!file || busy || !valid || !placements.length || !!contourError || !contours.length} onClick={exportPdf}>Export print PDF</button>
           <button disabled={!file || busy || !valid || !placements.length || !!contourError || !contours.length || (!kissCutEnabled && !dieCutEnabled)} onClick={exportPlt}>Export cut PLT</button>
           <p className="skycut-status">{contourError || status}</p>
-          <p className="skycut-warning">Alpha-transparent artwork is cut around its visible pixels, including enclosed transparent areas. Opaque JPGs produce a rectangular outline. Positive contour offset expands the path; negative offset insets it. X/Y scale is applied around each sticker centre, and X/Y offsets shift the cut only. Print PDF contains artwork and four inward-facing L registration marks. The C24 manual specifies four corner marks, 15 mm default size, 1 mm thickness and a 0.75 mm minimum; the default 40 mm A4 layout uses 15 mm marks, 1 mm thickness, a 5 mm offset and 20 mm sheet margins; this preserves 24 stickers and places the marks 15 mm from the paper edge. Mark size and offset remain adjustable. Design-reference marks follow the actual enabled cut-path bounds; mark size and offset are independent settings. Page-bound marks use the paper dimensions; the app does not yet read a printer driver's printable-area bounds. Cut Preview displays independent Kiss Cut and Die Cut paths. PLT uses the SCAL command structure (TB25, CT1, PA, P0, U/D, @) and 1041 units/inch, matching the newer A4 reference header (8607 × 12172) and the SCUT6 mat_f value; the older v2 PLT reference uses 600 units/inch. The print Y coordinates are inverted for PLT. Both enabled cut layers are combined into one single-tool PLT; enable only one layer to export it separately, and the filename identifies Kiss or Die. Separate blade-force/depth commands are not encoded. Camera recognition and physical cutting still require a controlled C24 test.</p>
+          <p className="skycut-warning">Alpha-transparent artwork is cut around its visible pixels, including enclosed transparent areas. Opaque JPGs produce a rectangular outline. Positive contour offset expands the path; negative offset insets it. X/Y scale is applied around each sticker centre, and X/Y offsets shift the cut only. Print PDF contains artwork and four inward-facing L registration marks. The C24 manual specifies four corner marks, 15 mm default size, 1 mm thickness and a 0.75 mm minimum; the default 40 mm A4 layout uses 15 mm marks, 1 mm thickness, a 5 mm offset and 20 mm sheet margins; this preserves 24 stickers and places the marks 15 mm from the paper edge. Mark size and offset remain adjustable. Design-reference marks follow the actual enabled cut-path bounds; mark size and offset are independent settings. Page-bound marks use the paper dimensions; the app does not yet read a printer driver's printable-area bounds. Cut Preview displays independent Kiss Cut and Die Cut paths. PLT uses the SCAL command structure (TB25, CT1, PA, P0, U/D, @) and 1041 units/inch, matching the newer A4 reference header (8607 × 12172) and the SCUT6 mat_f value; the older v2 PLT reference uses 600 units/inch. PLT coordinates use the SCAL top-left origin, matching the print PDF and preview. Both enabled cut layers are combined into one single-tool PLT; enable only one layer to export it separately, and the filename identifies Kiss or Die. Separate blade-force/depth commands are not encoded. Camera recognition and physical cutting still require a controlled C24 test.</p>
         </aside>
         <section className="skycut-preview-area">
           <div className="skycut-sheet" style={sheetStyle}>
