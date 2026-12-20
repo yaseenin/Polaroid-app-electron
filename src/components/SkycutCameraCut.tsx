@@ -414,6 +414,10 @@ export function SkycutCameraCut({ onClose }: { onClose: () => void }) {
     return [...placements].sort((a, b) => (rank.get(a.id ?? 0) ?? Number.MAX_SAFE_INTEGER) - (rank.get(b.id ?? 0) ?? Number.MAX_SAFE_INTEGER))
   }, [placements, objectOrder])
   const printCutPairs = useMemo(() => buildPrintCutPairs(orderedPlacements), [orderedPlacements])
+  const repeatByObject = (paths: CutPath[]) => paths.flatMap(path => {
+    const objectPasses = Math.max(1, Math.min(10, Math.floor(Number(objectCutSettings[path.placementId || 0]?.passes) || 1)))
+    return Array.from({ length: objectPasses }, () => path)
+  })
   const contourCanvasWidth = px(w)
   const contourCanvasHeight = px(h)
   const outlinePaths = useMemo(() => contours.length && valid ? buildCutPaths(contours, printCutPairs, 0, sx, sy, ox, oy, contourCanvasWidth, contourCanvasHeight) : [], [contours, printCutPairs, sx, sy, ox, oy, contourCanvasWidth, contourCanvasHeight, valid])
@@ -433,13 +437,13 @@ export function SkycutCameraCut({ onClose }: { onClose: () => void }) {
     })
     let processed = sortSkycutPaths(rawPaths, cutSortMode)
     if (perforationEnabled) processed = perforateSkycutPaths(processed, Number(perforationCutLength), Number(perforationGapLength))
-    processed = repeatSkycutPaths(processed, Number(cutPasses))
+    processed = repeatSkycutPaths(repeatByObject(processed), Number(cutPasses))
     if (weedingEnabled && rawPaths.length) {
       const bounds = buildCutBoundsPlacement(rawPaths)[0]
       if (bounds) processed = [...processed, ...buildSkycutWeedingPaths({ left: bounds.x, top: bounds.y, right: bounds.x + bounds.width, bottom: bounds.y + bounds.height }, Number(weedingHorizontal), Number(weedingVertical))]
     }
     return processed
-  }, [layerOrder, kissCutEnabled, kissCutPaths, dieCutEnabled, dieCutPaths, cutSortMode, cutPasses, perforationEnabled, perforationCutLength, perforationGapLength, weedingEnabled, weedingHorizontal, weedingVertical])
+  }, [layerOrder, kissCutEnabled, kissCutPaths, dieCutEnabled, dieCutPaths, cutSortMode, cutPasses, perforationEnabled, perforationCutLength, perforationGapLength, weedingEnabled, weedingHorizontal, weedingVertical, objectCutSettings])
   const registrationPlacements = useMemo(() => {
     const cutBounds = buildCutBoundsPlacement(activeCutPaths)
     return cutBounds.length ? cutBounds : placements
@@ -712,14 +716,20 @@ export function SkycutCameraCut({ onClose }: { onClose: () => void }) {
       const stickerCanvas = await loadCanvas()
       const exportContours = extractAlphaContours(stickerCanvas)
       const exportPairs = buildPrintCutPairs(orderedPlacements)
-      const exportKissPaths = kissCutEnabled ? buildCutPaths(exportContours, exportPairs, border, sx, sy, ox, oy, stickerCanvas.width, stickerCanvas.height) : []
-      const exportDiePaths = dieCutEnabled ? buildCutPaths(exportContours, exportPairs, border, sx, sy, ox, oy, stickerCanvas.width, stickerCanvas.height) : []
+      const exportKissPaths = kissCutEnabled ? buildCutPaths(exportContours, exportPairs, border, sx, sy, ox, oy, stickerCanvas.width, stickerCanvas.height).filter(path => {
+        const operation = objectCutSettings[path.placementId || 0]?.operation || 'both'
+        return operation === 'both' || operation === 'kiss'
+      }) : []
+      const exportDiePaths = dieCutEnabled ? buildCutPaths(exportContours, exportPairs, border, sx, sy, ox, oy, stickerCanvas.width, stickerCanvas.height).filter(path => {
+        const operation = objectCutSettings[path.placementId || 0]?.operation || 'both'
+        return operation === 'both' || operation === 'die'
+      }) : []
       if (!exportKissPaths.length && !exportDiePaths.length) throw new Error('Enable at least one cut layer and ensure valid contour paths are detected.')
       // Keep PLT cut coordinates in the same physical page coordinate system as the print PDF and registration marks.
       const rawExportPaths = layerOrder.flatMap(layer => layer === 'kiss' ? exportKissPaths : layer === 'die' ? exportDiePaths : [])
       let orderedExportPaths = sortSkycutPaths(rawExportPaths, cutSortMode)
       if (perforationEnabled) orderedExportPaths = perforateSkycutPaths(orderedExportPaths, Number(perforationCutLength), Number(perforationGapLength))
-      orderedExportPaths = repeatSkycutPaths(orderedExportPaths, Number(cutPasses))
+      orderedExportPaths = repeatSkycutPaths(repeatByObject(orderedExportPaths), Number(cutPasses))
       if (weedingEnabled && rawExportPaths.length) {
         const bounds = buildCutBoundsPlacement(rawExportPaths)[0]
         if (bounds) orderedExportPaths = [...orderedExportPaths, ...buildSkycutWeedingPaths({ left: bounds.x, top: bounds.y, right: bounds.x + bounds.width, bottom: bounds.y + bounds.height }, Number(weedingHorizontal), Number(weedingVertical))]
@@ -866,13 +876,21 @@ export function SkycutCameraCut({ onClose }: { onClose: () => void }) {
                     <button onClick={() => setSelectedPlacementId(id)} title="Select object">▧</button>
                     <span onClick={() => setSelectedPlacementId(id)}>Object {index + 1}</span>
                     <small>{item.width.toFixed(1)} × {item.height.toFixed(1)} mm</small>
-                    <select aria-label={`Object ${index + 1} cut operation`} value={objectCutSettings[id]?.operation || 'both'} onChange={event => setObjectCutSettings(current => ({ ...current, [id]: { operation: event.target.value as ObjectCutSettings['operation'], passes: current[id]?.passes || '1', speed: current[id]?.speed || '300', pressure: current[id]?.pressure || '100', bladeOffset: current[id]?.bladeOffset || '0' } }))}><option value="both">Both</option><option value="kiss">Kiss</option><option value="die">Die</option><option value="none">No cut</option></select>
-                    <input aria-label={`Object ${index + 1} passes`} title="Object passes" type="number" min="1" max="10" value={objectCutSettings[id]?.passes || '1'} onChange={event => setObjectCutSettings(current => ({ ...current, [id]: { operation: current[id]?.operation || 'both', passes: event.target.value, speed: current[id]?.speed || '300', pressure: current[id]?.pressure || '100', bladeOffset: current[id]?.bladeOffset || '0' } }))} />
                     <button title="Duplicate object" onClick={() => duplicateLayerObject(id)}>＋</button>
                     <button title="Delete object" disabled={orderedPlacements.length <= 1} onClick={() => deleteLayerObject(id)}>×</button>
                     <button title={lockedObjects.includes(id) ? 'Unlock object' : 'Lock object'} onClick={() => toggleObjectLock(id)}>{lockedObjects.includes(id) ? '🔒' : '🔓'}</button>
                   </div>
                 })}
+                {!isCollapsed && layer === 'artwork' && selectedPlacementId !== null && (() => {
+                  const settings = objectCutSettings[selectedPlacementId] || { operation: 'both' as const, passes: '1', speed: '300', pressure: '100', bladeOffset: '0' }
+                  const updateSettings = (patch: Partial<ObjectCutSettings>) => setObjectCutSettings(current => ({ ...current, [selectedPlacementId]: { ...settings, ...patch } }))
+                  return <div className="skycut-object-settings">
+                    <strong>Selected object · {selectedPlacementId}</strong>
+                    <label>Cut operation<select value={settings.operation} onChange={event => updateSettings({ operation: event.target.value as ObjectCutSettings['operation'] })}><option value="both">Kiss + Die</option><option value="kiss">Kiss Cut only</option><option value="die">Die Cut only</option><option value="none">No cutting</option></select></label>
+                    <div className="skycut-fields"><label>Passes<input type="number" min="1" max="10" value={settings.passes} onChange={event => updateSettings({ passes: event.target.value })} /></label><label>Speed note<input type="number" min="1" value={settings.speed} onChange={event => updateSettings({ speed: event.target.value })} /></label><label>Pressure note<input type="number" min="1" value={settings.pressure} onChange={event => updateSettings({ pressure: event.target.value })} /></label><label>Blade offset (mm)<input type="number" min="0" step="0.01" value={settings.bladeOffset} onChange={event => updateSettings({ bladeOffset: event.target.value })} /></label></div>
+                    <small>Pass count affects generated paths. Speed, pressure and blade offset are saved as object settings only; no verified C24 command mapping is available yet.</small>
+                  </div>
+                })()}
                 {!isCollapsed && layer !== 'artwork' && <div className="skycut-layer-detail">{layer === 'outline' ? 'Detected artwork contours' : layer === 'registration' ? 'Four camera registration marks' : layer === 'kiss' ? 'Kiss-cut tool paths · red' : 'Die-cut tool paths · blue'}</div>}
               </div>
             })}
