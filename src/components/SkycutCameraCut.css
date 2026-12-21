@@ -62,3 +62,30 @@
 
 .skycut-tile-guide{position:absolute;box-sizing:border-box;border:2px dashed #f97316;background:#f97316;opacity:.18;pointer-events:none;z-index:2}
 .skycut-tile-guide span{position:absolute;top:3px;left:4px;padding:2px 4px;border-radius:3px;background:#9a3412;color:#fff;font-size:9px;font-weight:700;opacity:1}
+
+/* Unslop visual alignment: preserve cutter previews, marks and workflow; restyle controls only. */
+.skycut-studio {
+  background: #141719;
+  color: #edf1f3;
+  font-family: Inter, "Segoe UI", system-ui, sans-serif;
+}
+.skycut-header,
+.skycut-controls { border-color: #343c42; }
+.skycut-header { background: #20262b; }
+.skycut-controls { background: #191e22; }
+.skycut-controls label { color: #a5afb6; }
+.skycut-header button,
+.skycut-controls button,
+.skycut-playback-controls button,
+.skycut-project-actions button { background: #252c31; border-color: #3b454c; color: #edf1f3; }
+.skycut-header button:hover:not(:disabled),
+.skycut-controls button:hover:not(:disabled),
+.skycut-playback-controls button:hover:not(:disabled),
+.skycut-project-actions button:hover:not(:disabled) { background: #303a41; border-color: #4b6278; }
+.skycut-controls input,
+.skycut-controls select { background: #171c20; border-color: #3b454c; color: #edf1f3; }
+.skycut-layer-panel,
+.skycut-object-editor { background: #20262b; border-color: #343c42; }
+.skycut-layer-panel > strong { color: #edf1f3; }
+.skycut-controls .skycut-layer-panel input[type=checkbox] { accent-color: #38a8f5; }
+.skycut-object-editor.selected { border-color: #38a8f5; }
