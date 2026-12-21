@@ -67,3 +67,44 @@
 .passport-mask-brush>button{width:100%}
 .passport-mask-brush .passport-help{margin:8px 0 0}
 .passport-mask-brush-cursor{position:absolute;z-index:4;box-sizing:border-box;transform:translate(-50%,-50%);border:1px solid #fff;border-radius:50%;box-shadow:0 0 0 1px rgba(0,0,0,.9);pointer-events:none}
+
+/* Unslop visual alignment: shared graphite surfaces and restrained blue accent. */
+.passport-studio {
+  --text: #edf1f3;
+  --muted: #a5afb6;
+  --app-bg: #141719;
+  --panel: #191e22;
+  color: var(--text);
+  background: var(--app-bg);
+  font-family: Inter, "Segoe UI", system-ui, sans-serif;
+}
+.passport-header,
+.passport-status { background: #20262b; border-color: #343c42; }
+.passport-workspace { background: #343c42; }
+.passport-settings,
+.passport-photo,
+.passport-sheet { background: #191e22; }
+.passport-settings section + section,
+.passport-disclaimer { border-color: #343c42; }
+.passport-title > button,
+.passport-page-nav button,
+.passport-secondary,
+.passport-settings select,
+.passport-settings input,
+.passport-sheet select,
+.passport-sheet input,
+.passport-background-tools select,
+.passport-color-control input { background: #171c20; border-color: #3b454c; }
+.passport-title small,
+.passport-settings h2 span { color: #a5afb6; }
+.passport-settings input[type=range],
+.passport-background-tools input[type=range] { accent-color: #38a8f5; }
+.passport-link,
+.passport-guidance a { color: #75bdf0; }
+.passport-primary { color: #081722; background: #38a8f5; border-color: #38a8f5; }
+.passport-primary:hover:not(:disabled) { background: #2e93d8; border-color: #2e93d8; }
+.passport-secondary:hover:not(:disabled),
+.passport-title > button:hover,
+.passport-page-nav button:hover:not(:disabled) { background: #252c31; border-color: #4b6278; }
+.passport-crop-stage { background: #171c20; border-color: #343c42; }
+.passport-sheet-preview { background: #171c20; border-color: #343c42; }
