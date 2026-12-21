@@ -1429,6 +1429,136 @@ function createPrintPreviewHtml(payload: PrintPreviewPayload): string {
     .print-output-page:last-child { break-after: auto; page-break-after: auto; }
     .print-slot { position: absolute; overflow: hidden; }
     .print-artwork { position: absolute; transform-origin: top left; background: #fff; }
+
+    /* Unslop refinement: print workspace visual system; print media rules remain unchanged. */
+    html, body { background: #141719; color: #edf1f3; }
+    .workspace { background: #141719; }
+    .topbar {
+      background: #20262b;
+      border-bottom-color: #343c42;
+    }
+    .brand { color: #edf1f3; font-weight: 600; }
+    .brand-mark {
+      border-radius: 5px;
+      background: #38a8f5;
+      color: #081722;
+    }
+    .button {
+      min-height: 32px;
+      border-color: #3b454c;
+      border-radius: 6px;
+      background: #252c31;
+      color: #edf1f3;
+      transition: background-color 140ms ease, border-color 140ms ease, color 140ms ease;
+    }
+    .button:hover:not(:disabled) {
+      border-color: #4b6278;
+      background: #303a41;
+    }
+    .button.primary {
+      border-color: #38a8f5;
+      background: #38a8f5;
+      color: #081722;
+      font-weight: 600;
+    }
+    .button.primary:hover:not(:disabled) {
+      border-color: #57b7fa;
+      background: #57b7fa;
+    }
+    .content { background: #141719; }
+    .preview-area { background: #171c20; }
+    .preview-toolbar {
+      border-bottom-color: #343c42;
+      background: #20262b;
+    }
+    .preview-toolbar button {
+      width: 30px;
+      height: 28px;
+      border-color: #3b454c;
+      border-radius: 5px;
+      background: #252c31;
+      color: #edf1f3;
+    }
+    .preview-toolbar button:hover {
+      border-color: #4b6278;
+      background: #303a41;
+    }
+    #zoom-value { color: #a5afb6; font-variant-numeric: tabular-nums; }
+    .preview-scroll {
+      background: #171c20;
+      scrollbar-color: #46515a #171c20;
+    }
+    .paper { box-shadow: 0 14px 36px rgba(0, 0, 0, .42); }
+    .statusbar {
+      border-top-color: #343c42;
+      background: #20262b;
+      color: #a5afb6;
+    }
+    .settings {
+      background: #191e22;
+      border-left-color: #343c42;
+      scrollbar-color: #46515a #191e22;
+    }
+    .settings-heading {
+      padding: 16px;
+      border-bottom-color: #343c42;
+      color: #edf1f3;
+      font-size: 13px;
+      font-weight: 600;
+    }
+    .group { border-bottom-color: #343c42; }
+    .group-title {
+      color: #89959d;
+      font-size: 10px;
+      font-weight: 600;
+      letter-spacing: .55px;
+    }
+    .printer-name,
+    .field,
+    .radio-row,
+    .check-row { color: #a5afb6; }
+    select, input[type=number], input[type=text] {
+      border-color: #3b454c;
+      border-radius: 6px;
+      background: #171c20;
+      color: #edf1f3;
+    }
+    select:focus-visible,
+    input:focus-visible,
+    button:focus-visible {
+      outline: 2px solid #38a8f5;
+      outline-offset: 2px;
+    }
+    .orient button, .mode-tabs button {
+      border-color: #3b454c;
+      border-radius: 6px;
+      background: #20262b;
+      color: #cbd3d8;
+    }
+    .orient button.active, .mode-tabs button.active {
+      border-color: #38a8f5;
+      background: #263b46;
+      color: #edf1f3;
+    }
+    .radio-row input, .check-row input, input[type=range] {
+      accent-color: #38a8f5;
+    }
+    .hint { color: #89959d; }
+    #status { color: #f0bd68; }
+    .button:disabled,
+    select:disabled,
+    input:disabled { cursor: not-allowed; opacity: .48; }
+    @media (max-width: 980px) {
+      .content { grid-template-columns: minmax(0, 1fr) 290px; }
+      .group { padding: 12px; }
+      .field { grid-template-columns: 78px minmax(0, 1fr); }
+    }
+    @media (max-width: 720px) {
+      .content { grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(240px, 1fr) minmax(260px, 42vh); }
+      .settings { border-left: 0; border-top: 1px solid #343c42; }
+      .preview-scroll { padding: 18px; }
+    }
+
     @media print {
       html, body, .workspace, .content, .preview-area { display: block; width: auto; min-height: 0; margin: 0; background: #fff; overflow: visible; }
       .topbar, .preview-toolbar, .settings, .statusbar { display: none !important; }
