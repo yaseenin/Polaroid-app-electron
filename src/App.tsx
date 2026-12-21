@@ -1262,7 +1262,8 @@ function App() {
     const canvas=event.currentTarget,panel=canvasPanelRef.current;if(!panel)return null
     const bounds=canvas.getBoundingClientRect(),panelBounds=panel.getBoundingClientRect()
     const position={x:clamp((event.clientX-bounds.left)/bounds.width,0,1),y:clamp((event.clientY-bounds.top)/bounds.height,0,1)}
-    const marker=source??cloneSource
+    const activeStroke=cloneStrokeRef.current
+    const marker=source??(activeStroke?{x:position.x+activeStroke.offsetX,y:position.y+activeStroke.offsetY}:cloneSource)
     setClonePointer({left:event.clientX-panelBounds.left,top:event.clientY-panelBounds.top,diameter:cloneBrushSize*bounds.width/Math.max(1,canvas.width),sourceLeft:marker?bounds.left-panelBounds.left+marker.x*bounds.width:-1000,sourceTop:marker?bounds.top-panelBounds.top+marker.y*bounds.height:-1000})
     return position
   }
@@ -1823,6 +1824,9 @@ function App() {
         setShowExportDialog(false)
       } else if (cropContextMenu) {
         setCropContextMenu(null)
+      } else if (cloneStampActive) {
+        setCloneStampActive(false); setCloneSource(null); setClonePointer(null); cloneStrokeRef.current=null
+        setStatus('Clone Stamp tool closed.')
       } else if (whiteBalancePicking) {
         setWhiteBalancePicking(false)
         setStatus('White-balance eyedropper cancelled.')
@@ -1915,6 +1919,7 @@ function App() {
           const settings = settingsByPhoto[photo.id] ?? NEUTRAL_SETTINGS
           processed = await renderProcessedImageAsync(image, settings, { channel: 'export' })
           cropped = appliedCrop ? createCroppedCanvas(processed, appliedCrop) : processed
+          if (cloneStrokesByPhoto[photo.id]?.length) applyCloneStampStrokes(cropped, cloneStrokesByPhoto[photo.id])
           const dataUrl = format === 'png' ? cropped.toDataURL(mime) : cropped.toDataURL(mime, 0.95)
           const baseName = photo.name.replace(/\.[^.]+$/, '') || 'photo'
           files.push({ fileName: `${baseName}_edited-${exportedAt}.${ext}`, dataUrl })
@@ -2241,7 +2246,9 @@ function App() {
               style={{
                 cursor: whiteBalancePicking
                   ? 'crosshair'
-                  : cropMode
+                  : cloneStampActive
+                    ? 'crosshair'
+                    : cropMode
                     ? 'crosshair'
                     : isPanning
                       ? 'grabbing'
@@ -2262,7 +2269,9 @@ function App() {
                 style={{
                   cursor: whiteBalancePicking
                     ? 'crosshair'
-                    : cropMode
+                    : cloneStampActive
+                      ? 'crosshair'
+                      : cropMode
                       ? cropCursor
                       : isPanning
                         ? 'grabbing'
@@ -2275,6 +2284,7 @@ function App() {
                 onPointerMove={handleCloneStampPointerMove}
                 onPointerUp={finishCloneStampStroke}
                 onPointerCancel={finishCloneStampStroke}
+                onPointerLeave={() => { if (!cloneStrokeRef.current) setClonePointer(null) }}
                 onContextMenu={(event) => {
                   if (!cropMode || !activePhoto) return
                   event.preventDefault()
