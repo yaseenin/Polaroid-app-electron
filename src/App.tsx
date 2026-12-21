@@ -79,6 +79,7 @@ import {
   type SliderKey,
 } from './lib/editorConstants'
 import { analyzeForPrint } from './lib/printAnalysis'
+import { applyCloneStampStrokes } from './lib/cloneStamp'
 import {
   analyzeWhiteBalance,
   analyzeWhiteBalanceSample,
@@ -97,6 +98,7 @@ import {
 
 import type {
   BuildCard,
+  CloneStampStroke,
   CropApplied,
   EditorSnapshot,
   ExportFormat,
@@ -129,7 +131,7 @@ class CollageBoundary extends Component<
 }
 
 /** Undo entry. `allSettings` is set by bulk operations (Auto All) so one Undo restores every photo. */
-type HistoryEntry = EditorSnapshot & { allSettings?: Record<number, AdjustmentSettings> }
+type HistoryEntry = EditorSnapshot & { allSettings?: Record<number, AdjustmentSettings>; cloneStrokesByPhoto: Record<number, CloneStampStroke[]> }
 
 const MAX_CACHED_SOURCE_IMAGES = 3
 const MAX_CACHED_PREVIEW_PROXIES = 3
@@ -283,6 +285,7 @@ function App() {
   const [selectedPhotoIndex, setSelectedPhotoIndex] = useState(0)
   const [settingsByPhoto, setSettingsByPhoto] = useState<Record<number, AdjustmentSettings>>({})
   const [cropAppliedByPhoto, setCropAppliedByPhoto] = useState<Record<number, CropApplied | null>>({})
+  const [cloneStrokesByPhoto, setCloneStrokesByPhoto] = useState<Record<number, CloneStampStroke[]>>({})
   const [adjustmentClipboard, setAdjustmentClipboard] = useState<{
     settings: AdjustmentSettings
     cropApplied: CropApplied | null
@@ -526,6 +529,7 @@ function App() {
     settings: photoId !== null ? settingsByPhoto[photoId] ?? NEUTRAL_SETTINGS : NEUTRAL_SETTINGS,
     cropAppliedByPhoto,
     cropRotation,
+    cloneStrokesByPhoto,
     ...(full ? { allSettings: settingsByPhoto } : {}),
   })
 
@@ -558,6 +562,7 @@ function App() {
       Object.fromEntries(Object.entries(snapshot.cropAppliedByPhoto).filter(([id]) => existingIds.has(Number(id)))),
     )
     setCropRotation(snapshot.cropRotation)
+    setCloneStrokesByPhoto(Object.fromEntries(Object.entries(snapshot.cloneStrokesByPhoto).filter(([id]) => existingIds.has(Number(id)))))
     setCropRectByPhoto({})
     setCropMode(false)
   }
@@ -981,6 +986,7 @@ function App() {
       ),
     )
     setCropAppliedByPhoto(Object.fromEntries(entries.map(({ saved, photo }) => [photo.id, saved.cropApplied ?? null])))
+    setCloneStrokesByPhoto(Object.fromEntries(entries.map(({ saved, photo }) => [photo.id, saved.cloneStrokes ?? []])))
     setCropRectByPhoto({})
     setPreset(project.preset ?? 'mini')
     setPaperSize(project.paperSize ?? '13x19')
@@ -1016,6 +1022,7 @@ function App() {
     snapshot: {
       settingsByPhoto,
       cropAppliedByPhoto,
+      cloneStrokesByPhoto,
       activeSettings,
       selectedPhotoIndex,
       preset,
@@ -1093,6 +1100,7 @@ function App() {
     photos,
     settingsByPhoto,
     cropAppliedByPhoto,
+    cloneStrokesByPhoto,
     preset,
     paperSize,
     exportFormat,
@@ -1343,6 +1351,9 @@ function App() {
           context.imageSmoothingEnabled = true
           context.imageSmoothingQuality = 'high'
           context.drawImage(cropDisplay, 0, 0, target.width, target.height)
+          if (!showOriginalPreview && cloneStrokesByPhoto[activePhoto.id]?.length) {
+            applyCloneStampStrokes(target, cloneStrokesByPhoto[activePhoto.id])
+          }
 
           if (cropMode) {
             const activeCropAspect = cropAspectRef.current
@@ -1378,7 +1389,7 @@ function App() {
     // Keyed on the photo id (not the object) so a finished thumbnail doesn't trigger a re-render of the preview.
     // cropAspect / crop rect changes are handled by the overlay effect inside useCrop.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [activePhoto?.id, activeSettings, cropApplied, showOriginalPreview, cropMode])
+  }, [activePhoto?.id, activeSettings, cropApplied, showOriginalPreview, cropMode, cloneStrokesByPhoto])
 
   /* ---- Export ---- */
   /** Builds one photo "card" (processed, cropped, fitted to the photo opening).
@@ -1445,6 +1456,9 @@ function App() {
           channel: preview ? 'preview' : 'export',
         })
         cropped = appliedCrop ? createCroppedCanvas(processed, appliedCrop) : processed
+        if (cloneStrokesByPhoto[photo.id]?.length) {
+          applyCloneStampStrokes(cropped, cloneStrokesByPhoto[photo.id])
+        }
 
         // Every photo is fitted to the photo opening so it can never be stretched.
         // Change 'contain' to 'cover' to fill the whole opening (edges get trimmed).
@@ -1465,7 +1479,7 @@ function App() {
         }
       }
     },
-    [loadImageResource, getOrCreateProxy, settingsByPhoto, cropAppliedByPhoto, fillBlur, exportAutoRotate],
+    [loadImageResource, getOrCreateProxy, settingsByPhoto, cropAppliedByPhoto, cloneStrokesByPhoto, fillBlur, exportAutoRotate],
   )
 
   const buildExportPageCards = async (
