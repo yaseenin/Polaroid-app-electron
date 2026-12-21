@@ -378,7 +378,7 @@ function App() {
       canvas.height = frame.height
       const context = canvas.getContext('2d')
       if (!context) throw new Error('Unable to prepare the RAW image preview.')
-      context.putImageData(frame.toImageData(), 0, 0)
+      context.putImageData(new ImageData(frame.data, frame.width, frame.height), 0, 0)
       const jpeg = await new Promise<Blob>((resolve, reject) => {
         canvas.toBlob((blob) => {
           if (blob) resolve(blob)
