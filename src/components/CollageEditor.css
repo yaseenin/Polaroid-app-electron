@@ -290,3 +290,14 @@
   gap: 8px;
   align-items: center;
 }
+
+/* Unslop visual alignment: bring collage workspace into the same graphite UI system. */
+.collage-editor {
+  background: #141719;
+  color: #edf1f3;
+  font-family: Inter, "Segoe UI", system-ui, sans-serif;
+}
+.collage-header { background: #20262b; border-color: #343c42; }
+.collage-editor button { color: #edf1f3; }
+.collage-editor input,
+.collage-editor select { color: #edf1f3; }
