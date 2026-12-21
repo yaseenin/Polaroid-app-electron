@@ -16,7 +16,7 @@ export function getFolderOf(filePath: string | undefined): string | null {
 
 export type PickerResult = { canceled: boolean; filePaths: string[]; fileModifiedTimes?: Array<number | null> }
 export type SaveResult = { ok: boolean; canceled?: boolean; filePath?: string; error?: string }
-export type OpenProjectResult = { canceled: boolean; project?: unknown; error?: string }
+export type OpenProjectResult = { canceled: boolean; project?: unknown; filePath?: string; error?: string }
 export type PdfVectorPayload = {
   path: string
   fill: string | null
@@ -38,7 +38,7 @@ export type SheetPagePayload = {
   width: number
   height: number
   images: Array<{ buffer: ArrayBuffer; x: number; y: number; width: number; height: number; rotationDeg?: number }>
-  lines: Array<{ x1: number; y1: number; x2: number; y2: number; width: number; color?: string; dashArray?: number[] }>
+  lines: Array<{ x1: number; y1: number; x2: number; y2: number; width: number; color?: string; dashArray?: number[]; lineCap?: 'square' }>
   vectors?: PdfVectorPayload[]
   text?: PdfTextPayload[]
 }
@@ -74,6 +74,15 @@ export type ExportPayload = {
 /** Everything the preload script exposes as `window.polaroidEngine`. */
 export type Bridge = {
   openImagePicker?: () => Promise<PickerResult>
+  openSkycutProject?: () => Promise<OpenProjectResult>
+  saveSkycutProject?: (payload: { project: unknown; filePath?: string }) => Promise<SaveResult>
+  saveSkycutPltBatch?: (files: Array<{ fileName: string; bytes: ArrayBuffer }>) => Promise<{ ok: boolean; canceled?: boolean; directory?: string; count?: number; error?: string }>
+  selectSkycutHotFolder?: () => Promise<{ canceled?: boolean; directory?: string }>
+  startSkycutHotFolder?: (directory: string) => Promise<{ ok: boolean; directory?: string; error?: string }>
+  stopSkycutHotFolder?: () => Promise<{ ok: boolean }>
+  readSkycutHotFolderFile?: (filePath: string) => Promise<{ ok: boolean; fileName?: string; dataUrl?: string; error?: string }>
+  onSkycutHotFolderFile?: (callback: (file: { filePath: string; fileName: string; size: number; modifiedAt: number }) => void) => () => void
+  onSkycutHotFolderError?: (callback: (message: string) => void) => () => void
   openProject?: () => Promise<OpenProjectResult>
   saveProject?: (project: unknown) => Promise<SaveResult>
   addRecentFile?: (filePath: string) => Promise<void>
@@ -84,6 +93,7 @@ export type Bridge = {
     count?: number
     error?: string
   }>
+  saveBinaryFile?: (payload: { bytes: ArrayBuffer; defaultName: string; extension: 'plt'; filterName: string }) => Promise<SaveResult>
   saveBookletPdf?: (payload: { bytes: ArrayBuffer; defaultName: string; openAfterSave: boolean; additionalFiles?: Array<{ fileName: string; bytes: ArrayBuffer }> }) => Promise<SaveResult>
   saveExport?: (payload: ExportPayload) => Promise<SaveResult>
   openPrintPreview?: (payload: { pages: SheetPagePayload[]; dpi: number; duplexMode?: 'simplex' | 'shortEdge' | 'longEdge' }) => Promise<SaveResult>

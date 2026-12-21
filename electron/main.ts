@@ -1,8 +1,9 @@
 import { app, BrowserWindow, dialog, ipcMain, Menu, protocol, net, session, shell, type MenuItemConstructorOptions } from 'electron'
-import { PDFDocument, degrees, rgb } from 'pdf-lib'
+import { PDFDocument, degrees, rgb, LineCapStyle } from 'pdf-lib'
 import { execFile, spawn, spawnSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
 import fs from 'node:fs'
+import type { FSWatcher, Stats } from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
@@ -39,7 +40,7 @@ type PdfExportPage = {
   width: number
   height: number
   images: Array<{ buffer: ArrayBuffer; x: number; y: number; width: number; height: number; rotationDeg?: number }>
-  lines: Array<{ x1: number; y1: number; x2: number; y2: number; width: number; color?: string; dashArray?: number[] }>
+  lines: Array<{ x1: number; y1: number; x2: number; y2: number; width: number; color?: string; dashArray?: number[]; lineCap?: 'square' }>
   vectors?: Array<{ path: string; fill: string | null; stroke: string | null; strokeWidth: number; dashArray?: number[] }>
   text?: Array<{ text: string; x: number; y: number; fontSize: number; color: string; rotationDeg: number; centerX: number; centerY: number }>
 }
@@ -79,6 +80,9 @@ type PrinterConfiguration = {
 type PrinterPreferenceInput = PrinterPaperSize & { orientation: 'portrait' | 'landscape' }
 
 let printPreviewWindow: BrowserWindow | null = null
+let skycutHotFolderWatcher: FSWatcher | null = null
+let skycutHotFolderPath: string | null = null
+const skycutHotFolderPending = new Set<string>()
 
 // ---- DPI metadata injection for raster exports ----
 
@@ -475,6 +479,48 @@ ipcMain.handle('open-project', async () => {
   }
 })
 
+ipcMain.handle('open-skycut-project', async () => {
+  const { canceled, filePaths } = await dialog.showOpenDialog({
+    title: 'Open Skycut Camera Cut project', properties: ['openFile'],
+    filters: [{ name: 'Skycut Camera Cut Project', extensions: ['skycut', 'json'] }],
+  })
+  if (canceled || !filePaths[0]) return { canceled: true }
+  try {
+    const project = JSON.parse(await fs.promises.readFile(filePaths[0], 'utf8'))
+    if (!project || project.app !== 'SkycutCameraCut' || typeof project.sourceDataUrl !== 'string' || !project.settings || typeof project.settings !== 'object') {
+      throw new Error('This file is not a valid Skycut Camera Cut project.')
+    }
+    addRecentFile(filePaths[0])
+    return { canceled: false, project, filePath: filePaths[0] }
+  } catch (error) {
+    return { canceled: false, error: error instanceof Error ? error.message : 'Unable to open Skycut project.' }
+  }
+})
+
+ipcMain.handle('save-skycut-project', async (_event, payload: { project: unknown; filePath?: string }) => {
+  try {
+    const project = payload?.project as { app?: string; sourceDataUrl?: string; settings?: unknown } | undefined
+    if (!project || project.app !== 'SkycutCameraCut' || typeof project.sourceDataUrl !== 'string' || !project.settings) {
+      return { ok: false, error: 'The Skycut project data is invalid.' }
+    }
+    let targetPath = payload.filePath
+    if (!targetPath) {
+      const selection = await dialog.showSaveDialog({
+        title: 'Save Skycut Camera Cut project',
+        defaultPath: `Skycut Project ${formatDateTimeForFilename()}.skycut`,
+        filters: [{ name: 'Skycut Camera Cut Project', extensions: ['skycut'] }],
+      })
+      if (selection.canceled || !selection.filePath) return { ok: false, canceled: true }
+      targetPath = selection.filePath.toLowerCase().endsWith('.skycut') ? selection.filePath : `${selection.filePath}.skycut`
+    }
+    await fs.promises.writeFile(targetPath, JSON.stringify(payload.project, null, 2), 'utf8')
+    addRecentFile(targetPath)
+    return { ok: true, filePath: targetPath }
+  } catch (error) {
+    return { ok: false, error: error instanceof Error ? error.message : 'Unable to save Skycut project.' }
+  }
+})
+
 ipcMain.handle('add-recent-file', (_event, filePath: string) => {
   if (typeof filePath === 'string' && filePath.length > 0) {
     addRecentFile(filePath)
@@ -640,7 +686,32 @@ ipcMain.handle('save-export', async (_event, payload: SaveExportPayload) => {
               thickness: line.width * pointsPerPixel,
               color: pdfColorFromHex(line.color),
               dashArray: line.dashArray?.map((value) => value * pointsPerPixel),
+              ...(line.lineCap === 'square' ? { lineCap: LineCapStyle.ProjectingSquare } : {}),
             })
+          }
+
+          // Fill shared endpoints on Skycut L registration marks so PDF rasterizers
+          // cannot leave a hairline gap between the perpendicular stroke segments.
+          const squareCapLines = pageData.lines.filter((line) => line.lineCap === 'square')
+          for (let i = 0; i < squareCapLines.length; i++) {
+            const line = squareCapLines[i]
+            for (let j = i + 1; j < squareCapLines.length; j++) {
+              const other = squareCapLines[j]
+              const sharedPoint =
+                (line.x1 === other.x1 && line.y1 === other.y1) ? { x: line.x1, y: line.y1 } :
+                (line.x1 === other.x2 && line.y1 === other.y2) ? { x: line.x1, y: line.y1 } :
+                (line.x2 === other.x1 && line.y2 === other.y1) ? { x: line.x2, y: line.y2 } :
+                (line.x2 === other.x2 && line.y2 === other.y2) ? { x: line.x2, y: line.y2 } : null
+              if (!sharedPoint) continue
+              const size = Math.max(line.width, other.width) * pointsPerPixel
+              page.drawRectangle({
+                x: sharedPoint.x * pointsPerPixel - size / 2,
+                y: pageHeight - sharedPoint.y * pointsPerPixel - size / 2,
+                width: size,
+                height: size,
+                color: pdfColorFromHex(line.color),
+              })
+            }
           }
           for (const vector of pageData.vectors ?? []) {
             page.drawSvgPath(vector.path, {
@@ -761,6 +832,16 @@ function paperSizeFromName(rawName: string): PrinterPaperSize | null {
   const known = commonPaperSizes[normalized]
   if (known) return known
 
+  const photoSizes: Record<string, PrinterPaperSize> = {
+    '4x6': { name, width: 101.6, height: 152.4 },
+    '5x7': { name, width: 127, height: 177.8 },
+    '8x10': { name, width: 203.2, height: 254 },
+    '8.5x11': { name, width: 215.9, height: 279.4 },
+    '11x17': { name, width: 279.4, height: 431.8 },
+  }
+  const photoMatch = name.toLowerCase().match(/^(4x6|5x7|8x10|8\.5x11|11x17)(?:[._-].*)?$/)
+  if (photoMatch) return photoSizes[photoMatch[1]]
+
   const dimensions = name.match(/(\d+(?:\.\d+)?)\s*x\s*(\d+(?:\.\d+)?)(mm|cm|in)?/i)
   if (!dimensions) return null
   const unit = dimensions[3]?.toLowerCase() ?? 'mm'
@@ -836,7 +917,7 @@ async function getDriverPaperSizes(printerName: string, printerOptions: object):
         const known = paperSizeFromName(entry.name) ?? paperSizeFromDimensions(entry.width, entry.height)
         const driverName = entry.name.trim()
         const name = driverName && !/^(?:unknown|custom)$/i.test(driverName)
-          ? formatDriverPaperSizeName(driverName, entry.width, entry.height)
+          ? driverName
           : known?.name ?? formatDriverPaperSizeName(driverName, entry.width, entry.height)
         const size = {
           name,
@@ -1615,7 +1696,7 @@ function createPrintPreviewHtml(payload: PrintPreviewPayload): string {
       const paperSelect = document.getElementById('paper-size')
       availablePaperSizes = paperSizes
       paperSelect.innerHTML = availablePaperSizes.map((paper, index) =>
-        '<option value="' + index + '">' + paper.name + ' (' + paper.width + ' × ' + paper.height + ' mm)</option>'
+        '<option value="' + index + '">' + paper.name.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#39;') + '</option>'
       ).join('')
       paperSelect.disabled = !availablePaperSizes.length
       if (availablePaperSizes.length) {
@@ -1634,8 +1715,8 @@ function createPrintPreviewHtml(payload: PrintPreviewPayload): string {
       }
     }
 
-    function applyPrinterConfiguration(configuration) {
-      if (configuration.orientation) orientationMode = configuration.orientation
+    function applyPrinterConfiguration(configuration, applyDriverOrientation = false) {
+      if (applyDriverOrientation && configuration.orientation) orientationMode = configuration.orientation
       if (typeof configuration.color === 'boolean') {
         document.getElementById('grayscale').checked = !configuration.color
       }
@@ -1665,7 +1746,7 @@ function createPrintPreviewHtml(payload: PrintPreviewPayload): string {
         if (!result.ok) throw new Error(result.error || 'Unable to open printer driver preferences.')
         if (selectedPrinterName !== requestedPrinterName) return
         const configuration = result.configuration || {}
-        applyPrinterConfiguration(configuration)
+        applyPrinterConfiguration(configuration, true)
         const hasDriverPaperDefault = Boolean(configuration.paperSize) ||
           (Number.isFinite(configuration.paperWidth) && Number.isFinite(configuration.paperHeight))
         const preferredPaper = hasDriverPaperDefault ? {
@@ -1998,6 +2079,140 @@ function createPrintPreviewHtml(payload: PrintPreviewPayload): string {
 </html>`
 }
 
+ipcMain.handle('skycut-select-hotfolder', async () => {
+  const result = await dialog.showOpenDialog({ title: 'Select Skycut Hot Folder', properties: ['openDirectory', 'createDirectory'] })
+  return result.canceled || !result.filePaths[0] ? { canceled: true } : { canceled: false, directory: result.filePaths[0] }
+})
+
+ipcMain.handle('skycut-start-hotfolder', async (_event, directory: string) => {
+  try {
+    if (typeof directory !== 'string' || !directory.trim()) throw new Error('Choose a valid hot folder.')
+    const resolved = path.resolve(directory)
+    const info = await fs.promises.stat(resolved)
+    if (!info.isDirectory()) throw new Error('The selected hot folder is not a directory.')
+    skycutHotFolderWatcher?.close()
+    skycutHotFolderPath = resolved
+    skycutHotFolderWatcher = fs.watch(resolved, { persistent: false }, (_eventType, filename) => {
+      if (!filename) return
+      const name = filename.toString()
+      if (!/\.(png|jpe?g|webp)$/i.test(name)) return
+      const filePath = path.resolve(resolved, name)
+      if (skycutHotFolderPending.has(filePath)) return
+      skycutHotFolderPending.add(filePath)
+      setTimeout(async () => {
+        try {
+          let previousSize = -1
+          let stableStat: Stats | null = null
+          for (let attempt = 0; attempt < 5; attempt += 1) {
+            const stat = await fs.promises.stat(filePath)
+            if (!stat.isFile() || stat.size < 1 || stat.size > 100 * 1024 * 1024) break
+            if (stat.size === previousSize) { stableStat = stat; break }
+            previousSize = stat.size
+            await new Promise(resolve => setTimeout(resolve, 300))
+          }
+          if (stableStat) {
+            win?.webContents.send('skycut-hotfolder-file', { filePath, fileName: path.basename(filePath), size: stableStat.size, modifiedAt: stableStat.mtimeMs })
+          }
+        } catch {
+          // The file may have been moved or removed before the copy completed.
+        } finally {
+          skycutHotFolderPending.delete(filePath)
+        }
+      }, 600)
+    })
+    skycutHotFolderWatcher.on('error', error => {
+      skycutHotFolderWatcher?.close()
+      skycutHotFolderWatcher = null
+      win?.webContents.send('skycut-hotfolder-error', error.message)
+    })
+    return { ok: true, directory: resolved }
+  } catch (error) {
+    return { ok: false, error: error instanceof Error ? error.message : 'Unable to watch the hot folder.' }
+  }
+})
+
+ipcMain.handle('skycut-stop-hotfolder', async () => {
+  skycutHotFolderWatcher?.close()
+  skycutHotFolderWatcher = null
+  skycutHotFolderPath = null
+  skycutHotFolderPending.clear()
+  return { ok: true }
+})
+
+ipcMain.handle('skycut-read-hotfolder-file', async (_event, filePath: string) => {
+  try {
+    if (!skycutHotFolderPath || typeof filePath !== 'string') throw new Error('The hot folder is not active.')
+    const root = path.resolve(skycutHotFolderPath)
+    const target = path.resolve(filePath)
+    const relative = path.relative(root, target)
+    if (!relative || relative.startsWith('..') || path.isAbsolute(relative)) throw new Error('The file is outside the active hot folder.')
+    if (!/\.(png|jpe?g|webp)$/i.test(target)) throw new Error('Only PNG, JPEG and WebP artwork files are supported.')
+    const stat = await fs.promises.stat(target)
+    if (!stat.isFile() || stat.size < 1 || stat.size > 100 * 1024 * 1024) throw new Error('The artwork file is empty or exceeds the 100 MB limit.')
+    const data = await fs.promises.readFile(target)
+    const mime = /\.png$/i.test(target) ? 'image/png' : /\.webp$/i.test(target) ? 'image/webp' : 'image/jpeg'
+    return { ok: true, fileName: path.basename(target), dataUrl: `data:${mime};base64,${data.toString('base64')}` }
+  } catch (error) {
+    return { ok: false, error: error instanceof Error ? error.message : 'Unable to read the hot-folder artwork.' }
+  }
+})
+
+ipcMain.handle('save-skycut-plt-batch', async (_event, payload: { files: Array<{ fileName: string; bytes: ArrayBuffer }> }) => {
+  try {
+    if (!Array.isArray(payload?.files) || payload.files.length < 1 || payload.files.length > 256 || payload.files.some(file => !file || typeof file.fileName !== 'string' || !(file.bytes instanceof ArrayBuffer) || file.bytes.byteLength < 1 || file.bytes.byteLength > 100 * 1024 * 1024)) {
+      return { ok: false, error: 'The PLT tile batch is invalid or exceeds the file limits.' }
+    }
+    const selection = await dialog.showOpenDialog({ title: 'Choose folder for Skycut tile PLT files', properties: ['openDirectory', 'createDirectory'] })
+    if (selection.canceled || !selection.filePaths[0]) return { ok: false, canceled: true }
+    const directory = selection.filePaths[0]
+    const savedFiles: string[] = []
+    for (const file of payload.files) {
+      const safeName = file.fileName.replace(/[<>:"/\\|?*]/g, '_')
+      const finalName = safeName.toLowerCase().endsWith('.plt') ? safeName : safeName + '.plt'
+      const extension = path.extname(finalName)
+      const baseName = finalName.slice(0, -extension.length)
+      let outputPath = path.join(directory, finalName)
+      let suffix = 2
+      while (true) {
+        try {
+          await fs.promises.writeFile(outputPath, Buffer.from(file.bytes), { flag: 'wx' })
+          break
+        } catch (error) {
+          if ((error as NodeJS.ErrnoException).code !== 'EEXIST') throw error
+          outputPath = path.join(directory, `${baseName} (${suffix++})${extension}`)
+        }
+      }
+      savedFiles.push(outputPath)
+    }
+    return { ok: true, directory, count: savedFiles.length, files: savedFiles }
+  } catch (error) {
+    return { ok: false, error: error instanceof Error ? error.message : 'Unable to save the Skycut tile files.' }
+  }
+})
+
+ipcMain.handle('save-binary-file', async (_event, payload: { bytes: ArrayBuffer; defaultName: string; extension: 'plt'; filterName: string }) => {
+  try {
+    if (!payload || !(payload.bytes instanceof ArrayBuffer) || payload.bytes.byteLength < 1 || payload.bytes.byteLength > 100 * 1024 * 1024 || payload.extension !== 'plt') {
+      return { ok: false, error: 'The plotter file data is invalid or too large.' }
+    }
+    const safeName = typeof payload.defaultName === 'string' && payload.defaultName.trim()
+      ? payload.defaultName.replace(/[<>:"/\\|?*]/g, '_')
+      : 'Skycut-Cut-Paths.plt'
+    const defaultName = safeName.toLowerCase().endsWith('.plt') ? safeName : safeName + '.plt'
+    const { canceled, filePath } = await dialog.showSaveDialog({
+      title: 'Export Skycut PLT cutting file',
+      defaultPath: defaultName,
+      filters: [{ name: payload.filterName || 'PLT Plotter File', extensions: ['plt'] }],
+    })
+    if (canceled || !filePath) return { ok: false, canceled: true }
+    const normalizedPath = filePath.toLowerCase().endsWith('.plt') ? filePath : filePath + '.plt'
+    await fs.promises.writeFile(normalizedPath, Buffer.from(payload.bytes))
+    return { ok: true, filePath: normalizedPath }
+  } catch (error) {
+    return { ok: false, error: error instanceof Error ? error.message : 'Unable to save the plotter file.' }
+  }
+})
+
 ipcMain.handle('save-booklet-pdf', async (_event, payload: { bytes: ArrayBuffer; defaultName: string; openAfterSave: boolean; additionalFiles?: Array<{ fileName: string; bytes: ArrayBuffer }> }) => {
   try {
     if (!payload || !(payload.bytes instanceof ArrayBuffer) || payload.bytes.byteLength < 8 || payload.bytes.byteLength > 500 * 1024 * 1024) {
@@ -2158,10 +2373,11 @@ ipcMain.handle('print-preview-page', async (event, options: PrintJobOptions) => 
       copies: options.copies,
       color: options.color,
       duplexMode: options.duplexMode,
+      landscape: options.paperWidth > options.paperHeight,
       margins: { marginType: 'none' },
       pageSize: {
-        width: Math.round(options.paperWidth * 1000),
-        height: Math.round(options.paperHeight * 1000),
+        width: Math.round(Math.min(options.paperWidth, options.paperHeight) * 1000),
+        height: Math.round(Math.max(options.paperWidth, options.paperHeight) * 1000),
       },
     }, (success, failureReason) => {
       resolve(success ? { ok: true } : { ok: false, error: failureReason || 'Printing was cancelled.' })
@@ -2312,6 +2528,8 @@ function createWindow() {
     win.loadFile(path.join(RENDERER_DIST, 'index.html'))
   }
 }
+
+app.on('before-quit', () => { skycutHotFolderWatcher?.close(); skycutHotFolderWatcher = null })
 
 app.on('window-all-closed', () => {
   if (process.platform !== 'darwin') {

@@ -44,6 +44,15 @@ export type CropCursor = 'crosshair' | 'move' | 'nwse-resize' | 'nesw-resize'
 export type ExportFormat = 'png' | 'jpeg' | 'webp' | 'pdf'
 export type ExportOrientation = 'portrait' | 'landscape'
 
+/** One non-destructive Clone Stamp stroke in normalized post-crop image coordinates. */
+export type CloneStampPoint = { x: number; y: number; sourceX: number; sourceY: number }
+export type CloneStampStroke = {
+  points: CloneStampPoint[]
+  radius: number
+  hardness: number
+  opacity: number
+}
+
 export type EditorSnapshot = {
   /** Photo whose settings this snapshot holds (settings are per photo). */
   photoId: number | null
@@ -62,6 +71,8 @@ export type SavedProject = {
     /** Per-photo settings. Older project files only have the top-level `settings`. */
     settings?: AdjustmentSettings
     dataUrl?: string
+    /** Optional so projects saved before Clone Stamp remain compatible. */
+    cloneStrokes?: CloneStampStroke[]
   }>
   /** Kept for backward compatibility with older project files. */
   settings?: AdjustmentSettings

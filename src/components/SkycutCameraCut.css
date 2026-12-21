@@ -1,0 +1,64 @@
+.skycut-studio{height:100vh;display:flex;flex-direction:column;background:#171b22;color:#e8edf4;font:13px "Segoe UI",Arial,sans-serif;overflow:hidden}.skycut-header{height:58px;flex:0 0 58px;display:flex;align-items:center;justify-content:space-between;padding:0 18px;border-bottom:1px solid #344050}.skycut-header div{display:flex;flex-direction:column;gap:3px}.skycut-header small,.skycut-preview-area small,.skycut-controls small{color:#9eacbd}.skycut-header button,.skycut-controls button{border:1px solid #465365;border-radius:6px;background:#2a3441;color:#f1f5f9;padding:8px 13px;cursor:pointer}.skycut-layout{display:grid;grid-template-columns:290px minmax(0,1fr);min-height:0;flex:1}.skycut-controls{padding:18px;display:flex;flex-direction:column;gap:13px;border-right:1px solid #344050;overflow:auto}.skycut-controls label{display:flex;flex-direction:column;gap:6px;color:#cbd5e1}.skycut-controls input,.skycut-controls select{width:100%;box-sizing:border-box;background:#202833;border:1px solid #465365;color:#f1f5f9;border-radius:5px;padding:8px}.skycut-file input{padding:6px}.skycut-fields{display:grid;grid-template-columns:1fr 1fr;gap:10px}.skycut-count{margin:0;font-size:14px}.skycut-controls button:disabled{opacity:.45;cursor:not-allowed}.skycut-status{color:#93c5fd;min-height:34px;margin:0}.skycut-warning{font-size:11px;line-height:1.5;color:#fbbf24;margin:0}.skycut-preview-area{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:10px;padding:20px;overflow:auto}.skycut-sheet{position:relative;background:white;box-shadow:0 8px 28px #0008;flex:0 0 auto;overflow:hidden}.skycut-sticker{position:absolute;background-size:100% 100%;background-repeat:no-repeat;box-sizing:border-box;outline:1px dashed #222}.skycut-marks{position:absolute;inset:0;pointer-events:none}.skycut-marks i{position:absolute;width:12px;height:12px;transform:translate(-50%,-50%)}.skycut-marks i:before,.skycut-marks i:after{content:"";position:absolute;background:#000}.skycut-marks i:before{width:12px;height:1px;top:5px;left:0}.skycut-marks i:after{height:12px;width:1px;left:5px;top:0}.skycut-marks i:nth-child(1){left:1.9%;top:1.3%}.skycut-marks i:nth-child(2){left:98.1%;top:1.3%}.skycut-marks i:nth-child(3){left:1.9%;top:98.7%}.skycut-marks i:nth-child(4){left:98.1%;top:98.7%}@media(max-width:700px){.skycut-layout{grid-template-columns:1fr;grid-template-rows:auto 1fr}.skycut-controls{max-height:42vh;border-right:0;border-bottom:1px solid #344050}.skycut-preview-area{justify-content:flex-start}}
+
+.skycut-cut-overlay{position:absolute;inset:0;width:100%;height:100%;overflow:visible;pointer-events:none;z-index:2}
+
+.skycut-layer-panel{display:flex;flex-direction:column;gap:8px;padding:10px;border:1px solid #39485a;border-radius:7px;background:#1d2631}.skycut-layer-panel>strong{color:#e2e8f0;font-size:12px}.skycut-controls .skycut-layer-panel label{display:flex;flex-direction:row;align-items:center;gap:8px;font-size:12px}.skycut-controls .skycut-layer-panel input[type=checkbox]{width:15px;height:15px;flex:0 0 15px;margin:0;padding:0;accent-color:#60a5fa}
+
+.skycut-registration-overlay{position:absolute;inset:0;width:100%;height:100%;pointer-events:none;z-index:3;overflow:visible}
+
+.skycut-playback-overlay{position:absolute;inset:0;z-index:5;pointer-events:none;overflow:hidden}
+.skycut-playback-paths{position:absolute;inset:0;width:100%;height:100%;overflow:visible}
+.skycut-playback-cut-line{stroke-linecap:butt;stroke-linejoin:miter;animation-name:skycut-play-path;animation-timing-function:linear;animation-fill-mode:forwards}.skycut-playback-paths circle{filter:drop-shadow(0 0 2px #0ea5e9)}
+.skycut-playback-overlay.is-paused *{animation-play-state:paused!important}
+.skycut-playback-controls{display:flex;align-items:center;justify-content:center;flex-wrap:wrap;gap:8px;width:100%;max-width:760px}
+.skycut-playback-controls button{border:1px solid #465365;border-radius:6px;background:#2a3441;color:#f1f5f9;padding:8px 13px;cursor:pointer}
+.skycut-playback-controls button:disabled{opacity:.45;cursor:not-allowed}
+.skycut-playback-controls small{color:#9eacbd;text-align:center}
+@keyframes skycut-play-path{from{stroke-dashoffset:1}to{stroke-dashoffset:0}}
+
+.skycut-project-actions{display:flex;gap:8px}.skycut-project-actions button{border:1px solid #465365;border-radius:6px;background:#2a3441;color:#f1f5f9;padding:8px 13px;cursor:pointer}.skycut-object-editor{padding:8px;border:1px solid #39485a;border-radius:6px}.skycut-object-editor.selected{border-color:#60a5fa}.skycut-object-editor .skycut-fields{margin-top:7px}.skycut-sticker.draggable{cursor:move;touch-action:none}.skycut-sticker.selected{outline:2px solid #0ea5e9;z-index:4}.skycut-margin-link{flex-direction:row!important;align-items:center}.skycut-margin-link input{width:15px!important}.skycut-sheet{touch-action:none}
+
+.skycut-margin-guide{position:absolute;box-sizing:border-box;border:1px dashed #0ea5e9;background:#0ea5e9;opacity:.12;pointer-events:none;z-index:1}.skycut-margin-guide:after{content:"SAFE MARGIN AREA";position:absolute;top:3px;left:4px;color:#0369a1;font-size:8px;font-weight:700;letter-spacing:.08em;opacity:1}.skycut-fit-warning{color:#fbbf24!important;font-size:12px}
+
+/* Docked Photoshop/Illustrator-style layer stack */
+.skycut-layout{grid-template-columns:290px minmax(360px,1fr) 260px}
+.skycut-layers-dock{min-width:0;display:flex;flex-direction:column;gap:10px;padding:12px 9px;border-left:1px solid #344050;background:#1b222c;overflow:auto}
+.skycut-layers-title{display:flex;align-items:baseline;justify-content:space-between;padding:2px 4px 9px;border-bottom:1px solid #39485a}
+.skycut-layers-title strong{font-size:15px;color:#f1f5f9}.skycut-layers-title small,.skycut-layer-help{font-size:10px;color:#94a3b8}
+.skycut-layer-tree{display:flex;flex-direction:column;gap:3px}
+.skycut-layer-group{border:1px solid #344050;border-radius:5px;background:#202833;overflow:hidden}
+.skycut-layer-row{min-height:34px;display:flex;align-items:center;gap:5px;padding:3px 5px;background:#283341}
+.skycut-layer-row button,.skycut-object-row button{border:0;background:transparent;color:#cbd5e1;padding:3px;cursor:pointer;min-width:20px}
+.skycut-layer-row .skycut-layer-name{min-width:0;flex:1;padding:4px 3px;border:1px solid transparent;background:transparent;color:#e2e8f0;font-size:11px}
+.skycut-layer-row .skycut-layer-name:focus{border-color:#60a5fa;background:#202833;outline:0}
+.skycut-layer-row small{color:#94a3b8;font-size:10px}.skycut-layer-row .is-locked{color:#fbbf24}
+.skycut-layer-disclosure{font-size:13px}.skycut-layer-eye{font-size:15px;color:#93c5fd!important}
+.skycut-object-row{display:flex;align-items:center;gap:5px;padding:4px 5px 4px 27px;min-height:29px;border-top:1px solid #303b49;color:#cbd5e1;font-size:11px;cursor:grab}
+.skycut-object-row.selected{background:#164e63;color:#f0fdfa}.skycut-object-row span{flex:1;cursor:pointer}.skycut-object-row small{font-size:9px;color:#94a3b8}.skycut-object-row button{font-size:11px}
+.skycut-layer-detail{padding:7px 10px 7px 30px;font-size:10px;color:#94a3b8;border-top:1px solid #303b49}
+.skycut-layer-help{line-height:1.5}
+@media(max-width:1100px){.skycut-layout{grid-template-columns:260px minmax(300px,1fr)}.skycut-layers-dock{grid-column:1/-1;max-height:230px;border-left:0;border-top:1px solid #344050}.skycut-layer-tree{display:grid;grid-template-columns:repeat(auto-fit,minmax(210px,1fr))}}
+@media(max-width:700px){.skycut-layout{grid-template-columns:1fr;grid-template-rows:auto 1fr auto}.skycut-layers-dock{grid-column:auto;max-height:220px}}
+
+/* Production Studio object inspector and tile controls */
+.skycut-object-settings{display:flex;flex-direction:column;gap:7px;padding:9px;margin:5px;border:1px solid #3b82f6;border-radius:6px;background:#172b3a}
+.skycut-object-settings>strong{font-size:11px;color:#bfdbfe}
+.skycut-object-settings label{display:flex;flex-direction:column;gap:4px;font-size:10px;color:#cbd5e1}
+.skycut-object-settings input,.skycut-object-settings select{min-width:0;width:100%;box-sizing:border-box;background:#202833;border:1px solid #465365;color:#f1f5f9;border-radius:4px;padding:5px;font-size:10px}
+.skycut-object-settings small{font-size:9px;line-height:1.4;color:#fbbf24}
+.skycut-object-row select,.skycut-object-row input{min-width:0;max-width:72px;background:#202833;border:1px solid #465365;color:#e2e8f0;border-radius:3px;padding:3px;font-size:9px}
+.skycut-object-row input{width:34px}
+.skycut-layers-dock .skycut-fields{grid-template-columns:1fr 1fr}
+@media(max-width:1100px){.skycut-object-settings{max-width:360px}}
+
+.skycut-hotfolder-file{display:flex;align-items:center;justify-content:space-between;gap:6px;padding:5px 0;border-top:1px solid #39485a;font-size:10px;color:#cbd5e1}
+.skycut-hotfolder-file span{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.skycut-hotfolder-file button{padding:4px 8px!important;font-size:10px;flex:0 0 auto}
+
+.skycut-color-row{display:grid!important;grid-template-columns:minmax(0,1fr) 110px;align-items:center!important;gap:7px!important}
+.skycut-color-row>span{display:flex;align-items:center;gap:6px;min-width:0;font-size:10px;color:#cbd5e1}
+.skycut-color-row i{display:inline-block;width:13px;height:13px;flex:0 0 13px;border:1px solid #94a3b8;border-radius:3px}
+.skycut-color-row select{min-width:0;padding:5px!important;font-size:10px}
+
+.skycut-tile-guide{position:absolute;box-sizing:border-box;border:2px dashed #f97316;background:#f97316;opacity:.18;pointer-events:none;z-index:2}
+.skycut-tile-guide span{position:absolute;top:3px;left:4px;padding:2px 4px;border-radius:3px;background:#9a3412;color:#fff;font-size:9px;font-weight:700;opacity:1}

@@ -1,5 +1,6 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ChangeEvent, type MouseEvent, type PointerEvent } from 'react'
-import type { Photo } from '../types'
+import type { Photo, CloneStampStroke } from '../types'
+import { applyCloneStampStrokes } from '../lib/cloneStamp'
 import type { AdjustmentSettings } from '../engine/polaroidEngine'
 import { NEUTRAL_SETTINGS } from '../lib/editorConstants'
 import { renderProcessedImageAsync } from '../engine/renderProcessed'
@@ -91,13 +92,14 @@ function layoutFor(pw:number, ph:number, fw:number, fh:number, count:number, mar
   return {cols, rows, capacity, pages, positions, gapX, gapY}
 }
 
-function createPhotoCanvas(photo:Photo,fw:number,fh:number,settings:AdjustmentSettings,zoom=1,pan={x:0,y:0},mask?:HTMLCanvasElement,backgroundColor='#ffffff',edgeSoftness=0,maskContraction=0):Promise<HTMLCanvasElement> {
+function createPhotoCanvas(photo:Photo,fw:number,fh:number,settings:AdjustmentSettings,cloneStrokes:CloneStampStroke[]=[],zoom=1,pan={x:0,y:0},mask?:HTMLCanvasElement,backgroundColor='#ffffff',edgeSoftness=0,maskContraction=0):Promise<HTMLCanvasElement> {
   return new Promise((resolve,reject)=>{
     const img=new Image();img.decoding='async'
     img.onload=async()=>{
       let processed:HTMLCanvasElement|null=null
       try{
         processed=await renderProcessedImageAsync(img,settings,{channel:'export'})
+        if(cloneStrokes.length)applyCloneStampStrokes(processed,cloneStrokes)
         const composed=composePhotoWithBackground(processed,mask,backgroundColor,edgeSoftness,maskContraction)
         const canvas=document.createElement('canvas');canvas.width=px(fw);canvas.height=px(fh)
         const ctx=canvas.getContext('2d')
@@ -161,7 +163,7 @@ function drawEdgeToEdgeTicks(ctx:CanvasRenderingContext2D,positions:Array<{x:num
   ctx.stroke();ctx.restore()
 }
 
-export function PassportStudio({photos,settingsByPhoto,onAddPhotos,onClose}:{photos:Photo[];settingsByPhoto:Record<number,AdjustmentSettings>;onAddPhotos:(files:File[])=>void;onClose:()=>void}) {
+export function PassportStudio({photos,settingsByPhoto,cloneStrokesByPhoto,onAddPhotos,onClose}:{photos:Photo[];settingsByPhoto:Record<number,AdjustmentSettings>;cloneStrokesByPhoto:Record<number,CloneStampStroke[]>;onAddPhotos:(files:File[])=>void;onClose:()=>void}) {
   const fileRef=useRef<HTMLInputElement>(null)
   const cropStageRef=useRef<HTMLDivElement>(null)
   const cropRef=useRef<HTMLCanvasElement>(null)
@@ -323,11 +325,11 @@ export function PassportStudio({photos,settingsByPhoto,onAddPhotos,onClose}:{pho
   useEffect(()=>{
     if(!validSize)return
     let cancelled=false
-    Promise.all(photos.map(async p=>[p.id,await createPhotoCanvas(p,fw,fh,settingsByPhoto[p.id]??NEUTRAL_SETTINGS,cropSettings[p.id]?.zoom??1,cropSettings[p.id]?.pan??{x:0,y:0},backgroundMasks.get(p.id),backgroundColor,edgeSoftness,maskContraction)] as const))
+    Promise.all(photos.map(async p=>[p.id,await createPhotoCanvas(p,fw,fh,settingsByPhoto[p.id]??NEUTRAL_SETTINGS,cloneStrokesByPhoto[p.id]??[],cropSettings[p.id]?.zoom??1,cropSettings[p.id]?.pan??{x:0,y:0},backgroundMasks.get(p.id),backgroundColor,edgeSoftness,maskContraction)] as const))
       .then(entries=>{if(!cancelled)setPhotoCanvases(new Map(entries))})
       .catch(error=>{if(!cancelled)setStatus(error instanceof Error?error.message:'Unable to prepare imported photos.')})
     return()=>{cancelled=true}
-  },[photos,fw,fh,validSize,cropSettings,settingsByPhoto,backgroundMasks,backgroundColor,edgeSoftness,maskContraction])
+  },[photos,fw,fh,validSize,cropSettings,settingsByPhoto,cloneStrokesByPhoto,backgroundMasks,backgroundColor,edgeSoftness,maskContraction])
 
   useEffect(()=>{
     if(!image){setProcessedImage(null);return}
@@ -335,10 +337,11 @@ export function PassportStudio({photos,settingsByPhoto,onAddPhotos,onClose}:{pho
     const settings=photoId===null?NEUTRAL_SETTINGS:(settingsByPhoto[photoId]??NEUTRAL_SETTINGS)
     renderProcessedImageAsync(image,settings,{channel:'export'}).then(canvas=>{
       if(cancelled){canvas.width=0;canvas.height=0;return}
+      if(photoId!==null&&cloneStrokesByPhoto[photoId]?.length)applyCloneStampStrokes(canvas,cloneStrokesByPhoto[photoId])
       setProcessedImage(canvas)
     }).catch(error=>{if(!cancelled)setStatus(error instanceof Error?error.message:'Unable to apply editor adjustments.')})
     return()=>{cancelled=true}
-  },[image,photoId,settingsByPhoto])
+  },[image,photoId,settingsByPhoto,cloneStrokesByPhoto])
 
   useEffect(()=>{
     const canvas=cropRef.current

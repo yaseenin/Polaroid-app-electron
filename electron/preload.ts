@@ -48,6 +48,23 @@ contextBridge.exposeInMainWorld('polaroidEngine', {
     }
     error?: string
   }>,
+  openSkycutProject: () => ipcRenderer.invoke('open-skycut-project') as Promise<{ canceled: boolean; project?: unknown; filePath?: string; error?: string }>,
+  saveSkycutProject: (payload: { project: unknown; filePath?: string }) => ipcRenderer.invoke('save-skycut-project', payload) as Promise<{ ok: boolean; canceled?: boolean; filePath?: string; error?: string }>,
+  saveSkycutPltBatch: (files: Array<{ fileName: string; bytes: ArrayBuffer }>) => ipcRenderer.invoke('save-skycut-plt-batch', { files }) as Promise<{ ok: boolean; canceled?: boolean; directory?: string; count?: number; error?: string }>,
+  selectSkycutHotFolder: () => ipcRenderer.invoke('skycut-select-hotfolder') as Promise<{ canceled?: boolean; directory?: string }>,
+  startSkycutHotFolder: (directory: string) => ipcRenderer.invoke('skycut-start-hotfolder', directory) as Promise<{ ok: boolean; directory?: string; error?: string }>,
+  stopSkycutHotFolder: () => ipcRenderer.invoke('skycut-stop-hotfolder') as Promise<{ ok: boolean }>,
+  readSkycutHotFolderFile: (filePath: string) => ipcRenderer.invoke('skycut-read-hotfolder-file', filePath) as Promise<{ ok: boolean; fileName?: string; dataUrl?: string; error?: string }>,
+  onSkycutHotFolderFile: (callback: (file: { filePath: string; fileName: string; size: number; modifiedAt: number }) => void) => {
+    const handler = (_event: unknown, file: { filePath: string; fileName: string; size: number; modifiedAt: number }) => callback(file)
+    ipcRenderer.on('skycut-hotfolder-file', handler)
+    return () => ipcRenderer.removeListener('skycut-hotfolder-file', handler)
+  },
+  onSkycutHotFolderError: (callback: (message: string) => void) => {
+    const handler = (_event: unknown, message: string) => callback(message)
+    ipcRenderer.on('skycut-hotfolder-error', handler)
+    return () => ipcRenderer.removeListener('skycut-hotfolder-error', handler)
+  },
   saveProject: (project: unknown) => ipcRenderer.invoke('save-project', project) as Promise<{
     ok: boolean
     canceled?: boolean
@@ -68,6 +85,8 @@ contextBridge.exposeInMainWorld('polaroidEngine', {
       filePath?: string
       error?: string
     }>,
+  saveBinaryFile: (payload: { bytes: ArrayBuffer; defaultName: string; extension: 'plt'; filterName: string }) =>
+    ipcRenderer.invoke('save-binary-file', payload) as Promise<{ ok: boolean; canceled?: boolean; filePath?: string; error?: string }>,
   saveBookletPdf: (payload: { bytes: ArrayBuffer; defaultName: string; openAfterSave: boolean; additionalFiles?: Array<{ fileName: string; bytes: ArrayBuffer }> }) =>
     ipcRenderer.invoke('save-booklet-pdf', payload) as Promise<{
       ok: boolean
@@ -85,7 +104,7 @@ contextBridge.exposeInMainWorld('polaroidEngine', {
       width: number
       height: number
       images: Array<{ buffer: ArrayBuffer; x: number; y: number; width: number; height: number; rotationDeg?: number }>
-      lines: Array<{ x1: number; y1: number; x2: number; y2: number; width: number; color?: string; dashArray?: number[] }>
+      lines: Array<{ x1: number; y1: number; x2: number; y2: number; width: number; color?: string; dashArray?: number[]; lineCap?: 'square' }>
       vectors?: Array<{ path: string; fill: string | null; stroke: string | null; strokeWidth: number; dashArray?: number[] }>
       text?: Array<{ text: string; x: number; y: number; fontSize: number; color: string; rotationDeg: number; centerX: number; centerY: number }>
     }>
@@ -101,7 +120,7 @@ contextBridge.exposeInMainWorld('polaroidEngine', {
       width: number
       height: number
       images: Array<{ buffer: ArrayBuffer; x: number; y: number; width: number; height: number; rotationDeg?: number }>
-      lines: Array<{ x1: number; y1: number; x2: number; y2: number; width: number; color?: string; dashArray?: number[] }>
+      lines: Array<{ x1: number; y1: number; x2: number; y2: number; width: number; color?: string; dashArray?: number[]; lineCap?: 'square' }>
       vectors?: Array<{ path: string; fill: string | null; stroke: string | null; strokeWidth: number; dashArray?: number[] }>
       text?: Array<{ text: string; x: number; y: number; fontSize: number; color: string; rotationDeg: number; centerX: number; centerY: number }>
     }>

@@ -4,12 +4,13 @@ import { getBridge, getFolderOf, toAppFileUrl } from '../lib/bridge'
 import { NEUTRAL_SETTINGS } from '../lib/editorConstants'
 import { formatDateTimeForFilename } from '../lib/fileTimestamp'
 import type { EmbedMode, ProjectFile, SavedPhoto } from '../lib/projectTypes'
-import type { CropApplied, ExportFormat, ExportOrientation, Photo } from '../types'
+import type { CloneStampStroke, CropApplied, ExportFormat, ExportOrientation, Photo } from '../types'
 
 /** Everything about the current editor state that goes into a project file. */
 export type ProjectSnapshot = {
   settingsByPhoto: Record<number, AdjustmentSettings>
   cropAppliedByPhoto: Record<number, CropApplied | null>
+  cloneStrokesByPhoto: Record<number, CloneStampStroke[]>
   activeSettings: AdjustmentSettings
   selectedPhotoIndex: number
   preset: PresetKey
@@ -85,6 +86,7 @@ export function useProject(params: Params) {
             ...(shouldEmbed ? { dataUrl: await photoToDataUrl(photo) } : {}),
             cropApplied: snapshot.cropAppliedByPhoto[photo.id] ?? null,
             settings: snapshot.settingsByPhoto[photo.id] ?? NEUTRAL_SETTINGS,
+            ...(snapshot.cloneStrokesByPhoto[photo.id]?.length ? { cloneStrokes: snapshot.cloneStrokesByPhoto[photo.id] } : {}),
           }
         }),
       )
