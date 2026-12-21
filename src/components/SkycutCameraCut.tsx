@@ -1090,16 +1090,16 @@ export function SkycutCameraCut({ onClose }: { onClose: () => void }) {
               {activeCutPaths.filter(path => path.operation === 'weeding').map((path, index) => <polyline key={'weed-' + index} points={path.points.map(point => point.x + ',' + point.y).join(' ')} fill="none" stroke="#16a34a" strokeWidth="0.35" strokeDasharray="1 0.5" vectorEffect="non-scaling-stroke" />)}
             </svg>}
             {imageUrl && registrationMarksEnabled && showRegistrationMarks && <svg className="skycut-registration-overlay" viewBox={'0 0 ' + dimensions.width + ' ' + dimensions.height} preserveAspectRatio="none">{registrationLines.map((line, index) => <line key={'reg-' + index} x1={line.x1} y1={line.y1} x2={line.x2} y2={line.y2} stroke="#000000" strokeWidth={markThickness} strokeLinecap="square" />)}</svg>}
+            {previewStarted && <div key={previewRun} className={`skycut-playback-overlay ${previewPlaying ? 'is-playing' : 'is-paused'}`}>
+              <svg ref={playbackSvgRef} className="skycut-playback-paths" viewBox={`0 0 ${dimensions.width} ${dimensions.height}`} preserveAspectRatio="none">
+                {playbackSegments.map((segment, index) => <path key={`play-cut-${index}`} d={segment.d} fill="none" stroke={segment.color} strokeWidth="0.55" pathLength="1" strokeDasharray="1" strokeDashoffset="1" className="skycut-playback-cut-line" style={{ animationDelay: `${segment.delay}s`, animationDuration: `${segment.duration}s` }} />)}
+                <circle cx="0" cy="0" r="2.2" fill="#facc15" stroke="#111827" strokeWidth="0.8">
+                  {playbackSegments.map((segment, index) => <animateMotion key={`pen-up-${index}`} path={segment.travelD} dur={`${segment.travelDuration}s`} begin={`${segment.travelDelay}s`} fill="freeze" calcMode="linear" />)}
+                  {playbackSegments.map((segment, index) => <animateMotion key={`pen-down-${index}`} path={segment.d} dur={`${segment.duration}s`} begin={`${segment.delay}s`} fill="freeze" calcMode="linear" />)}
+                </circle>
+              </svg>
+            </div>}
           </div>
-          {previewStarted && <div key={previewRun} className={`skycut-playback-overlay ${previewPlaying ? 'is-playing' : 'is-paused'}`}>
-            <svg ref={playbackSvgRef} className="skycut-playback-paths" viewBox={`0 0 ${dimensions.width} ${dimensions.height}`} preserveAspectRatio="none">
-              {playbackSegments.map((segment, index) => <path key={`play-cut-${index}`} d={segment.d} fill="none" stroke={segment.color} strokeWidth="0.55" pathLength="1" strokeDasharray="1" strokeDashoffset="1" className="skycut-playback-cut-line" style={{ animationDelay: `${segment.delay}s`, animationDuration: `${segment.duration}s` }} />)}
-              <circle cx="0" cy="0" r="2.2" fill="#facc15" stroke="#111827" strokeWidth="0.8">
-                {playbackSegments.map((segment, index) => <animateMotion key={`pen-up-${index}`} path={segment.travelD} dur={`${segment.travelDuration}s`} begin={`${segment.travelDelay}s`} fill="freeze" calcMode="linear" />)}
-                {playbackSegments.map((segment, index) => <animateMotion key={`pen-down-${index}`} path={segment.d} dur={`${segment.duration}s`} begin={`${segment.delay}s`} fill="freeze" calcMode="linear" />)}
-              </circle>
-            </svg>
-          </div>}
           <div className="skycut-playback-controls">
             <button disabled={!file || !valid || !placements.length || !placementsFit || !activeCutPaths.length} onClick={togglePlaybackPreview}>{previewPlaying ? 'Pause preview' : previewStarted ? 'Resume preview' : 'Play cut preview'}</button>
             <button disabled={!file || !valid || !placements.length || !placementsFit || !activeCutPaths.length} onClick={restartPlaybackPreview}>Restart</button>
