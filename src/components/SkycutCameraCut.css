@@ -89,3 +89,62 @@
 .skycut-layer-panel > strong { color: #edf1f3; }
 .skycut-controls .skycut-layer-panel input[type=checkbox] { accent-color: #38a8f5; }
 .skycut-object-editor.selected { border-color: #38a8f5; }
+
+
+/* Unslop refinement: unify the layers dock without changing cutter or registration visuals. */
+.skycut-layers-dock {
+  background: #191e22;
+  border-color: #343c42;
+}
+.skycut-layers-title { border-color: #343c42; }
+.skycut-layers-title strong { color: #edf1f3; }
+.skycut-layers-title small,
+.skycut-layer-help { color: #a5afb6; }
+.skycut-layer-group {
+  border-color: #343c42;
+  background: #20262b;
+}
+.skycut-layer-row { background: #252c31; }
+.skycut-layer-row button,
+.skycut-object-row button { color: #a5afb6; }
+.skycut-layer-row .skycut-layer-name { color: #edf1f3; }
+.skycut-layer-row .skycut-layer-name:focus {
+  border-color: #38a8f5;
+  background: #171c20;
+}
+.skycut-layer-row small,
+.skycut-object-row small,
+.skycut-layer-detail { color: #a5afb6; }
+.skycut-layer-eye { color: #75bdf0 !important; }
+.skycut-object-row {
+  border-color: #343c42;
+  color: #cbd3d8;
+}
+.skycut-object-row.selected {
+  background: #263b46;
+  color: #edf1f3;
+}
+.skycut-layer-detail { border-color: #343c42; }
+.skycut-object-settings {
+  border-color: #3b454c;
+  background: #20262b;
+}
+.skycut-object-settings > strong { color: #edf1f3; }
+.skycut-object-settings label,
+.skycut-color-row > span { color: #a5afb6; }
+.skycut-object-settings input,
+.skycut-object-settings select,
+.skycut-object-row select,
+.skycut-object-row input,
+.skycut-color-row select {
+  border-color: #3b454c;
+  background: #171c20;
+  color: #edf1f3;
+}
+.skycut-object-settings small { color: #f0bd68; }
+.skycut-object-editor.selected,
+.skycut-sticker.selected { outline-color: #38a8f5; }
+.skycut-hotfolder-file {
+  border-color: #343c42;
+  color: #cbd3d8;
+}
