@@ -780,3 +780,13 @@
     border-left: 0;
   }
 }
+
+/* Unslop visual alignment: preserve imposition geometry and controls; align only palette and type. */
+.imposition-app {
+  --imposition-bg: #141719;
+  --imposition-panel: #191e22;
+  --imposition-border: #343c42;
+  --imposition-text: #edf1f3;
+  --imposition-muted: #a5afb6;
+  font-family: Inter, "Segoe UI", system-ui, sans-serif;
+}
