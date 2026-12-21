@@ -973,7 +973,7 @@ export function SkycutCameraCut({ onClose }: { onClose: () => void }) {
       const exportDiePaths = dieCutEnabled ? filterExportPaths('die') : []
       if (!exportKissPaths.length && !exportDiePaths.length) throw new Error('Enable at least one cut layer and ensure valid contour paths are detected.')
       // Keep PLT cut coordinates in the same physical page coordinate system as the print PDF and registration marks.
-      const rawExportPaths = layerOrder.flatMap(layer => layer === 'kiss' ? exportKissPaths.map(path => ({ ...path, operation: 'kiss' as const })) : layer === 'die' ? exportDiePaths.map(path => ({ ...path, operation: 'die' as const })) : [])
+      const rawExportPaths: SkycutPath[] = layerOrder.flatMap(layer => layer === 'kiss' ? exportKissPaths.map(path => ({ ...path, operation: 'kiss' as const })) : layer === 'die' ? exportDiePaths.map(path => ({ ...path, operation: 'die' as const })) : [])
       let orderedExportPaths = sortSkycutPaths(rawExportPaths, cutSortMode)
       if (perforationEnabled) orderedExportPaths = perforateSkycutPaths(orderedExportPaths, Number(perforationCutLength), Number(perforationGapLength))
       orderedExportPaths = repeatSkycutPaths(repeatByObject(orderedExportPaths), Number(cutPasses))
