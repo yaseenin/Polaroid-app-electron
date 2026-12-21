@@ -832,6 +832,16 @@ function paperSizeFromName(rawName: string): PrinterPaperSize | null {
   const known = commonPaperSizes[normalized]
   if (known) return known
 
+  const photoSizes: Record<string, PrinterPaperSize> = {
+    '4x6': { name, width: 101.6, height: 152.4 },
+    '5x7': { name, width: 127, height: 177.8 },
+    '8x10': { name, width: 203.2, height: 254 },
+    '8.5x11': { name, width: 215.9, height: 279.4 },
+    '11x17': { name, width: 279.4, height: 431.8 },
+  }
+  const photoMatch = name.toLowerCase().match(/^(4x6|5x7|8x10|8\.5x11|11x17)(?:[._-].*)?$/)
+  if (photoMatch) return photoSizes[photoMatch[1]]
+
   const dimensions = name.match(/(\d+(?:\.\d+)?)\s*x\s*(\d+(?:\.\d+)?)(mm|cm|in)?/i)
   if (!dimensions) return null
   const unit = dimensions[3]?.toLowerCase() ?? 'mm'
