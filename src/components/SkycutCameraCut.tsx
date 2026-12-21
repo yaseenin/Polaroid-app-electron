@@ -529,7 +529,7 @@ export function SkycutCameraCut({ onClose }: { onClose: () => void }) {
     })
   }, [colorSeparationEnabled, colorRegions, colorOperations, contours, valid, printCutPairs, border, sx, sy, ox, oy, contourCanvasWidth, contourCanvasHeight, objectCutSettings])
   const activeCutPaths = useMemo(() => {
-    const rawPaths = layerOrder.flatMap(layer => {
+    const rawPaths: SkycutPath[] = layerOrder.flatMap(layer => {
       if (layer === 'kiss' && kissCutEnabled) return kissCutPaths.map(path => ({ ...path, operation: 'kiss' as const }))
       if (layer === 'die' && dieCutEnabled) return dieCutPaths.map(path => ({ ...path, operation: 'die' as const }))
       return []
