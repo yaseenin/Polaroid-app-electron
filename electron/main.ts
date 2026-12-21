@@ -917,7 +917,7 @@ async function getDriverPaperSizes(printerName: string, printerOptions: object):
         const known = paperSizeFromName(entry.name) ?? paperSizeFromDimensions(entry.width, entry.height)
         const driverName = entry.name.trim()
         const name = driverName && !/^(?:unknown|custom)$/i.test(driverName)
-          ? formatDriverPaperSizeName(driverName, entry.width, entry.height)
+          ? driverName
           : known?.name ?? formatDriverPaperSizeName(driverName, entry.width, entry.height)
         const size = {
           name,
@@ -1696,7 +1696,7 @@ function createPrintPreviewHtml(payload: PrintPreviewPayload): string {
       const paperSelect = document.getElementById('paper-size')
       availablePaperSizes = paperSizes
       paperSelect.innerHTML = availablePaperSizes.map((paper, index) =>
-        '<option value="' + index + '">' + paper.name + ' (' + paper.width + ' × ' + paper.height + ' mm)</option>'
+        '<option value="' + index + '">' + paper.name.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#39;') + '</option>'
       ).join('')
       paperSelect.disabled = !availablePaperSizes.length
       if (availablePaperSizes.length) {
