@@ -1185,6 +1185,47 @@ public static class PolaroidPrinterNative
   return JSON.parse(output.trim()) as PrinterConfiguration
 }
 
+function getPrintPreferencesPath() {
+  return path.join(app.getPath('userData'), 'print-preferences.json')
+}
+
+function loadLastSelectedPrinter(): string | null {
+  try {
+    const preferences = JSON.parse(fs.readFileSync(getPrintPreferencesPath(), 'utf8'))
+    return typeof preferences.lastSelectedPrinter === 'string' && preferences.lastSelectedPrinter.trim()
+      ? preferences.lastSelectedPrinter
+      : null
+  } catch {
+    return null
+  }
+}
+
+function saveLastSelectedPrinter(printerName: string) {
+  fs.writeFileSync(getPrintPreferencesPath(), JSON.stringify({ lastSelectedPrinter: printerName }, null, 2), 'utf8')
+}
+
+ipcMain.handle('get-last-selected-printer', (event) => {
+  const sourceWindow = BrowserWindow.fromWebContents(event.sender)
+  if (!sourceWindow || sourceWindow !== printPreviewWindow || sourceWindow.isDestroyed()) return null
+  return loadLastSelectedPrinter()
+})
+
+ipcMain.handle('set-last-selected-printer', (event, printerName: string) => {
+  const sourceWindow = BrowserWindow.fromWebContents(event.sender)
+  if (!sourceWindow || sourceWindow !== printPreviewWindow || sourceWindow.isDestroyed()) {
+    return { ok: false, error: 'The print preview window is no longer available.' }
+  }
+  if (typeof printerName !== 'string' || !printerName.trim() || printerName.length > 512) {
+    return { ok: false, error: 'The selected printer name is invalid.' }
+  }
+  try {
+    saveLastSelectedPrinter(printerName)
+    return { ok: true }
+  } catch (error) {
+    return { ok: false, error: error instanceof Error ? error.message : 'Unable to save the selected printer.' }
+  }
+})
+
 ipcMain.handle('list-printers', async (event) => {
   const sourceWindow = BrowserWindow.fromWebContents(event.sender)
   if (!sourceWindow || sourceWindow !== printPreviewWindow || sourceWindow.isDestroyed()) {
@@ -1427,7 +1468,7 @@ function createPrintPreviewHtml(payload: PrintPreviewPayload): string {
         <div class="settings-heading">Print Settings</div>
         <section class="group">
           <h2 class="group-title">Printer</h2>
-          <label class="field"><span>Printer</span><select id="printer-select" onchange="changePrinter()">
+          <label class="field"><span>Printer</span><select id="printer-select" onchange="changePrinter(selectedPaperSize, false, null, true)">
             <option value="">Loading printers…</option>
           </select></label>
           <button id="printer-preferences" class="button" type="button" onclick="openPrinterPreferences()" disabled>Printer Preferences…</button>
@@ -1631,7 +1672,7 @@ function createPrintPreviewHtml(payload: PrintPreviewPayload): string {
       if (fitMode) fitPreview()
     }
 
-    async function changePrinter(preferredPaperSize = selectedPaperSize, keepPreferencesDisabled = false, knownConfiguration = null) {
+    async function changePrinter(preferredPaperSize = selectedPaperSize, keepPreferencesDisabled = false, knownConfiguration = null, persistSelection = false) {
       const printerSelect = document.getElementById('printer-select')
       const paperSelect = document.getElementById('paper-size')
       const preferencesButton = document.getElementById('printer-preferences')
@@ -1640,6 +1681,10 @@ function createPrintPreviewHtml(payload: PrintPreviewPayload): string {
       const previousPaperSize = preferredPaperSize
       preferencesButton.disabled = true
       selectedPrinterName = requestedPrinterName
+      if (persistSelection && requestedPrinterName) {
+        const saved = await window.polaroidEngine.setLastSelectedPrinter(requestedPrinterName)
+        if (!saved.ok) document.getElementById('status').textContent = saved.error || 'Unable to save the selected printer.'
+      }
       selectedPaperSize = null
       availablePaperSizes = []
       paperSelect.innerHTML = '<option value="">Loading driver paper sizes…</option>'
@@ -1783,9 +1828,16 @@ function createPrintPreviewHtml(payload: PrintPreviewPayload): string {
           printer.displayName.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;') +
           (printer.isDefault ? ' (Default)' : '') + '</option>'
         ).join('')
+        const savedPrinterName = await window.polaroidEngine.getLastSelectedPrinter()
+        const savedPrinter = savedPrinterName
+          ? result.printers.find((printer) => printer.name === savedPrinterName)
+          : undefined
         const defaultPrinter = result.printers.find((printer) => printer.isDefault) || result.printers[0]
-        select.value = defaultPrinter.name
+        select.value = (savedPrinter || defaultPrinter).name
         await changePrinter()
+        if (savedPrinterName && !savedPrinter) {
+          document.getElementById('status').textContent = 'Previously selected printer is unavailable. A temporary printer has been selected; your saved choice has been kept.'
+        }
       } catch (error) {
         select.innerHTML = '<option value="">Unable to list printers</option>'
         document.getElementById('status').textContent = error instanceof Error ? error.message : 'Unable to list printers.'
