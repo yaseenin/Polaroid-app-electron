@@ -174,6 +174,7 @@ contextBridge.exposeInMainWorld('polaroidEngine', {
     paperHeight: number
     copies: number
     color: boolean
+    collate: boolean
     duplexMode: 'simplex' | 'shortEdge' | 'longEdge'
   }) => ipcRenderer.invoke('print-preview-page', options) as Promise<{
     ok: boolean
