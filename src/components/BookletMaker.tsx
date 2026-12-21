@@ -237,7 +237,7 @@ export function BookletMaker({ onClose }: { onClose: () => void }) {
       const bridge = getBridge()
       if (!bridge?.saveBookletPdf) throw new Error('Booklet PDF saving is not available. Update the app bridge first.')
       const result = await bridge.saveBookletPdf({
-        bytes: bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength),
+        bytes: Uint8Array.from(bytes).buffer,
         defaultName: `${fileName.replace(/\.pdf$/i, '') || 'Booklet'}-booklet.pdf`,
         openAfterSave,
       })
