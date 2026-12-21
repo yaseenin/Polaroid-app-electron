@@ -129,6 +129,11 @@ contextBridge.exposeInMainWorld('polaroidEngine', {
     ok: boolean
     error?: string
   }>,
+  getLastSelectedPrinter: () => ipcRenderer.invoke('get-last-selected-printer') as Promise<string | null>,
+  setLastSelectedPrinter: (printerName: string) => ipcRenderer.invoke('set-last-selected-printer', printerName) as Promise<{
+    ok: boolean
+    error?: string
+  }>,
   listPrinters: () => ipcRenderer.invoke('list-printers') as Promise<{
     printers: Array<{ name: string; displayName: string; isDefault: boolean }>
     error?: string
