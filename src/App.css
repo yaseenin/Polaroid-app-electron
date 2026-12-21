@@ -2405,3 +2405,54 @@ input[type='radio'] {
   cursor: not-allowed;
   opacity: 0.45;
 }
+
+
+/* Final editor-panel refinement — visual-only, retaining all existing controls. */
+.adjustments-panel {
+  scrollbar-color: #46515a #1b2125;
+}
+.panel-header-block {
+  padding-bottom: 10px;
+  border-bottom: 1px solid #30383e;
+}
+.panel-header-block h3 { color: #edf1f3; }
+.meta-row { color: #a5afb6; }
+.histogram-title-row { color: #a5afb6; }
+.adjustment-group > summary {
+  color: #dce4e8;
+  transition: background-color 140ms ease, color 140ms ease;
+}
+.adjustment-group > summary:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}
+.adjustment-group-controls label,
+.slider-row label { color: #a5afb6; }
+.slider-row input[type='range'],
+.clone-toolbar input[type='range'] { accent-color: var(--accent); }
+.adjustment-group input:not([type='range']),
+.adjustment-group select {
+  border-color: #3b454c;
+  background: #171c20;
+  color: #edf1f3;
+}
+.adjustment-group input:not([type='range']):focus-visible,
+.adjustment-group select:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+.auto-correct-button,
+.compare-preview-button,
+.reset-adjustments-btn,
+.clipboard-action-btn {
+  border-color: #3b454c;
+  background: #252c31;
+  color: #edf1f3;
+}
+.auto-correct-button:hover:not(:disabled),
+.compare-preview-button:hover:not(:disabled),
+.reset-adjustments-btn:hover:not(:disabled),
+.clipboard-action-btn:hover:not(:disabled) {
+  border-color: #4b6278;
+  background: #303a41;
+}
