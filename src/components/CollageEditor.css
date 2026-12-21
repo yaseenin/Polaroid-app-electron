@@ -301,3 +301,109 @@
 .collage-editor button { color: #edf1f3; }
 .collage-editor input,
 .collage-editor select { color: #edf1f3; }
+
+
+/* Unslop refinement: complete the collage studio's shared visual system. */
+.collage-header {
+  min-height: 48px;
+  padding: 8px 16px;
+  background: #20262b;
+  border-bottom-color: #343c42;
+}
+.collage-title {
+  color: #edf1f3;
+  font-size: 14px;
+  font-weight: 600;
+  letter-spacing: 0;
+}
+.collage-toolbar-sep { background: #3b454c; }
+.collage-toolbar-label,
+.collage-field label { color: #a5afb6; }
+.collage-button {
+  min-height: 30px;
+  border-color: #3b454c;
+  border-radius: 6px;
+  background: #252c31;
+  color: #edf1f3;
+  font: inherit;
+  font-size: 12px;
+}
+.collage-button:hover:not(:disabled) {
+  border-color: #4b6278;
+  background: #303a41;
+}
+.collage-button:active:not(:disabled) { background: #263b46; }
+.collage-button--primary {
+  border-color: #38a8f5;
+  background: #38a8f5;
+  color: #081722;
+}
+.collage-button--primary:hover:not(:disabled) {
+  border-color: #57b7fa;
+  background: #57b7fa;
+}
+.collage-select,
+.collage-field input[type='number'] {
+  border-color: #3b454c;
+  border-radius: 6px;
+  background: #171c20;
+  color: #edf1f3;
+  font: inherit;
+  font-size: 12px;
+}
+.collage-select:focus-visible,
+.collage-field input:focus-visible,
+.collage-color-input:focus-visible,
+.collage-button:focus-visible {
+  outline: 2px solid #38a8f5;
+  outline-offset: 2px;
+}
+.collage-sidebar {
+  background: #191e22;
+  border-right-color: #343c42;
+  scrollbar-color: #46515a #191e22;
+}
+.collage-panel { gap: 11px; }
+.collage-panel-title {
+  color: #89959d;
+  font-size: 10px;
+  font-weight: 600;
+  letter-spacing: .55px;
+}
+.collage-field input[type='number'] {
+  height: 32px;
+  padding: 0 9px;
+}
+.collage-field input[type='range'] {
+  height: 18px;
+  padding: 0;
+  accent-color: #38a8f5;
+  background: transparent;
+  border: 0;
+}
+.collage-field input:focus { border-color: #38a8f5; }
+.collage-color-input {
+  border-color: #3b454c;
+  background: #171c20;
+}
+.collage-stage {
+  background: #171c20;
+  scrollbar-color: #46515a #171c20;
+}
+.collage-canvas {
+  border: 1px solid #59636b;
+  box-shadow: 0 12px 36px rgba(0, 0, 0, .38);
+}
+.collage-photo { border-radius: 2px; }
+.collage-photo.selected {
+  border-color: #38a8f5;
+  box-shadow: 0 0 0 2px #38a8f5, 0 5px 16px rgba(0, 0, 0, .42);
+}
+.collage-footer {
+  padding: 7px 16px;
+  background: #20262b;
+  border-top-color: #343c42;
+  color: #a5afb6;
+  font-size: 11px;
+}
+.collage-status { min-height: 18px; }
