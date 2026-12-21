@@ -2363,7 +2363,6 @@ ipcMain.handle('print-preview-page', async (event, options: PrintJobOptions) => 
       copies: options.copies,
       color: options.color,
       duplexMode: options.duplexMode,
-      landscape: options.paperWidth > options.paperHeight,
       margins: { marginType: 'none' },
       pageSize: {
         width: Math.round(options.paperWidth * 1000),
