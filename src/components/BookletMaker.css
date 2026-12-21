@@ -152,3 +152,35 @@
 .booklet-empty { background: #191e22; border-color: #3b454c; }
 .booklet-check input,
 .booklet-export-switch input { accent-color: #38a8f5; }
+
+
+/* Unslop refinement: align the added page rail and progress UI with the studio palette. */
+.booklet-page-rail {
+  background: #191e22;
+  border-color: #343c42;
+}
+.booklet-page-rail-heading { color: #edf1f3; }
+.booklet-page-rail-heading button,
+.booklet-page-thumb .booklet-remove-page {
+  border-color: #3b454c;
+}
+.booklet-page-thumb {
+  border-color: #3b454c;
+  box-shadow: 0 1px 3px rgba(0, 0, 0, .18);
+}
+.booklet-page-thumb.dragging { border-color: #38a8f5; }
+.booklet-page-thumb > strong { background: rgba(25, 30, 34, .92); }
+.booklet-page-rail > small { color: #a5afb6; }
+.booklet-insert-page {
+  border-color: #3b454c !important;
+  color: #75bdf0 !important;
+}
+.booklet-insert-page:hover:not(:disabled) {
+  border-color: #38a8f5 !important;
+  background: #263b46 !important;
+}
+.booklet-progress-track {
+  background: #171c20;
+  border-color: #343c42;
+}
+.booklet-progress-fill { background: #38a8f5; }
