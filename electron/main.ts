@@ -1705,8 +1705,8 @@ function createPrintPreviewHtml(payload: PrintPreviewPayload): string {
       }
     }
 
-    function applyPrinterConfiguration(configuration) {
-      if (configuration.orientation) orientationMode = configuration.orientation
+    function applyPrinterConfiguration(configuration, applyDriverOrientation = false) {
+      if (applyDriverOrientation && configuration.orientation) orientationMode = configuration.orientation
       if (typeof configuration.color === 'boolean') {
         document.getElementById('grayscale').checked = !configuration.color
       }
@@ -1736,7 +1736,7 @@ function createPrintPreviewHtml(payload: PrintPreviewPayload): string {
         if (!result.ok) throw new Error(result.error || 'Unable to open printer driver preferences.')
         if (selectedPrinterName !== requestedPrinterName) return
         const configuration = result.configuration || {}
-        applyPrinterConfiguration(configuration)
+        applyPrinterConfiguration(configuration, true)
         const hasDriverPaperDefault = Boolean(configuration.paperSize) ||
           (Number.isFinite(configuration.paperWidth) && Number.isFinite(configuration.paperHeight))
         const preferredPaper = hasDriverPaperDefault ? {
