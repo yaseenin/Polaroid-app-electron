@@ -67,6 +67,7 @@ type PrintJobOptions = {
   paperHeight: number
   copies: number
   color: boolean
+  collate: boolean
   duplexMode: 'simplex' | 'shortEdge' | 'longEdge'
 }
 type PrinterConfiguration = {
@@ -1473,6 +1474,7 @@ function createPrintPreviewHtml(payload: PrintPreviewPayload): string {
           </select></label>
           <button id="printer-preferences" class="button" type="button" onclick="openPrinterPreferences()" disabled>Printer Preferences…</button>
           <label class="field"><span>Copies</span><input id="copies" type="number" min="1" max="999" step="1" value="1"></label>
+          <label class="check-row"><input id="collate" type="checkbox" checked> Collate copies</label>
           <label class="check-row"><input id="grayscale" type="checkbox"> Print in grayscale (black and white)</label>
           <p class="hint">Paper sizes and names come from the printer driver. Changes sync between this preview and Printer Preferences for this print job; Windows printer defaults are not changed.</p>
         </section>
@@ -1681,6 +1683,7 @@ function createPrintPreviewHtml(payload: PrintPreviewPayload): string {
       const previousPaperSize = preferredPaperSize
       preferencesButton.disabled = true
       selectedPrinterName = requestedPrinterName
+      document.getElementById('status').textContent = ''
       if (persistSelection && requestedPrinterName) {
         const saved = await window.polaroidEngine.setLastSelectedPrinter(requestedPrinterName)
         if (!saved.ok) document.getElementById('status').textContent = saved.error || 'Unable to save the selected printer.'
@@ -2098,6 +2101,7 @@ function createPrintPreviewHtml(payload: PrintPreviewPayload): string {
           paperHeight,
           copies,
           color: !document.getElementById('grayscale').checked,
+          collate: document.getElementById('collate').checked,
           duplexMode: duplexEnabled
             ? document.querySelector('input[name="duplex"]:checked').value
             : 'simplex',
@@ -2387,6 +2391,7 @@ ipcMain.handle('print-preview-page', async (event, options: PrintJobOptions) => 
     options.copies < 1 ||
     options.copies > 999 ||
     typeof options.color !== 'boolean' ||
+    typeof options.collate !== 'boolean' ||
     !['simplex', 'shortEdge', 'longEdge'].includes(options.duplexMode)
   ) {
     return { ok: false, error: 'The print settings are invalid.' }
@@ -2424,6 +2429,7 @@ ipcMain.handle('print-preview-page', async (event, options: PrintJobOptions) => 
       deviceName: options.printerName,
       copies: options.copies,
       color: options.color,
+      collate: options.collate,
       duplexMode: options.duplexMode,
       landscape: options.paperWidth > options.paperHeight,
       margins: { marginType: 'none' },
