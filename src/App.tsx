@@ -2031,7 +2031,7 @@ function App() {
   ) : showIDCardStudio ? (
     <IDCardStudio photos={photos} settingsByPhoto={settingsByPhoto} cropAppliedByPhoto={cropAppliedByPhoto} onClose={() => setShowIDCardStudio(false)} />
   ) : showPassportStudio ? (
-    <PassportStudio photos={photos} settingsByPhoto={settingsByPhoto} onAddPhotos={appendFiles} onClose={() => setShowPassportStudio(false)} />
+    <PassportStudio photos={photos} settingsByPhoto={settingsByPhoto} cloneStrokesByPhoto={cloneStrokesByPhoto} onAddPhotos={appendFiles} onClose={() => setShowPassportStudio(false)} />
   ) : showCollageEditor ? (
     <CollageBoundary onClose={handleCloseCollageEditor}>
       <CollageEditor
