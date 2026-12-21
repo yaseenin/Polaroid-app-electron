@@ -1300,7 +1300,7 @@ function App() {
     if(event.currentTarget.hasPointerCapture(event.pointerId))event.currentTarget.releasePointerCapture(event.pointerId)
     if(active.points.length){recordHistory();const stroke:CloneStampStroke={points:active.points,radius:cloneBrushSize/(2*Math.max(event.currentTarget.width,event.currentTarget.height)),hardness:cloneBrushHardness/100,opacity:cloneBrushOpacity/100};setCloneStrokesByPhoto(current=>({...current,[active.photoId]:[...(current[active.photoId]??[]),stroke]}))}
   }
-  const toggleCloneStamp=()=>{const next=!cloneStampActive;setCloneStampActive(next);setCloneSource(null);setClonePointer(null);cloneStrokeRef.current=null;if(next){setCropMode(false);setWhiteBalancePicking(false);setCropContextMenu(null);setStatus('Clone Stamp: hold Alt and click to sample, then paint to clone.')}else setStatus('Clone Stamp tool closed.')}
+  const toggleCloneStamp=()=>{const next=!cloneStampActive;setCloneStampActive(next);setCloneSource(null);setClonePointer(null);cloneStrokeRef.current=null;if(next){setCropMode(false);setWhiteBalancePicking(false);setShowOriginalPreview(false);setCropContextMenu(null);setStatus('Clone Stamp: hold Alt and click to sample, then paint to clone.')}else setStatus('Clone Stamp tool closed.')}
   const handleWhiteBalancePointerDown = (event: ReactPointerEvent<HTMLCanvasElement>) => {
     if (!whiteBalancePicking || event.button !== 0) return
     event.preventDefault()
