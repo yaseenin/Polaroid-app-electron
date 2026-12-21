@@ -1823,3 +1823,79 @@ button {
     padding: 10px 14px 14px;
   }
 }
+
+.clone-toolbar {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 10px;
+  color: var(--text-secondary);
+  font-size: 11px;
+}
+
+.clone-toolbar label {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  white-space: nowrap;
+}
+
+.clone-toolbar input[type="range"] {
+  width: 92px;
+  accent-color: var(--accent);
+}
+
+.clone-toolbar output {
+  min-width: 34px;
+  color: var(--text-primary);
+  font-variant-numeric: tabular-nums;
+}
+
+.clone-toolbar span {
+  color: var(--warning);
+  white-space: nowrap;
+}
+
+.clone-brush-cursor {
+  position: absolute;
+  z-index: 8;
+  border: 1px solid #fff;
+  border-radius: 50%;
+  box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.9);
+  transform: translate(-50%, -50%);
+  pointer-events: none;
+}
+
+.clone-source-marker {
+  position: absolute;
+  z-index: 9;
+  width: 18px;
+  height: 18px;
+  border: 1px solid #fff;
+  border-radius: 50%;
+  box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.9);
+  transform: translate(-50%, -50%);
+  pointer-events: none;
+}
+
+.clone-source-marker::before,
+.clone-source-marker::after {
+  content: '';
+  position: absolute;
+  background: #fff;
+  box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.8);
+}
+
+.clone-source-marker::before {
+  top: 50%;
+  left: -5px;
+  width: 26px;
+  height: 1px;
+}
+
+.clone-source-marker::after {
+  top: -5px;
+  left: 50%;
+  width: 1px;
+  height: 26px;
+}
