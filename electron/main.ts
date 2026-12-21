@@ -686,7 +686,7 @@ ipcMain.handle('save-export', async (_event, payload: SaveExportPayload) => {
               thickness: line.width * pointsPerPixel,
               color: pdfColorFromHex(line.color),
               dashArray: line.dashArray?.map((value) => value * pointsPerPixel),
-              ...(line.lineCap === 'square' ? { lineCap: LineCapStyle.ProjectingSquare } : {}),
+              ...(line.lineCap === 'square' ? { lineCap: LineCapStyle.Projecting } : {}),
             })
           }
 
