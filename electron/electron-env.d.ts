@@ -98,6 +98,7 @@ interface Window {
       paperHeight: number
       copies: number
       color: boolean
+      collate: boolean
       duplexMode: 'simplex' | 'shortEdge' | 'longEdge'
     }) => Promise<{ ok: boolean; error?: string }>
     closePrintPreview: () => Promise<void>
