@@ -342,20 +342,35 @@ function buildScalPlt(
   sheetW: number,
   sheetH: number,
 ): string {
-  // Skycut/SCAL PLT uses the full page as its coordinate system. TB25 is the
-  // page size, not the registration-mark bounding box. The SCAL PLT reference
-  // uses a top-left origin, matching the PDF and preview page coordinates.
-  const width = mmToPltUnits(sheetW)
-  const height = mmToPltUnits(sheetH)
+  // SCAL's SkyCut PLT coordinates are transposed from the print page:
+  // PLT X follows page Y, and PLT Y follows page X. The job is cropped to
+  // the cut-path bounds with the small origin margin used by SCAL exports.
+  const margin = 72
+  let minX = Infinity
+  let minY = Infinity
+  let maxX = -Infinity
+  let maxY = -Infinity
+  for (const path of paths) {
+    if (path.points.length < 2) continue
+    for (const point of path.points) {
+      minX = Math.min(minX, point.x)
+      minY = Math.min(minY, point.y)
+      maxX = Math.max(maxX, point.x)
+      maxY = Math.max(maxY, point.y)
+    }
+  }
+  const hasPaths = Number.isFinite(minX) && Number.isFinite(minY) && Number.isFinite(maxX) && Number.isFinite(maxY)
+  const width = hasPaths ? mmToPltUnits(maxY - minY) + margin * 2 : mmToPltUnits(sheetH)
+  const height = hasPaths ? mmToPltUnits(maxX - minX) + margin * 2 : mmToPltUnits(sheetW)
   const commands = ['IN;', `TB25,${width},${height};`, 'CT1;', 'PA;', 'P0;']
   for (const path of paths) {
     if (path.points.length < 2) continue
     const first = path.points[0]
-    const x = mmToPltUnits(first.x)
-    const y = mmToPltUnits(first.y)
+    const x = mmToPltUnits(first.y - minY) + margin
+    const y = mmToPltUnits(first.x - minX) + margin
     commands.push(`U${x},${y};`)
     for (const point of path.points.slice(1)) {
-      commands.push(`D${mmToPltUnits(point.x)},${mmToPltUnits(point.y)};`)
+      commands.push(`D${mmToPltUnits(point.y - minY) + margin},${mmToPltUnits(point.x - minX) + margin};`)
     }
     if (path.closed !== false) commands.push(`D${x},${y};`)
   }
