@@ -131,3 +131,24 @@
 .booklet-progress-fill{height:100%;border-radius:6px;background:linear-gradient(90deg,#347fc0,#73b8f2);transition:width .16s ease}
 .booklet-progress-fill.indeterminate{width:35%;animation:booklet-progress-slide 1.15s ease-in-out infinite}
 @keyframes booklet-progress-slide{0%{transform:translateX(-110%)}100%{transform:translateX(300%)}}
+
+/* Unslop visual alignment: graphite workspace, quiet borders, consistent blue states. */
+.booklet-maker {
+  background: #141719;
+  color: #edf1f3;
+  font-family: Inter, "Segoe UI", system-ui, sans-serif;
+}
+.booklet-header,
+.booklet-toolbar,
+.booklet-tabs,
+.booklet-footer { background: #20262b; border-color: #343c42; }
+.booklet-maker button { background: #252c31; border-color: #3b454c; color: #edf1f3; }
+.booklet-maker button:hover:not(:disabled) { background: #303a41; border-color: #4b6278; }
+.booklet-toolbar label { color: #a5afb6; }
+.booklet-toolbar select,
+.booklet-toolbar input[type=number] { background: #171c20; border-color: #3b454c; color: #edf1f3; }
+.booklet-tabs button { color: #a5afb6; }
+.booklet-tabs button.active { background: #263b46; border-color: #38a8f5; color: #edf1f3; }
+.booklet-empty { background: #191e22; border-color: #3b454c; }
+.booklet-check input,
+.booklet-export-switch input { accent-color: #38a8f5; }
