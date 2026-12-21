@@ -59,6 +59,8 @@ interface Window {
       }>
       dpi: number
     }) => Promise<{ ok: boolean; error?: string }>
+    getLastSelectedPrinter: () => Promise<string | null>
+    setLastSelectedPrinter: (printerName: string) => Promise<{ ok: boolean; error?: string }>
     listPrinters: () => Promise<{ printers: Array<{ name: string; displayName: string; isDefault: boolean }>; error?: string }>
     getPrinterPaperSizes: (printerName: string) => Promise<{
       paperSizes: Array<{ name: string; width: number; height: number }>
