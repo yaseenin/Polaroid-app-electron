@@ -148,3 +148,146 @@
   border-color: #343c42;
   color: #cbd3d8;
 }
+
+
+/* Skycut control hierarchy: clearer sheet sizing, placement and cut setup. */
+.skycut-controls {
+  gap: 11px;
+  padding: 15px;
+}
+.skycut-controls > label,
+.skycut-controls > .skycut-file {
+  gap: 7px;
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: .015em;
+}
+.skycut-controls .skycut-layer-panel {
+  gap: 10px;
+  padding: 12px;
+  border-radius: 9px;
+  box-shadow: 0 2px 8px #0002;
+}
+.skycut-controls .skycut-layer-panel > strong {
+  display: flex;
+  align-items: center;
+  min-height: 22px;
+  padding-bottom: 7px;
+  border-bottom: 1px solid #343c42;
+  color: #edf1f3;
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: .025em;
+}
+.skycut-controls .skycut-layer-panel label {
+  gap: 6px;
+  color: #c3cdd3;
+  font-size: 11px;
+  line-height: 1.35;
+}
+.skycut-controls input:not([type="checkbox"]):not([type="range"]),
+.skycut-controls select {
+  min-height: 34px;
+  padding: 7px 9px;
+  border-radius: 6px;
+  font: inherit;
+  font-size: 12px;
+}
+.skycut-controls input:focus,
+.skycut-controls select:focus {
+  outline: 2px solid #38a8f5;
+  outline-offset: 1px;
+  border-color: #38a8f5;
+}
+.skycut-controls input[type="range"] {
+  width: 100%;
+  margin: 5px 0;
+  accent-color: #38a8f5;
+  cursor: pointer;
+}
+.skycut-controls .skycut-fields {
+  gap: 9px;
+}
+.skycut-controls .skycut-fields label {
+  min-width: 0;
+}
+.skycut-sheet-panel,
+.skycut-size-panel {
+  border-color: #40515c !important;
+  background: linear-gradient(145deg, #222b31, #1c2328) !important;
+}
+.skycut-sheet-panel > strong,
+.skycut-size-panel > strong {
+  color: #8dcfff !important;
+}
+.skycut-size-panel .skycut-fields:first-of-type {
+  grid-template-columns: 1fr 1fr;
+}
+.skycut-size-panel .skycut-fields:first-of-type label:last-child {
+  grid-column: 1 / -1;
+}
+.skycut-size-panel .skycut-margin-link {
+  padding: 8px 9px;
+  border: 1px solid #343c42;
+  border-radius: 6px;
+  background: #171c20;
+}
+.skycut-size-panel .skycut-margin-master {
+  padding-left: 2px;
+}
+.skycut-cut-alignment-panel {
+  border-left: 3px solid #38a8f5 !important;
+}
+.skycut-cut-alignment-panel .skycut-fields {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+.skycut-cut-alignment-panel .skycut-fields:first-of-type label:first-child {
+  grid-column: 1 / -1;
+}
+.skycut-controls .skycut-layer-panel small {
+  color: #9eabb2;
+  font-size: 10px;
+  line-height: 1.5;
+}
+.skycut-controls button {
+  min-height: 32px;
+  border-radius: 6px;
+  font-size: 11px;
+  font-weight: 600;
+}
+.skycut-controls .skycut-status {
+  padding: 9px 10px;
+  border: 1px solid #343c42;
+  border-radius: 7px;
+  background: #20262b;
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+}
+.skycut-controls .skycut-warning {
+  padding: 10px;
+  border: 1px solid #59492e;
+  border-radius: 7px;
+  background: #29251d;
+  color: #e9c27e;
+  line-height: 1.55;
+}
+.skycut-preview-area > small {
+  padding: 7px 10px;
+  border: 1px solid #343c42;
+  border-radius: 6px;
+  background: #20262b;
+  text-align: center;
+  line-height: 1.5;
+}
+.skycut-playback-controls {
+  padding: 8px 10px;
+  border: 1px solid #343c42;
+  border-radius: 8px;
+  background: #191e22;
+}
+@media(max-width:1100px) {
+  .skycut-controls { padding: 12px; }
+}
+@media(max-width:700px) {
+  .skycut-controls .skycut-layer-panel { padding: 10px; }
+}
