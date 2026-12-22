@@ -531,7 +531,15 @@ export function SkycutCameraCut({ onClose }: { onClose: () => void }) {
       if (!owner) return path
       const anchorX = owner.x + owner.width / 2
       const anchorY = owner.y + owner.height / 2
-      return { ...path, placementId: owner.id ?? path.placementId, points: path.points.map(point => ({ x: anchorX + (point.x - anchorX) * sx + ox, y: anchorY + (point.y - anchorY) * sy + oy })) }
+      return { ...path, placementId: owner.id ?? path.placementId, points: path.points.map(point => {
+        const dx = point.x - anchorX
+        const dy = point.y - anchorY
+        const localX = dx * Math.cos(angle) + dy * Math.sin(angle)
+        const localY = -dx * Math.sin(angle) + dy * Math.cos(angle)
+        const scaledX = localX * sx + ox
+        const scaledY = localY * sy + oy
+        return { x: anchorX + scaledX * Math.cos(angle) - scaledY * Math.sin(angle), y: anchorY + scaledX * Math.sin(angle) + scaledY * Math.cos(angle) }
+      }) }
     })
   }
   const outlinePaths = useMemo(() => contours.length && valid ? buildArtworkPaths(contours, 0) : [], [contours, printCutPairs, sx, sy, ox, oy, contourCanvasWidth, contourCanvasHeight, valid, multiArtworkMode, orderedPlacements])
