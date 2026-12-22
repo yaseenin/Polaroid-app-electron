@@ -20,7 +20,7 @@ const px = (mm: number) => Math.round(mm * DPI / 25.4)
 const mmToPltUnits = (mm: number) => Math.round(mm * PLT_UNITS_PER_MM)
 
 type Point = { x: number; y: number }
-type Placement = { x: number; y: number; width: number; height: number; rotationDeg?: number; id?: number }
+type Placement = { x: number; y: number; width: number; height: number; rotationDeg?: number; id?: number; artworkId?: number }
 type ObjectCutSettings = { operation: 'both' | 'kiss' | 'die' | 'none'; passes: string; speed: string; pressure: string; bladeOffset: string }
 type SkycutQueueJob = { id: number; name: string; content: string; pathCount: number; createdAt: string }
 type ColorCutOperation = 'both' | 'kiss' | 'die' | 'none'
@@ -388,6 +388,8 @@ export function SkycutCameraCut({ onClose }: { onClose: () => void }) {
   const [file, setFile] = useState<File | null>(null)
   const [imageUrl, setImageUrl] = useState('')
   const [sourceDataUrl, setSourceDataUrl] = useState('')
+  const [artworks, setArtworks] = useState<Array<{ id: number; name: string; dataUrl: string }>>([])
+  const multiArtworkMode = artworks.length > 1
   const [layoutMode, setLayoutMode] = useState<'single' | 'array' | 'custom'>('single')
   const [arrayRows, setArrayRows] = useState('1')
   const [arrayColumns, setArrayColumns] = useState('1')
@@ -505,13 +507,13 @@ export function SkycutCameraCut({ onClose }: { onClose: () => void }) {
     const rank = new Map(objectOrder.map((id, index) => [id, index]))
     return [...placements].sort((a, b) => (rank.get(a.id ?? 0) ?? Number.MAX_SAFE_INTEGER) - (rank.get(b.id ?? 0) ?? Number.MAX_SAFE_INTEGER))
   }, [placements, objectOrder])
-  const printCutPairs = useMemo(() => buildPrintCutPairs(orderedPlacements), [orderedPlacements])
+  const printCutPairs = useMemo(() => multiArtworkMode ? [{ id: 0, print: { x: 0, y: 0, width: dimensions.width, height: dimensions.height }, cut: { x: 0, y: 0, width: dimensions.width, height: dimensions.height } }] : buildPrintCutPairs(orderedPlacements), [orderedPlacements, multiArtworkMode, dimensions.width, dimensions.height])
   const repeatByObject = (paths: CutPath[]) => paths.flatMap(path => {
     const objectPasses = Math.max(1, Math.min(10, Math.floor(Number(objectCutSettings[path.placementId || 0]?.passes) || 1)))
     return Array.from({ length: objectPasses }, () => path)
   })
-  const contourCanvasWidth = px(w)
-  const contourCanvasHeight = px(h)
+  const contourCanvasWidth = multiArtworkMode ? px(dimensions.width) : px(w)
+  const contourCanvasHeight = multiArtworkMode ? px(dimensions.height) : px(h)
   const outlinePaths = useMemo(() => contours.length && valid ? buildCutPaths(contours, printCutPairs, 0, sx, sy, ox, oy, contourCanvasWidth, contourCanvasHeight) : [], [contours, printCutPairs, sx, sy, ox, oy, contourCanvasWidth, contourCanvasHeight, valid])
   const colorPaths = (offset: number) => colorRegions.flatMap(region =>
     buildCutPaths(region.contours, printCutPairs, offset, sx, sy, ox, oy, contourCanvasWidth, contourCanvasHeight, region.id)
@@ -593,26 +595,42 @@ export function SkycutCameraCut({ onClose }: { onClose: () => void }) {
     })
   }, [activeCutPaths])
 
-  const handleFile = (selected: File | undefined) => {
-    if (!selected) return
-    if (imageUrl) URL.revokeObjectURL(imageUrl)
-    const url = URL.createObjectURL(selected)
+  const fileToDataUrl = (selected: File) => new Promise<string>((resolve, reject) => {
     const reader = new FileReader()
-    reader.onload = () => setSourceDataUrl(String(reader.result || ''))
+    reader.onload = () => resolve(String(reader.result || ''))
+    reader.onerror = () => reject(new Error(`Unable to read ${selected.name}.`))
     reader.readAsDataURL(selected)
-    setFile(selected)
-    setColorRegions([])
-    setColorOperations({})
-    setImageUrl(url)
-    setLayoutMode('single')
-    setCustomPlacements([])
-    setObjectOrder([])
-    setLockedObjects([])
-    setSelectedPlacementId(null)
-    setContours([])
-    setContourError('')
-    setStatus(`Loaded ${selected.name}`)
+  })
+
+  const handleFiles = async (selectedFiles: FileList | File[]) => {
+    const selected = Array.from(selectedFiles).filter(item => /^image\/(png|jpeg|webp)$/.test(item.type))
+    if (!selected.length) return
+    try {
+      const dataUrls = await Promise.all(selected.map(fileToDataUrl))
+      if (imageUrl) URL.revokeObjectURL(imageUrl)
+      const nextArtworks = dataUrls.map((dataUrl, index) => ({ id: index + 1, name: selected[index].name, dataUrl }))
+      const cols = Math.max(1, Math.floor((dimensions.width - mLeft - mRight) / (w + g)))
+      const nextPlacements = nextArtworks.map((artwork, index) => ({ id: artwork.id, artworkId: artwork.id, x: mLeft + (index % cols) * (w + g), y: mTop + Math.floor(index / cols) * (h + g), width: w, height: h, rotationDeg: 0 }))
+      setFile(selected[0])
+      setArtworks(nextArtworks)
+      setSourceDataUrl(dataUrls[0])
+      setColorRegions([])
+      setColorOperations({})
+      setImageUrl(URL.createObjectURL(selected[0]))
+      setLayoutMode(nextArtworks.length > 1 ? 'custom' : 'single')
+      setCustomPlacements(nextArtworks.length > 1 ? nextPlacements : [])
+      setObjectOrder([])
+      setLockedObjects([])
+      setSelectedPlacementId(null)
+      setContours([])
+      setContourError('')
+      setStatus(nextArtworks.length > 1 ? `Loaded ${nextArtworks.length} artworks on the sheet` : `Loaded ${selected[0].name}`)
+    } catch (error) {
+      setStatus(error instanceof Error ? error.message : String(error))
+    }
   }
+
+  const handleFile = (selected: File | undefined) => { if (selected) void handleFiles([selected]) }
 
   const selectAndStartHotFolder = async () => {
     const bridge = getBridge()
@@ -641,20 +659,38 @@ export function SkycutCameraCut({ onClose }: { onClose: () => void }) {
 
   const loadCanvas = useCallback(async () => {
     if (!imageUrl) throw new Error('Import an image first.')
+    const canvas = document.createElement('canvas')
+    canvas.width = multiArtworkMode ? px(dimensions.width) : px(w)
+    canvas.height = multiArtworkMode ? px(dimensions.height) : px(h)
+    const context = canvas.getContext('2d')
+    if (!context) throw new Error('Canvas is unavailable.')
+    if (multiArtworkMode) {
+      for (const artwork of artworks) {
+        const placement = placements.find(item => item.artworkId === artwork.id)
+        if (!placement) continue
+        const image = new Image()
+        image.src = artwork.dataUrl
+        await image.decode()
+        const boxW = px(placement.width)
+        const boxH = px(placement.height)
+        const scale = Math.min(boxW / image.naturalWidth, boxH / image.naturalHeight)
+        context.save()
+        context.translate(px(placement.x + placement.width / 2), px(placement.y + placement.height / 2))
+        context.rotate((placement.rotationDeg || 0) * Math.PI / 180)
+        context.drawImage(image, -image.naturalWidth * scale / 2, -image.naturalHeight * scale / 2, image.naturalWidth * scale, image.naturalHeight * scale)
+        context.restore()
+      }
+      return canvas
+    }
     const image = new Image()
     image.src = imageUrl
     await image.decode()
-    const canvas = document.createElement('canvas')
-    canvas.width = px(w)
-    canvas.height = px(h)
-    const context = canvas.getContext('2d')
-    if (!context) throw new Error('Canvas is unavailable.')
     const scale = Math.min(canvas.width / image.naturalWidth, canvas.height / image.naturalHeight)
     const drawW = image.naturalWidth * scale
     const drawH = image.naturalHeight * scale
     context.drawImage(image, (canvas.width - drawW) / 2, (canvas.height - drawH) / 2, drawW, drawH)
     return canvas
-  }, [imageUrl, w, h])
+  }, [imageUrl, w, h, multiArtworkMode, artworks, placements, dimensions.width, dimensions.height])
 
   useEffect(() => {
     let cancelled = false
@@ -782,7 +818,7 @@ export function SkycutCameraCut({ onClose }: { onClose: () => void }) {
 
   const saveSkycutProject = async () => {
     if (!file || !sourceDataUrl) { setStatus('Import an image before saving the project.'); return }
-    const project = { app: 'SkycutCameraCut', version: 1, fileName: file.name, sourceDataUrl, settings: { jobQueue, selectedTile, objectCutSettings, colorSeparationEnabled, colorOperations, cutSortMode, cutPasses, perforationEnabled, perforationCutLength, perforationGapLength, weedingEnabled, weedingHorizontal, weedingVertical, customWeedingLinesX, customWeedingLinesY, tilingEnabled, tileWidth, tileHeight, tileOverlap, paper, stickerWidth, stickerHeight, gap, marginTop, marginRight, marginBottom, marginLeft, linkedMargins, contourOffset, kissCutEnabled, dieCutEnabled, previewMode, showArtwork, showOutline, showRegistrationMarks, registrationMarksEnabled, registrationMarkSize, registrationMarkThickness, registrationMarkOffset, registrationMarkReference, showKissCut, showDieCut, scaleX, scaleY, offsetX, offsetY, layoutMode, arrayRows, arrayColumns, customPlacements, layerOrder, objectOrder, lockedLayers, lockedObjects, collapsedLayers, layerNames } }
+    const project = { app: 'SkycutCameraCut', version: 2, fileName: file.name, sourceDataUrl, artworks, settings: { jobQueue, selectedTile, objectCutSettings, colorSeparationEnabled, colorOperations, cutSortMode, cutPasses, perforationEnabled, perforationCutLength, perforationGapLength, weedingEnabled, weedingHorizontal, weedingVertical, customWeedingLinesX, customWeedingLinesY, tilingEnabled, tileWidth, tileHeight, tileOverlap, paper, stickerWidth, stickerHeight, gap, marginTop, marginRight, marginBottom, marginLeft, linkedMargins, contourOffset, kissCutEnabled, dieCutEnabled, previewMode, showArtwork, showOutline, showRegistrationMarks, registrationMarksEnabled, registrationMarkSize, registrationMarkThickness, registrationMarkOffset, registrationMarkReference, showKissCut, showDieCut, scaleX, scaleY, offsetX, offsetY, layoutMode, arrayRows, arrayColumns, customPlacements, layerOrder, objectOrder, lockedLayers, lockedObjects, collapsedLayers, layerNames } }
     const result = await getBridge()?.saveSkycutProject?.({ project, filePath: projectPath || undefined })
     if (result?.ok) { setProjectPath(result.filePath || ''); setStatus('Skycut project saved.') }
     else if (!result?.canceled) setStatus('Unable to save project: ' + (result?.error || 'Project saving is unavailable.'))
@@ -792,7 +828,7 @@ export function SkycutCameraCut({ onClose }: { onClose: () => void }) {
     const result = await getBridge()?.openSkycutProject?.()
     if (!result || result.canceled) return
     if (result.error) { setStatus(result.error); return }
-    const project = result.project as { app?: string; fileName?: string; sourceDataUrl?: string; settings?: Record<string, unknown> } | undefined
+    const project = result.project as { app?: string; fileName?: string; sourceDataUrl?: string; artworks?: Array<{ id: number; name: string; dataUrl: string }>; settings?: Record<string, unknown> } | undefined
     if (!project || project.app !== 'SkycutCameraCut' || !project.sourceDataUrl || !project.settings) { setStatus('This file is not a valid Skycut Camera Cut project.'); return }
     const settings = project.settings
     const setString = (key: string, setter: (value: string) => void) => { if (typeof settings[key] === 'string') setter(settings[key] as string) }
@@ -819,7 +855,7 @@ export function SkycutCameraCut({ onClose }: { onClose: () => void }) {
     const blob = await response.blob()
     const restored = new File([blob], project.fileName || 'Skycut-artwork.png', { type: blob.type || 'image/png' })
     if (imageUrl) URL.revokeObjectURL(imageUrl)
-    setFile(restored); setSourceDataUrl(project.sourceDataUrl); setImageUrl(URL.createObjectURL(restored)); setSelectedPlacementId(null); setProjectPath(result.filePath || '')
+    setFile(restored); setSourceDataUrl(project.sourceDataUrl); setArtworks(Array.isArray(project.artworks) && project.artworks.length ? project.artworks : [{ id: 1, name: restored.name, dataUrl: project.sourceDataUrl }]); setImageUrl(URL.createObjectURL(restored)); setSelectedPlacementId(null); setProjectPath(result.filePath || '')
     setStatus('Skycut project reopened.')
   }
 
@@ -850,7 +886,8 @@ export function SkycutCameraCut({ onClose }: { onClose: () => void }) {
       tileCanvas.height = px(activeTile.height)
       const tileContext = tileCanvas.getContext('2d')
       if (!tileContext) throw new Error('Canvas is unavailable for tile PDF export.')
-      for (const pair of printCutPairs) {
+      if (multiArtworkMode) tileContext.drawImage(stickerCanvas, -px(activeTile.left), -px(activeTile.top))
+      else for (const pair of printCutPairs) {
         const placement = pair.print
         tileContext.save()
         tileContext.translate(px(placement.x - activeTile.left + placement.width / 2), px(placement.y - activeTile.top + placement.height / 2))
@@ -878,7 +915,7 @@ export function SkycutCameraCut({ onClose }: { onClose: () => void }) {
     }
     const sheetWidth = px(dimensions.width)
     const sheetHeight = px(dimensions.height)
-    const images = printCutPairs.map(pair => pair.print).map(p => ({ buffer, x: px(p.x), y: px(p.y), width: px(p.width), height: px(p.height), rotationDeg: p.rotationDeg || 0 }))
+    const images = multiArtworkMode ? [{ buffer, x: 0, y: 0, width: sheetWidth, height: sheetHeight }] : printCutPairs.map(pair => pair.print).map(p => ({ buffer, x: px(p.x), y: px(p.y), width: px(p.width), height: px(p.height), rotationDeg: p.rotationDeg || 0 }))
     const lines: Array<{ x1: number; y1: number; x2: number; y2: number; width: number; color?: string; lineCap?: 'square' }> = []
     // Print PDF keeps cut paths separate; it contains artwork and four Skycut-style L registration marks.
     if (registrationMarksEnabled && showRegistrationMarks) {
@@ -965,7 +1002,7 @@ export function SkycutCameraCut({ onClose }: { onClose: () => void }) {
       const stickerCanvas = await loadCanvas()
       const exportContours = extractAlphaContours(stickerCanvas)
       const exportColorRegions = colorSeparationEnabled ? extractColorRegions(stickerCanvas) : []
-      const exportPairs = buildPrintCutPairs(orderedPlacements)
+      const exportPairs = multiArtworkMode ? [{ id: 0, print: { x: 0, y: 0, width: dimensions.width, height: dimensions.height }, cut: { x: 0, y: 0, width: dimensions.width, height: dimensions.height } }] : buildPrintCutPairs(orderedPlacements)
       const exportBasePaths = colorSeparationEnabled
         ? exportColorRegions.flatMap(region => buildCutPaths(region.contours, exportPairs, border, sx, sy, ox, oy, stickerCanvas.width, stickerCanvas.height, region.id))
         : buildCutPaths(exportContours, exportPairs, border, sx, sy, ox, oy, stickerCanvas.width, stickerCanvas.height)
@@ -1012,8 +1049,8 @@ export function SkycutCameraCut({ onClose }: { onClose: () => void }) {
       </header>
       <div className="skycut-layout">
         <aside className="skycut-controls">
-          <label className="skycut-file">Sticker artwork<input type="file" accept="image/png,image/jpeg,image/webp" onChange={event => handleFile(event.target.files?.[0])} /></label>
-          {file && <small>{file.name}</small>}
+          <label className="skycut-file">Sticker artwork<input type="file" multiple accept="image/png,image/jpeg,image/webp" onChange={event => { if (event.target.files?.length) void handleFiles(event.target.files); event.target.value = '' }} /></label>
+          {artworks.length > 0 && <small>{artworks.length} artwork(s): {artworks.map(item => item.name).join(', ')}</small>}
           <div className="skycut-layer-panel">
             <strong>Hot Folder · automated artwork intake</strong>
             <small>{hotFolderPath || 'No folder selected'}</small>
