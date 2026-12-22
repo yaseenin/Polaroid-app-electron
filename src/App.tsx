@@ -1308,7 +1308,8 @@ function App() {
       setCloneBrushSize(nextSize)
       setCloneBrushHardness(nextHardness)
       const canvasBounds=event.currentTarget.getBoundingClientRect()
-      setClonePointer(current=>current?{...current,diameter:nextSize*canvasBounds.width/Math.max(1,event.currentTarget.width),hardness:nextHardness}:current)
+      const canvasWidth=event.currentTarget.width
+      setClonePointer(current=>current?{...current,diameter:nextSize*canvasBounds.width/Math.max(1,canvasWidth),hardness:nextHardness}:current)
       return
     }
     const pos=updateClonePointer(event),active=cloneStrokeRef.current;if(!active||active.pointerId!==event.pointerId||!pos)return
