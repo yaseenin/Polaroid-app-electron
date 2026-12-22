@@ -426,11 +426,8 @@ function buildScalPlt(
   // PLT X follows page Y, and PLT Y follows page X. The job is cropped to
   // the cut-path bounds with the small origin margin used by SCAL exports.
   const margin = 72
-  // Keep SCAL-compatible U/D commands, but fit closed artwork contours to
-  // cubic Beziers first and flatten them only as accurately as the cutter needs.
-  const pltPaths = paths.map(path => path.closed === false
-    ? path
-    : { ...path, points: fitClosedCutContour(path.points) })
+  // Paths are already smoothed by buildArtworkPaths; export those exact points.
+  const pltPaths = paths
   let minX = Infinity
   let minY = Infinity
   let maxX = -Infinity
@@ -593,10 +590,13 @@ export function SkycutCameraCut({ onClose }: { onClose: () => void }) {
   })
   const contourCanvasWidth = multiArtworkMode ? px(dimensions.width) : px(w)
   const contourCanvasHeight = multiArtworkMode ? px(dimensions.height) : px(h)
+  const smoothArtworkPaths = (paths: CutPath[]) => paths.map(path => path.closed === false
+    ? path
+    : { ...path, points: fitClosedCutContour(path.points) })
   const buildArtworkPaths = (sourceContours: Point[][], offset: number, colorId?: number) => {
     const paths = buildCutPaths(sourceContours, printCutPairs, offset, multiArtworkMode ? 1 : sx, multiArtworkMode ? 1 : sy, multiArtworkMode ? 0 : ox, multiArtworkMode ? 0 : oy, contourCanvasWidth, contourCanvasHeight, colorId)
-    if (!multiArtworkMode) return paths
-    return paths.map(path => {
+    if (!multiArtworkMode) return smoothArtworkPaths(paths)
+    const transformedPaths = paths.map(path => {
       const centreX = path.points.reduce((sum, point) => sum + point.x, 0) / path.points.length
       const centreY = path.points.reduce((sum, point) => sum + point.y, 0) / path.points.length
       const owner = orderedPlacements.find(item => {
@@ -621,6 +621,7 @@ export function SkycutCameraCut({ onClose }: { onClose: () => void }) {
         return { x: anchorX + scaledX * Math.cos(angle) - scaledY * Math.sin(angle), y: anchorY + scaledX * Math.sin(angle) + scaledY * Math.cos(angle) }
       }) }
     })
+    return smoothArtworkPaths(transformedPaths)
   }
   const outlinePaths = useMemo(() => contours.length && valid ? buildArtworkPaths(contours, 0) : [], [contours, printCutPairs, sx, sy, ox, oy, contourCanvasWidth, contourCanvasHeight, valid, multiArtworkMode, orderedPlacements])
   const colorPaths = (offset: number) => colorRegions.flatMap(region => buildArtworkPaths(region.contours, offset, region.id))
@@ -1121,32 +1122,12 @@ export function SkycutCameraCut({ onClose }: { onClose: () => void }) {
     try {
       if (!valid || !placements.length || !placementsFit) throw new Error('The artwork must fit inside the sheet margins. Adjust the layout or margins.')
       if (tilingEnabled && !activeTile) throw new Error('Tile settings are invalid. Check tile width, height and overlap.')
-      const stickerCanvas = await loadCanvas()
-      const exportContours = extractAlphaContours(stickerCanvas)
-      const exportColorRegions = colorSeparationEnabled ? extractColorRegions(stickerCanvas) : []
-      const exportBasePaths = colorSeparationEnabled
-        ? exportColorRegions.flatMap(region => buildArtworkPaths(region.contours, border, region.id))
-        : buildArtworkPaths(exportContours, border)
-      const filterExportPaths = (operation: 'kiss' | 'die') => exportBasePaths.filter(path => {
-        const objectOperation = objectCutSettings[path.placementId || 0]?.operation || 'both'
-        const colorRegion = exportColorRegions.find(region => region.id === path.colorId)
-        const colorOperation = colorOperations[path.colorId || 0] || (colorRegion?.touchesEdge ? 'none' : 'both')
-        return (objectOperation === 'both' || objectOperation === operation) && (!colorSeparationEnabled || colorOperation === 'both' || colorOperation === operation)
-      })
-      const exportKissPaths = kissCutEnabled ? filterExportPaths('kiss') : []
-      const exportDiePaths = dieCutEnabled ? filterExportPaths('die') : []
+      // Export the exact paths already used by the cut preview and playback.
+      // This avoids a second canvas contour extraction producing different geometry.
+      const exportKissPaths = activeCutPaths.filter(path => path.operation === 'kiss')
+      const exportDiePaths = activeCutPaths.filter(path => path.operation === 'die')
       if (!exportKissPaths.length && !exportDiePaths.length) throw new Error('Enable at least one cut layer and ensure valid contour paths are detected.')
-      // Keep PLT cut coordinates in the same physical page coordinate system as the print PDF and registration marks.
-      const rawExportPaths: SkycutPath[] = layerOrder.flatMap<SkycutPath>(layer => layer === 'kiss' ? exportKissPaths.map(path => ({ ...path, operation: 'kiss' as const })) : layer === 'die' ? exportDiePaths.map(path => ({ ...path, operation: 'die' as const })) : [])
-      let orderedExportPaths = sortSkycutPaths(rawExportPaths, cutSortMode)
-      if (perforationEnabled) orderedExportPaths = perforateSkycutPaths(orderedExportPaths, Number(perforationCutLength), Number(perforationGapLength))
-      orderedExportPaths = repeatSkycutPaths(repeatByObject(orderedExportPaths), Number(cutPasses))
-      if (weedingEnabled && rawExportPaths.length) {
-        const bounds = buildCutBoundsPlacement(rawExportPaths)[0]
-        if (bounds) orderedExportPaths = [...orderedExportPaths, ...buildSkycutWeedingPaths({ left: bounds.x, top: bounds.y, right: bounds.x + bounds.width, bottom: bounds.y + bounds.height }, Number(weedingHorizontal), Number(weedingVertical), customWeedingLinesY, customWeedingLinesX)]
-      }
-      const tilePaths = tilingEnabled && activeTile ? clipSkycutPathsToTile(orderedExportPaths, activeTile) : orderedExportPaths
-      if (!tilePaths.length) throw new Error('There are no cutting paths in the selected tile.')
+      const tilePaths = tilingEnabled && activeTile ? clipSkycutPathsToTile(activeCutPaths, activeTile) : activeCutPaths
       const content = buildScalPlt(tilePaths, tilingEnabled && activeTile ? activeTile.width : dimensions.width, tilingEnabled && activeTile ? activeTile.height : dimensions.height)
       const encoded = new TextEncoder().encode(content)
       const bytes = encoded.buffer.slice(encoded.byteOffset, encoded.byteOffset + encoded.byteLength) as ArrayBuffer
