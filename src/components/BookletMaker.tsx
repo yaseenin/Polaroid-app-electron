@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { PDFDocument } from 'pdf-lib'
+import { PDFDocument, degrees } from 'pdf-lib'
 import * as pdfjsLib from 'pdfjs-dist/legacy/build/pdf.mjs'
 import { getBridge } from '../lib/bridge'
 import './BookletMaker.css'
@@ -72,6 +72,10 @@ export function BookletMaker({ onClose }: { onClose: () => void }) {
   const [turnActive, setTurnActive] = useState(false)
   const [turnDirection, setTurnDirection] = useState<-1 | 1>(1)
   const [busy, setBusy] = useState(false)
+  const [isImporting, setIsImporting] = useState(false)
+  const [importProgress, setImportProgress] = useState<number | null>(null)
+  const [rotateBackSides, setRotateBackSides] = useState(false)
+  const [separateSidePdfs, setSeparateSidePdfs] = useState(false)
   const [status, setStatus] = useState('Import a PDF to create a saddle-stitched booklet.')
 
   const { paddedCount, pairs } = useMemo(() => getSheetPairs(pageCount), [pageCount])
@@ -99,12 +103,15 @@ export function BookletMaker({ onClose }: { onClose: () => void }) {
       return
     }
     setBusy(true)
+    setIsImporting(true)
+    setImportProgress(null)
     setStatus('Reading PDF and preparing page previews…')
     try {
       const bytes = new Uint8Array(await file.arrayBuffer())
       const loading = pdfjsLib.getDocument({ data: bytes.slice(), useSystemFonts: true })
       const pdfDocument = await loading.promise
       const nextPreviews: PreviewPage[] = []
+      setImportProgress(0)
       for (let number = 1; number <= pdfDocument.numPages; number++) {
         const page = await pdfDocument.getPage(number)
         const viewport = page.getViewport({ scale: 0.42 })
@@ -115,6 +122,7 @@ export function BookletMaker({ onClose }: { onClose: () => void }) {
         if (!context) throw new Error('Unable to create the PDF preview.')
         await page.render({ canvasContext: context, viewport }).promise
         nextPreviews.push({ number, image: canvas.toDataURL('image/jpeg', 0.82) })
+        setImportProgress(Math.round((number / pdfDocument.numPages) * 100))
         canvas.width = 0
         canvas.height = 0
       }
@@ -136,6 +144,8 @@ export function BookletMaker({ onClose }: { onClose: () => void }) {
       setStatus(error instanceof Error ? error.message : 'Unable to read this PDF.')
     } finally {
       setBusy(false)
+      setIsImporting(false)
+      setImportProgress(null)
       if (inputRef.current) inputRef.current.value = ''
     }
   }
@@ -193,7 +203,7 @@ export function BookletMaker({ onClose }: { onClose: () => void }) {
     setStatus('Page order updated. Booklet imposition and previews have been recalculated.')
   }
 
-  const buildBookletPdf = async () => {
+  const buildBookletPdf = async (sideSelection: 'all' | 'front' | 'back' = 'all') => {
     if (!sourceBytes || !pageCount) throw new Error('Import a PDF first.')
     const output = await PDFDocument.create()
     const [sheetWidth, sheetHeight] = POINTS[paperSize]
@@ -205,8 +215,11 @@ export function BookletMaker({ onClose }: { onClose: () => void }) {
     const embeddedBySourceIndex = new Map(indices.map((sourceIndex, index) => [sourceIndex, embeddedPages[index]]))
 
     for (const pair of sheetPairs) {
-      for (const side of [pair.front, pair.back]) {
+      const outputSides = [{ pages: pair.front, side: 'front' as const }, { pages: pair.back, side: 'back' as const }]
+        .filter(item => sideSelection === 'all' || item.side === sideSelection)
+      for (const outputSide of outputSides) {
         const sheet = output.addPage([sheetWidth, sheetHeight])
+        const side = outputSide.pages
         side.forEach((sourceIndex, position) => {
           if (sourceIndex < 0 || sourceIndex >= pageCount) return
           const originalSourceIndex = pageSourceIndexes[sourceIndex]
@@ -220,6 +233,7 @@ export function BookletMaker({ onClose }: { onClose: () => void }) {
           })
           sheet.drawPage(page, box)
         })
+        if (rotateBackSides && outputSide.side === 'back') sheet.setRotation(degrees(180))
       }
     }
     output.setTitle(`${fileName.replace(/\.pdf$/i, '')} - Booklet`)
@@ -233,13 +247,21 @@ export function BookletMaker({ onClose }: { onClose: () => void }) {
     setBusy(true)
     setStatus(openAfterSave ? 'Preparing booklet for printing…' : 'Creating high-quality imposed PDF…')
     try {
-      const bytes = await buildBookletPdf()
       const bridge = getBridge()
       if (!bridge?.saveBookletPdf) throw new Error('Booklet PDF saving is not available. Update the app bridge first.')
+      const baseName = fileName.replace(/\.pdf$/i, '') || 'Booklet'
+      const bytes = await buildBookletPdf(separateSidePdfs ? 'front' : 'all')
+      const additionalFiles = separateSidePdfs
+        ? [{
+            fileName: `${baseName}-back.pdf`,
+            bytes: Uint8Array.from(await buildBookletPdf('back')).buffer,
+          }]
+        : undefined
       const result = await bridge.saveBookletPdf({
         bytes: Uint8Array.from(bytes).buffer,
-        defaultName: `${fileName.replace(/\.pdf$/i, '') || 'Booklet'}-booklet.pdf`,
+        defaultName: `${baseName}${separateSidePdfs ? '-front' : ''}-booklet.pdf`,
         openAfterSave,
+        additionalFiles,
       })
       if (!result.ok && !result.canceled) throw new Error(result.error || 'Unable to save the booklet PDF.')
       if (result.ok) {
@@ -501,8 +523,28 @@ export function BookletMaker({ onClose }: { onClose: () => void }) {
         </aside>
       </main>
       <footer className="booklet-footer">
-        <span role="status">{busy ? 'Working…' : status}</span>
-        <div>
+        {isImporting ? (
+          <div className="booklet-progress" role="status" aria-label="PDF import progress">
+            <small>{importProgress === null ? 'Reading PDF…' : `Importing pages… ${importProgress}%`}</small>
+            <div className="booklet-progress-track">
+              <div
+                className={`booklet-progress-fill${importProgress === null ? ' indeterminate' : ''}`}
+                style={importProgress === null ? undefined : { width: `${importProgress}%` }}
+              />
+            </div>
+          </div>
+        ) : (
+          <span role="status">{busy ? 'Working…' : status}</span>
+        )}
+        <div className="booklet-export-options">
+          <label className="booklet-export-switch">
+            <input type="checkbox" checked={rotateBackSides} onChange={event => setRotateBackSides(event.target.checked)} disabled={busy} />
+            Rotate back sides 180°
+          </label>
+          <label className="booklet-export-switch">
+            <input type="checkbox" checked={separateSidePdfs} onChange={event => setSeparateSidePdfs(event.target.checked)} disabled={busy} />
+            Save front/back separately
+          </label>
           <button disabled={!pageCount || busy} onClick={() => void exportPdf(false)}>Export high-quality PDF</button>
           <button className="booklet-print" disabled={!pageCount || busy} onClick={() => void exportPdf(true)}>Print booklet</button>
         </div>
