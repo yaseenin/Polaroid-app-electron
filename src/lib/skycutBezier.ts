@@ -19,6 +19,45 @@ function pointLineDistance(point: Point, start: Point, end: Point): number {
   return Math.abs(line.x * (start.y - point.y) - (start.x - point.x) * line.y) / lineLength
 }
 
+
+function simplifyOpenContour(points: Point[], tolerance: number): Point[] {
+  if (points.length <= 2) return points
+  let maximumDistance = 0
+  let splitIndex = 0
+  for (let index = 1; index < points.length - 1; index += 1) {
+    const distance = pointLineDistance(points[index], points[0], points[points.length - 1])
+    if (distance > maximumDistance) {
+      maximumDistance = distance
+      splitIndex = index
+    }
+  }
+  if (maximumDistance <= tolerance || splitIndex === 0) return [points[0], points[points.length - 1]]
+  return [
+    ...simplifyOpenContour(points.slice(0, splitIndex + 1), tolerance).slice(0, -1),
+    ...simplifyOpenContour(points.slice(splitIndex), tolerance),
+  ]
+}
+
+/** Removes sub-pixel contour chatter before offsetting while retaining silhouette corners. */
+export function simplifyClosedCutContour(points: Point[], tolerance = 0.12): Point[] {
+  if (points.length < 5) return points
+  let farthestIndex = 1
+  let farthestDistance = 0
+  for (let index = 1; index < points.length; index += 1) {
+    const distance = length(subtract(points[index], points[0]))
+    if (distance > farthestDistance) {
+      farthestDistance = distance
+      farthestIndex = index
+    }
+  }
+  const firstArc = points.slice(0, farthestIndex + 1)
+  const secondArc = [...points.slice(farthestIndex), points[0]]
+  const first = simplifyOpenContour(firstArc, tolerance)
+  const second = simplifyOpenContour(secondArc, tolerance)
+  const result = [...first.slice(0, -1), ...second.slice(0, -1)]
+  return result.length >= 3 ? result : points
+}
+
 function chordParameters(points: Point[]): number[] {
   const parameters = [0]
   let total = 0
@@ -243,9 +282,9 @@ export function fitClosedCutContour(points: Point[]): Point[] {
 
     const startTangent = normalize(subtract(segment[1], segment[0]))
     const endTangent = normalize(subtract(segment[segment.length - 2], segment[segment.length - 1]))
-    const curves = fitBezierSegment(segment, startTangent, endTangent, 0.06 * 0.06)
+    const curves = fitBezierSegment(segment, startTangent, endTangent, 0.12 * 0.12)
     const flattened: Point[] = []
-    curves.forEach(curve => flattenBezier(curve, 0.04, flattened))
+    curves.forEach(curve => flattenBezier(curve, 0.08, flattened))
 
     const isFinalSegment = segmentIndex === anchors.length - 1
     for (let index = 0; index < flattened.length; index += 1) {
