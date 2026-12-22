@@ -291,3 +291,24 @@
 @media(max-width:700px) {
   .skycut-controls .skycut-layer-panel { padding: 10px; }
 }
+
+
+/* Clear feedback for contour offset direction. */
+.skycut-offset-indicator {
+  align-self: end;
+  min-height: 34px;
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  padding: 0 10px;
+  border: 1px solid #3b454c;
+  border-radius: 6px;
+  background: #171c20;
+  color: #a5afb6;
+  font-size: 11px;
+  font-weight: 600;
+}
+.skycut-offset-indicator-mark { font-size: 15px; line-height: 1; }
+.skycut-offset-indicator.outward { border-color: #347b58; color: #8bd5a8; }
+.skycut-offset-indicator.inward { border-color: #98623a; color: #f0bd83; }
+.skycut-offset-indicator.neutral { color: #a5afb6; }
