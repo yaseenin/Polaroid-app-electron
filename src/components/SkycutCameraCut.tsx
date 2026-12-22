@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type PointerEvent } from 'react'
 import { getBridge } from '../lib/bridge'
+import { fitClosedCutContour } from '../lib/skycutBezier'
 import { buildSkycutWeedingPaths, clipSkycutPathsToTile, createSkycutTiles, perforateSkycutPaths, repeatSkycutPaths, sortSkycutPaths, type CutSortMode, type SkycutPath } from '../lib/skycutProduction'
 import './SkycutCameraCut.css'
 
@@ -346,11 +347,16 @@ function buildScalPlt(
   // PLT X follows page Y, and PLT Y follows page X. The job is cropped to
   // the cut-path bounds with the small origin margin used by SCAL exports.
   const margin = 72
+  // Keep SCAL-compatible U/D commands, but fit closed artwork contours to
+  // cubic Beziers first and flatten them only as accurately as the cutter needs.
+  const pltPaths = paths.map(path => path.closed === false
+    ? path
+    : { ...path, points: fitClosedCutContour(path.points) })
   let minX = Infinity
   let minY = Infinity
   let maxX = -Infinity
   let maxY = -Infinity
-  for (const path of paths) {
+  for (const path of pltPaths) {
     if (path.points.length < 2) continue
     for (const point of path.points) {
       minX = Math.min(minX, point.x)
@@ -363,7 +369,7 @@ function buildScalPlt(
   const width = hasPaths ? mmToPltUnits(maxY - minY) + margin * 2 : mmToPltUnits(sheetH)
   const height = hasPaths ? mmToPltUnits(maxX - minX) + margin * 2 : mmToPltUnits(sheetW)
   const commands = ['IN;', `TB25,${width},${height};`, 'CT1;', 'PA;', 'P0;']
-  for (const path of paths) {
+  for (const path of pltPaths) {
     if (path.points.length < 2) continue
     const first = path.points[0]
     const x = mmToPltUnits(first.y - minY) + margin
