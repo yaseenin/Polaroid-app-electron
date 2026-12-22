@@ -227,8 +227,10 @@ function flattenBezier(curve: CubicBezier, tolerance: number, output: Point[], d
 
 function getCornerAnchors(points: Point[]): number[] {
   const count = points.length
-  const window = Math.max(2, Math.min(8, Math.floor(count / 100) || 2))
-  const threshold = 0.61
+  // Use a wider neighbourhood so small raster-edge fluctuations are not
+  // mistaken for real corners. Only sustained, pronounced turns become anchors.
+  const window = Math.max(4, Math.min(10, Math.floor(count / 40) || 4))
+  const threshold = 0.95
   const candidates: Array<{ index: number; angle: number }> = []
 
   for (let index = 0; index < count; index += 1) {
@@ -303,9 +305,9 @@ export function fitClosedCutContour(points: Point[]): Point[] {
     const tangentSpan = Math.min(4, Math.max(2, Math.floor(segment.length / 8)))
     const startTangent = normalize(subtract(segment[tangentSpan], segment[0]))
     const endTangent = normalize(subtract(segment[segment.length - 1 - tangentSpan], segment[segment.length - 1]))
-    const curves = fitBezierSegment(segment, startTangent, endTangent, 0.18 * 0.18)
+    const curves = fitBezierSegment(segment, startTangent, endTangent, 0.24 * 0.24)
     const flattened: Point[] = []
-    curves.forEach(curve => flattenBezier(curve, 0.12, flattened))
+    curves.forEach(curve => flattenBezier(curve, 0.08, flattened))
 
     const isFinalSegment = segmentIndex === anchors.length - 1
     for (let index = 0; index < flattened.length; index += 1) {
