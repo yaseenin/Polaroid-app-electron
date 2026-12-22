@@ -292,6 +292,7 @@ function App() {
   const [cloneBrushOpacity, setCloneBrushOpacity] = useState(100)
   const [cloneSource, setCloneSource] = useState<{x:number;y:number}|null>(null)
   const [clonePointer, setClonePointer] = useState<{left:number;top:number;diameter:number;sourceLeft:number;sourceTop:number;hardness:number}|null>(null)
+  const [cloneBrushAdjusting, setCloneBrushAdjusting] = useState(false)
   const [adjustmentClipboard, setAdjustmentClipboard] = useState<{
     settings: AdjustmentSettings
     cropApplied: CropApplied | null
@@ -1284,6 +1285,7 @@ function App() {
       cloneBrushAdjustRef.current={pointerId:event.pointerId,startX:event.clientX,startY:event.clientY,startSize:cloneBrushSize,startHardness:cloneBrushHardness}
       event.currentTarget.setPointerCapture(event.pointerId)
       updateClonePointer(event)
+      setCloneBrushAdjusting(true)
       setStatus('Adjust Clone Stamp: drag horizontally for size and vertically for hardness.')
       return
     }
@@ -1305,7 +1307,8 @@ function App() {
       const nextHardness=clamp(Math.round(adjusting.startHardness+adjusting.startY-event.clientY),0,100)
       setCloneBrushSize(nextSize)
       setCloneBrushHardness(nextHardness)
-      updateClonePointer(event,undefined,nextSize,nextHardness)
+      const canvasBounds=event.currentTarget.getBoundingClientRect()
+      setClonePointer(current=>current?{...current,diameter:nextSize*canvasBounds.width/Math.max(1,event.currentTarget.width),hardness:nextHardness}:current)
       return
     }
     const pos=updateClonePointer(event),active=cloneStrokeRef.current;if(!active||active.pointerId!==event.pointerId||!pos)return
@@ -1319,6 +1322,7 @@ function App() {
     const adjusting=cloneBrushAdjustRef.current
     if(adjusting&&adjusting.pointerId===event.pointerId){
       event.preventDefault();event.stopPropagation();cloneBrushAdjustRef.current=null
+      setCloneBrushAdjusting(false)
       if(event.currentTarget.hasPointerCapture(event.pointerId))event.currentTarget.releasePointerCapture(event.pointerId)
       setStatus(`Clone Stamp: ${cloneBrushSize}px size, ${cloneBrushHardness}% hardness.`)
       return
@@ -2298,7 +2302,7 @@ function App() {
                   cursor: whiteBalancePicking
                     ? 'crosshair'
                     : cloneStampActive
-                      ? 'crosshair'
+                      ? (cloneBrushAdjusting ? 'none' : 'crosshair')
                       : cropMode
                       ? cropCursor
                       : isPanning
@@ -2331,7 +2335,7 @@ function App() {
                 }}
                 {...canvasHandlers}
               />
-              {cloneStampActive && clonePointer ? <><div className="clone-brush-cursor" style={{left:clonePointer.left,top:clonePointer.top,width:clonePointer.diameter,height:clonePointer.diameter,background:`radial-gradient(circle, transparent 0%, transparent ${clonePointer.hardness}%, rgba(255,255,255,0.18) 100%)`}}/>{cloneSource?<div className="clone-source-marker" style={{left:clonePointer.sourceLeft,top:clonePointer.sourceTop}}/>:null}</> : null}
+              {cloneStampActive && clonePointer ? <><div className={`clone-brush-cursor${cloneBrushAdjusting ? ' adjusting' : ''}`} style={{left:clonePointer.left,top:clonePointer.top,width:clonePointer.diameter,height:clonePointer.diameter,background:cloneBrushAdjusting?`radial-gradient(circle, rgba(255,35,35,0.34) 0%, rgba(255,35,35,0.34) ${clonePointer.hardness}%, rgba(255,35,35,0.10) ${clonePointer.hardness}%, rgba(255,35,35,0.10) 100%)`:`radial-gradient(circle, transparent 0%, transparent ${clonePointer.hardness}%, rgba(255,255,255,0.18) 100%)`}}/>{cloneSource?<div className="clone-source-marker" style={{left:clonePointer.sourceLeft,top:clonePointer.sourceTop}}/>:null}</> : null}
             </div>
 
             {cropMode && cropContextMenu ? (
