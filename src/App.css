@@ -3054,3 +3054,81 @@ input[type='radio'] {
     padding-bottom: 6px;
   }
 }
+
+
+/* Right-panel readability pass: one-row clipboard controls and slightly larger UI. */
+.adjustments-panel .histogram {
+  height: 66px;
+  margin-bottom: 8px;
+}
+
+.adjustments-panel .histogram-title-row {
+  font-size: 11px;
+}
+
+.adjustments-panel .histogram-axis {
+  font-size: 10px;
+}
+
+.adjustments-panel .histogram-actions > button {
+  min-height: 28px;
+  font-size: 11px;
+}
+
+.adjustments-panel .adjustments-clipboard-toolbar {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 4px;
+}
+
+.adjustments-panel .adjustments-clipboard-toolbar .paste-crop-btn {
+  grid-column: auto;
+}
+
+.adjustments-panel .adjustments-clipboard-toolbar .clipboard-action-btn {
+  min-width: 0;
+  min-height: 28px;
+  padding: 2px;
+  gap: 2px;
+  font-size: 10px;
+  letter-spacing: -0.02em;
+}
+
+.adjustments-panel .clipboard-icon {
+  font-size: 10px;
+}
+
+.adjustments-panel .adjustment-group > summary {
+  min-height: 30px;
+  font-size: 12px;
+}
+
+.adjustments-panel .slider-label-row,
+.adjustments-panel .slider-value-group {
+  font-size: 11px;
+}
+
+.adjustments-panel .slider-label-row {
+  min-height: 17px;
+}
+
+.adjustments-panel .slider-reset-button {
+  width: 17px;
+  height: 17px;
+  font-size: 13px;
+}
+
+.adjustments-panel .white-balance-toolbar {
+  font-size: 11px;
+}
+
+.adjustments-panel .white-balance-toolbar select,
+.adjustments-panel .white-balance-toolbar .auto-correct-button {
+  min-height: 26px;
+  font-size: 11px;
+}
+
+@media (max-height: 850px) {
+  .adjustments-panel .histogram {
+    height: 56px;
+  }
+}
