@@ -514,10 +514,16 @@ export function SkycutCameraCut({ onClose }: { onClose: () => void }) {
   })
   const contourCanvasWidth = multiArtworkMode ? px(dimensions.width) : px(w)
   const contourCanvasHeight = multiArtworkMode ? px(dimensions.height) : px(h)
-  const outlinePaths = useMemo(() => contours.length && valid ? buildCutPaths(contours, printCutPairs, 0, sx, sy, ox, oy, contourCanvasWidth, contourCanvasHeight) : [], [contours, printCutPairs, sx, sy, ox, oy, contourCanvasWidth, contourCanvasHeight, valid])
-  const colorPaths = (offset: number) => colorRegions.flatMap(region =>
+  const assignArtworkIds = (paths: CutPath[]) => multiArtworkMode ? paths.map(path => {
+    const centreX = path.points.reduce((sum, point) => sum + point.x, 0) / path.points.length
+    const centreY = path.points.reduce((sum, point) => sum + point.y, 0) / path.points.length
+    const owner = orderedPlacements.find(item => centreX >= item.x && centreX <= item.x + item.width && centreY >= item.y && centreY <= item.y + item.height)
+    return { ...path, placementId: owner?.id ?? path.placementId }
+  }) : paths
+  const outlinePaths = useMemo(() => contours.length && valid ? assignArtworkIds(buildCutPaths(contours, printCutPairs, 0, sx, sy, ox, oy, contourCanvasWidth, contourCanvasHeight)) : [], [contours, printCutPairs, sx, sy, ox, oy, contourCanvasWidth, contourCanvasHeight, valid, multiArtworkMode, orderedPlacements])
+  const colorPaths = (offset: number) => assignArtworkIds(colorRegions.flatMap(region =>
     buildCutPaths(region.contours, printCutPairs, offset, sx, sy, ox, oy, contourCanvasWidth, contourCanvasHeight, region.id)
-  )
+  ))
   const kissCutPaths = useMemo(() => {
     const paths = colorSeparationEnabled ? colorPaths(border) : contours.length && valid ? buildCutPaths(contours, printCutPairs, border, sx, sy, ox, oy, contourCanvasWidth, contourCanvasHeight) : []
     return paths.filter(path => {
@@ -1003,9 +1009,9 @@ export function SkycutCameraCut({ onClose }: { onClose: () => void }) {
       const exportContours = extractAlphaContours(stickerCanvas)
       const exportColorRegions = colorSeparationEnabled ? extractColorRegions(stickerCanvas) : []
       const exportPairs = multiArtworkMode ? [{ id: 0, print: { x: 0, y: 0, width: dimensions.width, height: dimensions.height }, cut: { x: 0, y: 0, width: dimensions.width, height: dimensions.height } }] : buildPrintCutPairs(orderedPlacements)
-      const exportBasePaths = colorSeparationEnabled
+      const exportBasePaths = assignArtworkIds(colorSeparationEnabled
         ? exportColorRegions.flatMap(region => buildCutPaths(region.contours, exportPairs, border, sx, sy, ox, oy, stickerCanvas.width, stickerCanvas.height, region.id))
-        : buildCutPaths(exportContours, exportPairs, border, sx, sy, ox, oy, stickerCanvas.width, stickerCanvas.height)
+        : buildCutPaths(exportContours, exportPairs, border, sx, sy, ox, oy, stickerCanvas.width, stickerCanvas.height))
       const filterExportPaths = (operation: 'kiss' | 'die') => exportBasePaths.filter(path => {
         const objectOperation = objectCutSettings[path.placementId || 0]?.operation || 'both'
         const colorRegion = exportColorRegions.find(region => region.id === path.colorId)
@@ -1140,7 +1146,7 @@ export function SkycutCameraCut({ onClose }: { onClose: () => void }) {
           <div className="skycut-sheet" style={sheetStyle} onPointerMove={handlePlacementPointerMove} onPointerUp={handlePlacementPointerUp} onPointerCancel={handlePlacementPointerUp}>
             <div className="skycut-margin-guide" style={{ left: `${mLeft / dimensions.width * 100}%`, top: `${mTop / dimensions.height * 100}%`, width: `${(dimensions.width - mLeft - mRight) / dimensions.width * 100}%`, height: `${(dimensions.height - mTop - mBottom) / dimensions.height * 100}%` }} />
             {tilingEnabled && activeTile && <div className="skycut-tile-guide" style={{ left: `${activeTile.left / dimensions.width * 100}%`, top: `${activeTile.top / dimensions.height * 100}%`, width: `${activeTile.width / dimensions.width * 100}%`, height: `${activeTile.height / dimensions.height * 100}%` }}><span>Tile {activeTile.index}</span></div>}
-            {imageUrl && showArtwork && printCutPairs.map((pair, index) => { const p = pair.print; const id = p.id ?? index + 1; return <div key={id} onPointerDown={event => handlePlacementPointerDown(event, id)} className={`skycut-sticker ${layoutMode === 'custom' ? 'draggable' : ''} ${selectedPlacementId === id ? 'selected' : ''}`} style={{ left: p.x / dimensions.width * sheetStyle.width, top: p.y / dimensions.height * sheetStyle.height, width: p.width / dimensions.width * sheetStyle.width, height: p.height / dimensions.height * sheetStyle.height, backgroundImage: 'url("' + imageUrl + '")', backgroundSize: 'contain', backgroundPosition: 'center', backgroundColor: 'transparent', transform: `rotate(${p.rotationDeg || 0}deg)` }} /> })}
+            {imageUrl && showArtwork && (multiArtworkMode ? orderedPlacements.map((p, index) => { const id = p.id ?? index + 1; const artwork = artworks.find(item => item.id === p.artworkId); return <div key={id} onPointerDown={event => handlePlacementPointerDown(event, id)} className={`skycut-sticker draggable ${selectedPlacementId === id ? 'selected' : ''}`} style={{ left: p.x / dimensions.width * sheetStyle.width, top: p.y / dimensions.height * sheetStyle.height, width: p.width / dimensions.width * sheetStyle.width, height: p.height / dimensions.height * sheetStyle.height, backgroundImage: artwork ? 'url("' + artwork.dataUrl + '")' : 'none', backgroundSize: 'contain', backgroundPosition: 'center', backgroundColor: 'transparent', transform: `rotate(${p.rotationDeg || 0}deg)` }} /> }) : printCutPairs.map((pair, index) => { const p = pair.print; const id = p.id ?? index + 1; return <div key={id} onPointerDown={event => handlePlacementPointerDown(event, id)} className={`skycut-sticker ${layoutMode === 'custom' ? 'draggable' : ''} ${selectedPlacementId === id ? 'selected' : ''}`} style={{ left: p.x / dimensions.width * sheetStyle.width, top: p.y / dimensions.height * sheetStyle.height, width: p.width / dimensions.width * sheetStyle.width, height: p.height / dimensions.height * sheetStyle.height, backgroundImage: 'url("' + imageUrl + '")', backgroundSize: 'contain', backgroundPosition: 'center', backgroundColor: 'transparent', transform: `rotate(${p.rotationDeg || 0}deg)` }} /> }))}
             {imageUrl && previewMode === 'cut' && <svg className="skycut-cut-overlay" viewBox={'0 0 ' + dimensions.width + ' ' + dimensions.height} preserveAspectRatio="none">
               {showOutline && outlinePaths.map((path, index) => <polygon key={'outline-' + index} points={path.points.map(point => point.x + ',' + point.y).join(' ')} fill="none" stroke="#64748b" strokeWidth="0.16" strokeDasharray="0.7 0.5" vectorEffect="non-scaling-stroke" />)}
               {showKissCut && kissCutPaths.map((path, index) => <polygon key={'kiss-' + index} points={path.points.map(point => point.x + ',' + point.y).join(' ')} fill="none" stroke={colorSeparationEnabled && path.colorId ? colorRegions.find(region => region.id === path.colorId)?.color || '#ff0000' : '#ff0000'} strokeWidth="0.6" vectorEffect="non-scaling-stroke" />)}
