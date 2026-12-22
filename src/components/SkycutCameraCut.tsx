@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type PointerEvent } from 'react'
 import { getBridge } from '../lib/bridge'
-import { fitClosedCutContour } from '../lib/skycutBezier'
+import { fitClosedCutContour, simplifyClosedCutContour } from '../lib/skycutBezier'
 import { buildSkycutWeedingPaths, clipSkycutPathsToTile, createSkycutTiles, perforateSkycutPaths, repeatSkycutPaths, sortSkycutPaths, type CutSortMode, type SkycutPath } from '../lib/skycutProduction'
 import './SkycutCameraCut.css'
 
@@ -401,7 +401,8 @@ function buildCutPaths(contours: Point[][], pairs: PrintCutPair[], offsetMm: num
     const placement = pair.cut
     for (const contour of contours) {
       const localMm = contour.map(point => ({ x: point.x / sourceWidthPx * placement.width, y: point.y / sourceHeightPx * placement.height }))
-      const adjusted = offsetPolygon(localMm, offsetMm)
+      const cleaned = simplifyClosedCutContour(localMm)
+      const adjusted = offsetPolygon(cleaned, offsetMm)
       const angle = (placement.rotationDeg || 0) * Math.PI / 180
       const cos = Math.cos(angle)
       const sin = Math.sin(angle)
