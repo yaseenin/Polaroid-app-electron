@@ -1,11 +1,7 @@
 import { AutoModel, AutoProcessor, RawImage, pipeline } from '@huggingface/transformers'
 
 type PortraitMattingPipeline = (images: string[]) => Promise<Array<{ toCanvas: () => HTMLCanvasElement }>>
-type TensorLike = {
-  sigmoid: () => TensorLike
-  mul: (value: number) => TensorLike
-  to: (dtype: string) => TensorLike
-}
+type TensorLike = Parameters<typeof RawImage.fromTensor>[0]
 type BiRefNetModel = (inputs: { input_image: unknown }) => Promise<{ output_image: TensorLike[] }>
 type BiRefNetProcessor = (image: unknown) => Promise<{ pixel_values: unknown }>
 
@@ -105,10 +101,12 @@ export async function refinePortraitMatte(image: HTMLImageElement): Promise<HTML
     const { pixel_values } = await biRefNet.processor(rawImage)
     const prediction = await biRefNet.model({ input_image: pixel_values })
     if (!prediction.output_image?.[0]) throw new Error('The portrait segmentation model did not return a mask.')
-    const biRefNetMask = RawImage.fromTensor(
+    const biRefNetMask = await RawImage.fromTensor(
       prediction.output_image[0].sigmoid().mul(255).to('uint8'),
-    ).resize(width, height)
-    biRefNetCanvas = biRefNetMask.toCanvas()
+    )
+    const resizedBiRefNetMask = await biRefNetMask.resize(width, height)
+    biRefNetCanvas = resizedBiRefNetMask.toCanvas()
+    if (!biRefNetCanvas) throw new Error('Unable to create the portrait segmentation mask.')
 
     const modNetMask = alphaCanvasFromImage(modNetCanvas, width, height, true)
     const biRefNetMaskCanvas = alphaCanvasFromImage(biRefNetCanvas, width, height, false)
