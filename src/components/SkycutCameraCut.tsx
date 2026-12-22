@@ -1253,15 +1253,19 @@ export function SkycutCameraCut({ onClose }: { onClose: () => void }) {
           <div className="skycut-layer-panel skycut-cut-alignment-panel">
             <strong>Cut alignment &amp; offset</strong>
             <div className="skycut-fields">
-              <label>Cut offset (mm)<input type="number" step="0.1" value={contourOffset} onChange={event => setContourOffset(event.target.value)} /></label>
-              <label>X cut offset (mm)<input type="number" step="0.1" value={offsetX} onChange={event => setOffsetX(event.target.value)} /></label>
-              <label>Y cut offset (mm)<input type="number" step="0.1" value={offsetY} onChange={event => setOffsetY(event.target.value)} /></label>
+              <label>Contour offset (mm)<input type="number" step="0.1" value={contourOffset} onChange={event => setContourOffset(event.target.value)} /></label>
+              <div className={`skycut-offset-indicator ${Number(contourOffset) > 0 ? 'outward' : Number(contourOffset) < 0 ? 'inward' : 'neutral'}`} aria-live="polite">
+                <span className="skycut-offset-indicator-mark">{Number(contourOffset) > 0 ? '↗' : Number(contourOffset) < 0 ? '↙' : '•'}</span>
+                <span>{Number(contourOffset) > 0 ? 'Outward' : Number(contourOffset) < 0 ? 'Inward' : 'On traced edge'}</span>
+              </div>
+              <label>Horizontal cut shift (mm)<input type="number" step="0.1" value={offsetX} onChange={event => setOffsetX(event.target.value)} /></label>
+              <label>Vertical cut shift (mm)<input type="number" step="0.1" value={offsetY} onChange={event => setOffsetY(event.target.value)} /></label>
             </div>
             <div className="skycut-fields">
-              <label>X scale (%)<input type="number" min="1" step="0.1" value={scaleX} onChange={event => setScaleX(event.target.value)} /></label>
-              <label>Y scale (%)<input type="number" min="1" step="0.1" value={scaleY} onChange={event => setScaleY(event.target.value)} /></label>
+              <label>Cut width scale (%)<input type="number" min="1" step="0.1" value={scaleX} onChange={event => setScaleX(event.target.value)} /></label>
+              <label>Cut height scale (%)<input type="number" min="1" step="0.1" value={scaleY} onChange={event => setScaleY(event.target.value)} /></label>
             </div>
-            <small>Cut offset expands or insets the contour. X/Y offsets move only the cut path; scale adjusts the cut around each artwork centre.</small>
+            <small>Contour offset changes the traced boundary size. Positive values move outer contours outward; negative values move them inward. Horizontal/vertical shift moves the whole cut path. Width/height scale changes its size around each artwork centre. 100% = original size.</small>
           </div>
           <p className="skycut-count">Placed objects: <b>{placements.length}</b></p>
           {!placementsFit && <p className="skycut-status skycut-fit-warning">One or more objects cross the sheet margin guides. Move or resize them before exporting.</p>}
