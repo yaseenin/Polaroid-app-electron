@@ -291,7 +291,7 @@ function App() {
   const [cloneBrushHardness, setCloneBrushHardness] = useState(80)
   const [cloneBrushOpacity, setCloneBrushOpacity] = useState(100)
   const [cloneSource, setCloneSource] = useState<{x:number;y:number}|null>(null)
-  const [clonePointer, setClonePointer] = useState<{left:number;top:number;diameter:number;sourceLeft:number;sourceTop:number}|null>(null)
+  const [clonePointer, setClonePointer] = useState<{left:number;top:number;diameter:number;sourceLeft:number;sourceTop:number;hardness:number}|null>(null)
   const [adjustmentClipboard, setAdjustmentClipboard] = useState<{
     settings: AdjustmentSettings
     cropApplied: CropApplied | null
@@ -354,6 +354,7 @@ function App() {
   const processedPreviewCanvasRef = useRef<HTMLCanvasElement | null>(null)
   const clonePreviewCanvasRef = useRef<HTMLCanvasElement | null>(null)
   const cloneStrokeRef = useRef<{photoId:number;pointerId:number;points:CloneStampStroke['points'];offsetX:number;offsetY:number}|null>(null)
+  const cloneBrushAdjustRef = useRef<{pointerId:number;startX:number;startY:number;startSize:number;startHardness:number}|null>(null)
   const imageCacheRef = useRef<Map<string, HTMLImageElement>>(new Map())
   const imageLoadInFlightRef = useRef<Map<string, Promise<HTMLImageElement>>>(new Map())
   const previewProxyRef = useRef<Map<number, HTMLCanvasElement>>(new Map())
@@ -1264,7 +1265,7 @@ function App() {
     const position={x:clamp((event.clientX-bounds.left)/bounds.width,0,1),y:clamp((event.clientY-bounds.top)/bounds.height,0,1)}
     const activeStroke=cloneStrokeRef.current
     const marker=source??(activeStroke?{x:position.x+activeStroke.offsetX,y:position.y+activeStroke.offsetY}:cloneSource)
-    setClonePointer({left:event.clientX-panelBounds.left,top:event.clientY-panelBounds.top,diameter:cloneBrushSize*bounds.width/Math.max(1,canvas.width),sourceLeft:marker?bounds.left-panelBounds.left+marker.x*bounds.width:-1000,sourceTop:marker?bounds.top-panelBounds.top+marker.y*bounds.height:-1000})
+    setClonePointer({left:event.clientX-panelBounds.left,top:event.clientY-panelBounds.top,diameter:cloneBrushSize*bounds.width/Math.max(1,canvas.width),sourceLeft:marker?bounds.left-panelBounds.left+marker.x*bounds.width:-1000,sourceTop:marker?bounds.top-panelBounds.top+marker.y*bounds.height:-1000,hardness:cloneBrushHardness})
     return position
   }
   const renderClonePreview=(strokes:CloneStampStroke[])=>{
@@ -1277,7 +1278,16 @@ function App() {
     const output=target.getContext('2d');if(output){output.clearRect(0,0,target.width,target.height);output.drawImage(scratch,0,0)}
   }
   const handleCloneStampPointerDown=(event:ReactPointerEvent<HTMLCanvasElement>)=>{
-    if(!cloneStampActive||event.button!==0||cropMode||whiteBalancePicking||!activePhoto)return
+    if(!cloneStampActive||cropMode||whiteBalancePicking||!activePhoto)return
+    if(event.button===2&&event.altKey){
+      event.preventDefault();event.stopPropagation()
+      cloneBrushAdjustRef.current={pointerId:event.pointerId,startX:event.clientX,startY:event.clientY,startSize:cloneBrushSize,startHardness:cloneBrushHardness}
+      event.currentTarget.setPointerCapture(event.pointerId)
+      updateClonePointer(event)
+      setStatus('Adjust Clone Stamp: drag horizontally for size and vertically for hardness.')
+      return
+    }
+    if(event.button!==0)return
     event.preventDefault();event.stopPropagation();const pos=updateClonePointer(event);if(!pos)return
     if(event.altKey){const source={x:pos.x,y:pos.y};setCloneSource(source);updateClonePointer(event,source);setStatus('Clone source selected. Paint over the area to retouch.');return}
     if(!cloneSource){setStatus('Hold Alt and click the photo to select a Clone Stamp source.');return}
@@ -1287,7 +1297,16 @@ function App() {
     renderClonePreview([...(cloneStrokesByPhoto[activePhoto.id]??[]),stroke])
   }
   const handleCloneStampPointerMove=(event:ReactPointerEvent<HTMLCanvasElement>)=>{
-    if(!cloneStampActive)return;const pos=updateClonePointer(event),active=cloneStrokeRef.current;if(!active||active.pointerId!==event.pointerId||!pos)return
+    if(!cloneStampActive)return
+    const adjusting=cloneBrushAdjustRef.current
+    if(adjusting&&adjusting.pointerId===event.pointerId){
+      event.preventDefault();event.stopPropagation()
+      setCloneBrushSize(clamp(Math.round(adjusting.startSize+event.clientX-adjusting.startX),4,500))
+      setCloneBrushHardness(clamp(Math.round(adjusting.startHardness+adjusting.startY-event.clientY),0,100))
+      updateClonePointer(event)
+      return
+    }
+    const pos=updateClonePointer(event),active=cloneStrokeRef.current;if(!active||active.pointerId!==event.pointerId||!pos)return
     event.preventDefault();event.stopPropagation();const points=active.points,prev=points[points.length-1],w=event.currentTarget.width,h=event.currentTarget.height
     const distance=Math.hypot((pos.x-prev.x)*w,(pos.y-prev.y)*h),steps=Math.max(1,Math.ceil(distance/Math.max(1,cloneBrushSize*.3)))
     for(let i=1;i<=steps;i++){const t=i/steps,x=prev.x+(pos.x-prev.x)*t,y=prev.y+(pos.y-prev.y)*t;points.push({x,y,sourceX:x+active.offsetX,sourceY:y+active.offsetY})}
@@ -1295,12 +1314,19 @@ function App() {
     renderClonePreview([...(cloneStrokesByPhoto[active.photoId]??[]),stroke])
   }
   const finishCloneStampStroke=(event:ReactPointerEvent<HTMLCanvasElement>)=>{
+    const adjusting=cloneBrushAdjustRef.current
+    if(adjusting&&adjusting.pointerId===event.pointerId){
+      event.preventDefault();event.stopPropagation();cloneBrushAdjustRef.current=null
+      if(event.currentTarget.hasPointerCapture(event.pointerId))event.currentTarget.releasePointerCapture(event.pointerId)
+      setStatus(`Clone Stamp: ${cloneBrushSize}px size, ${cloneBrushHardness}% hardness.`)
+      return
+    }
     const active=cloneStrokeRef.current;if(!active||active.pointerId!==event.pointerId)return
     event.preventDefault();event.stopPropagation();cloneStrokeRef.current=null
     if(event.currentTarget.hasPointerCapture(event.pointerId))event.currentTarget.releasePointerCapture(event.pointerId)
     if(active.points.length){recordHistory();const stroke:CloneStampStroke={points:active.points,radius:cloneBrushSize/(2*Math.max(event.currentTarget.width,event.currentTarget.height)),hardness:cloneBrushHardness/100,opacity:cloneBrushOpacity/100};setCloneStrokesByPhoto(current=>({...current,[active.photoId]:[...(current[active.photoId]??[]),stroke]}))}
   }
-  const toggleCloneStamp=()=>{const next=!cloneStampActive;setCloneStampActive(next);setCloneSource(null);setClonePointer(null);cloneStrokeRef.current=null;if(next){setCropMode(false);setWhiteBalancePicking(false);setShowOriginalPreview(false);setCropContextMenu(null);setStatus('Clone Stamp: hold Alt and click to sample, then paint to clone.')}else setStatus('Clone Stamp tool closed.')}
+  const toggleCloneStamp=()=>{const next=!cloneStampActive;setCloneStampActive(next);setCloneSource(null);setClonePointer(null);cloneStrokeRef.current=null;if(next){setCropMode(false);setWhiteBalancePicking(false);setShowOriginalPreview(false);setCropContextMenu(null);setStatus('Clone Stamp: Alt+click to sample; Alt+right-drag to adjust size and hardness; paint to clone.')}else setStatus('Clone Stamp tool closed.')}
   const handleWhiteBalancePointerDown = (event: ReactPointerEvent<HTMLCanvasElement>) => {
     if (!whiteBalancePicking || event.button !== 0) return
     event.preventDefault()
@@ -2086,7 +2112,7 @@ function App() {
               <button title="Crop (Esc to leave)" className={`tool-button ${cropMode ? 'active' : ''}`} aria-label="Crop" aria-pressed={cropMode} onClick={handleToggleCropMode}>
                 <img className="tool-icon" src={cropIcon} alt="" />
               </button>
-              <button title="Clone Stamp (Alt+click to sample)" className={`tool-button ${cloneStampActive ? 'active' : ''}`} aria-label="Clone Stamp" aria-pressed={cloneStampActive} onClick={toggleCloneStamp} disabled={!activePhoto}><span aria-hidden="true">◉</span></button>
+              <button title="Clone Stamp (Alt+click to sample; Alt+right-drag to adjust brush)" className={`tool-button ${cloneStampActive ? 'active' : ''}`} aria-label="Clone Stamp" aria-pressed={cloneStampActive} onClick={toggleCloneStamp} disabled={!activePhoto}><span aria-hidden="true">◉</span></button>
               <div className="tool-separator"></div>
               <button title="Undo (Ctrl+Z)" className="tool-button" aria-label="Undo" onClick={handleUndo} disabled={undoStack.length === 0}>
                 <img className="tool-icon" src={undoIcon} alt="" />
@@ -2284,8 +2310,12 @@ function App() {
                 onPointerMove={handleCloneStampPointerMove}
                 onPointerUp={finishCloneStampStroke}
                 onPointerCancel={finishCloneStampStroke}
-                onPointerLeave={() => { if (!cloneStrokeRef.current) setClonePointer(null) }}
+                onPointerLeave={() => { if (!cloneStrokeRef.current && !cloneBrushAdjustRef.current) setClonePointer(null) }}
                 onContextMenu={(event) => {
+                  if (cloneStampActive) {
+                    event.preventDefault()
+                    return
+                  }
                   if (!cropMode || !activePhoto) return
                   event.preventDefault()
                   const menuWidth = 176
@@ -2299,7 +2329,7 @@ function App() {
                 }}
                 {...canvasHandlers}
               />
-              {cloneStampActive && clonePointer ? <><div className="clone-brush-cursor" style={{left:clonePointer.left,top:clonePointer.top,width:clonePointer.diameter,height:clonePointer.diameter}}/>{cloneSource?<div className="clone-source-marker" style={{left:clonePointer.sourceLeft,top:clonePointer.sourceTop}}/>:null}</> : null}
+              {cloneStampActive && clonePointer ? <><div className="clone-brush-cursor" style={{left:clonePointer.left,top:clonePointer.top,width:clonePointer.diameter,height:clonePointer.diameter,background:`radial-gradient(circle, transparent 0%, transparent ${clonePointer.hardness}%, rgba(255,255,255,0.18) 100%)`}}/>{cloneSource?<div className="clone-source-marker" style={{left:clonePointer.sourceLeft,top:clonePointer.sourceTop}}/>:null}</> : null}
             </div>
 
             {cropMode && cropContextMenu ? (
