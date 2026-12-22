@@ -514,18 +514,23 @@ export function SkycutCameraCut({ onClose }: { onClose: () => void }) {
   })
   const contourCanvasWidth = multiArtworkMode ? px(dimensions.width) : px(w)
   const contourCanvasHeight = multiArtworkMode ? px(dimensions.height) : px(h)
-  const assignArtworkIds = (paths: CutPath[]) => multiArtworkMode ? paths.map(path => {
-    const centreX = path.points.reduce((sum, point) => sum + point.x, 0) / path.points.length
-    const centreY = path.points.reduce((sum, point) => sum + point.y, 0) / path.points.length
-    const owner = orderedPlacements.find(item => centreX >= item.x && centreX <= item.x + item.width && centreY >= item.y && centreY <= item.y + item.height)
-    return { ...path, placementId: owner?.id ?? path.placementId }
-  }) : paths
-  const outlinePaths = useMemo(() => contours.length && valid ? assignArtworkIds(buildCutPaths(contours, printCutPairs, 0, sx, sy, ox, oy, contourCanvasWidth, contourCanvasHeight)) : [], [contours, printCutPairs, sx, sy, ox, oy, contourCanvasWidth, contourCanvasHeight, valid, multiArtworkMode, orderedPlacements])
-  const colorPaths = (offset: number) => assignArtworkIds(colorRegions.flatMap(region =>
-    buildCutPaths(region.contours, printCutPairs, offset, sx, sy, ox, oy, contourCanvasWidth, contourCanvasHeight, region.id)
-  ))
+  const buildArtworkPaths = (sourceContours: Point[][], offset: number, colorId?: number) => {
+    const paths = buildCutPaths(sourceContours, printCutPairs, offset, multiArtworkMode ? 1 : sx, multiArtworkMode ? 1 : sy, multiArtworkMode ? 0 : ox, multiArtworkMode ? 0 : oy, contourCanvasWidth, contourCanvasHeight, colorId)
+    if (!multiArtworkMode) return paths
+    return paths.map(path => {
+      const centreX = path.points.reduce((sum, point) => sum + point.x, 0) / path.points.length
+      const centreY = path.points.reduce((sum, point) => sum + point.y, 0) / path.points.length
+      const owner = orderedPlacements.find(item => centreX >= item.x && centreX <= item.x + item.width && centreY >= item.y && centreY <= item.y + item.height)
+      if (!owner) return path
+      const anchorX = owner.x + owner.width / 2
+      const anchorY = owner.y + owner.height / 2
+      return { ...path, placementId: owner.id ?? path.placementId, points: path.points.map(point => ({ x: anchorX + (point.x - anchorX) * sx + ox, y: anchorY + (point.y - anchorY) * sy + oy })) }
+    })
+  }
+  const outlinePaths = useMemo(() => contours.length && valid ? buildArtworkPaths(contours, 0) : [], [contours, printCutPairs, sx, sy, ox, oy, contourCanvasWidth, contourCanvasHeight, valid, multiArtworkMode, orderedPlacements])
+  const colorPaths = (offset: number) => colorRegions.flatMap(region => buildArtworkPaths(region.contours, offset, region.id))
   const kissCutPaths = useMemo(() => {
-    const paths = colorSeparationEnabled ? colorPaths(border) : contours.length && valid ? buildCutPaths(contours, printCutPairs, border, sx, sy, ox, oy, contourCanvasWidth, contourCanvasHeight) : []
+    const paths = colorSeparationEnabled ? colorPaths(border) : contours.length && valid ? buildArtworkPaths(contours, border) : []
     return paths.filter(path => {
       const objectOperation = objectCutSettings[path.placementId || 0]?.operation || 'both'
       const colorRegion = colorRegions.find(region => region.id === path.colorId)
@@ -534,7 +539,7 @@ export function SkycutCameraCut({ onClose }: { onClose: () => void }) {
     })
   }, [colorSeparationEnabled, colorRegions, colorOperations, contours, valid, printCutPairs, border, sx, sy, ox, oy, contourCanvasWidth, contourCanvasHeight, objectCutSettings])
   const dieCutPaths = useMemo(() => {
-    const paths = colorSeparationEnabled ? colorPaths(border) : contours.length && valid ? buildCutPaths(contours, printCutPairs, border, sx, sy, ox, oy, contourCanvasWidth, contourCanvasHeight) : []
+    const paths = colorSeparationEnabled ? colorPaths(border) : contours.length && valid ? buildArtworkPaths(contours, border) : []
     return paths.filter(path => {
       const objectOperation = objectCutSettings[path.placementId || 0]?.operation || 'both'
       const colorRegion = colorRegions.find(region => region.id === path.colorId)
@@ -1009,9 +1014,9 @@ export function SkycutCameraCut({ onClose }: { onClose: () => void }) {
       const exportContours = extractAlphaContours(stickerCanvas)
       const exportColorRegions = colorSeparationEnabled ? extractColorRegions(stickerCanvas) : []
       const exportPairs = multiArtworkMode ? [{ id: 0, print: { x: 0, y: 0, width: dimensions.width, height: dimensions.height }, cut: { x: 0, y: 0, width: dimensions.width, height: dimensions.height } }] : buildPrintCutPairs(orderedPlacements)
-      const exportBasePaths = assignArtworkIds(colorSeparationEnabled
-        ? exportColorRegions.flatMap(region => buildCutPaths(region.contours, exportPairs, border, sx, sy, ox, oy, stickerCanvas.width, stickerCanvas.height, region.id))
-        : buildCutPaths(exportContours, exportPairs, border, sx, sy, ox, oy, stickerCanvas.width, stickerCanvas.height))
+      const exportBasePaths = colorSeparationEnabled
+        ? exportColorRegions.flatMap(region => buildArtworkPaths(region.contours, border, region.id))
+        : buildArtworkPaths(exportContours, border)
       const filterExportPaths = (operation: 'kiss' | 'die') => exportBasePaths.filter(path => {
         const objectOperation = objectCutSettings[path.placementId || 0]?.operation || 'both'
         const colorRegion = exportColorRegions.find(region => region.id === path.colorId)
