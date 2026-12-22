@@ -58,6 +58,24 @@ export function simplifyClosedCutContour(points: Point[], tolerance = 0.12): Poi
   return result.length >= 3 ? result : points
 }
 
+function polygonCentroid(points: Point[]): Point {
+  let twiceArea = 0
+  let x = 0
+  let y = 0
+  for (let index = 0; index < points.length; index += 1) {
+    const current = points[index]
+    const next = points[(index + 1) % points.length]
+    const cross = current.x * next.y - next.x * current.y
+    twiceArea += cross
+    x += (current.x + next.x) * cross
+    y += (current.y + next.y) * cross
+  }
+  if (Math.abs(twiceArea) < 1e-9) {
+    return points.reduce((centre, point) => ({ x: centre.x + point.x / points.length, y: centre.y + point.y / points.length }), { x: 0, y: 0 })
+  }
+  return { x: x / (3 * twiceArea), y: y / (3 * twiceArea) }
+}
+
 function chordParameters(points: Point[]): number[] {
   const parameters = [0]
   let total = 0
@@ -298,5 +316,12 @@ export function fitClosedCutContour(points: Point[]): Point[] {
     }
   }
 
-  return fittedPoints.length >= 3 ? fittedPoints : points
+  if (fittedPoints.length < 3) return points
+
+  // Curve fitting may slightly alter the polygon's area centroid. Restore the
+  // original centroid so smoothing cannot shift a symmetric cut path sideways.
+  const sourceCentre = polygonCentroid(points)
+  const fittedCentre = polygonCentroid(fittedPoints)
+  const correction = subtract(sourceCentre, fittedCentre)
+  return fittedPoints.map(point => add(point, correction))
 }
