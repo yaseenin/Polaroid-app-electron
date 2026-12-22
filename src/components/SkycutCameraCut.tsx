@@ -520,7 +520,14 @@ export function SkycutCameraCut({ onClose }: { onClose: () => void }) {
     return paths.map(path => {
       const centreX = path.points.reduce((sum, point) => sum + point.x, 0) / path.points.length
       const centreY = path.points.reduce((sum, point) => sum + point.y, 0) / path.points.length
-      const owner = orderedPlacements.find(item => centreX >= item.x && centreX <= item.x + item.width && centreY >= item.y && centreY <= item.y + item.height)
+      const owner = orderedPlacements.find(item => {
+        const angle = (item.rotationDeg || 0) * Math.PI / 180
+        const dx = centreX - (item.x + item.width / 2)
+        const dy = centreY - (item.y + item.height / 2)
+        const localX = dx * Math.cos(angle) + dy * Math.sin(angle)
+        const localY = -dx * Math.sin(angle) + dy * Math.cos(angle)
+        return Math.abs(localX) <= item.width / 2 && Math.abs(localY) <= item.height / 2
+      })
       if (!owner) return path
       const anchorX = owner.x + owner.width / 2
       const anchorY = owner.y + owner.height / 2
@@ -1013,7 +1020,6 @@ export function SkycutCameraCut({ onClose }: { onClose: () => void }) {
       const stickerCanvas = await loadCanvas()
       const exportContours = extractAlphaContours(stickerCanvas)
       const exportColorRegions = colorSeparationEnabled ? extractColorRegions(stickerCanvas) : []
-      const exportPairs = multiArtworkMode ? [{ id: 0, print: { x: 0, y: 0, width: dimensions.width, height: dimensions.height }, cut: { x: 0, y: 0, width: dimensions.width, height: dimensions.height } }] : buildPrintCutPairs(orderedPlacements)
       const exportBasePaths = colorSeparationEnabled
         ? exportColorRegions.flatMap(region => buildArtworkPaths(region.contours, border, region.id))
         : buildArtworkPaths(exportContours, border)
