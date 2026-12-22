@@ -529,6 +529,7 @@ export function SkycutCameraCut({ onClose }: { onClose: () => void }) {
         return Math.abs(localX) <= item.width / 2 && Math.abs(localY) <= item.height / 2
       })
       if (!owner) return path
+      const angle = (owner.rotationDeg || 0) * Math.PI / 180
       const anchorX = owner.x + owner.width / 2
       const anchorY = owner.y + owner.height / 2
       return { ...path, placementId: owner.id ?? path.placementId, points: path.points.map(point => {
