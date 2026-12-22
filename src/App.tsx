@@ -2438,22 +2438,6 @@ function App() {
                 >
                   ↺ Reset
                 </button>
-                <button
-                  type="button"
-                  className={`compare-preview-button ${showOriginalPreview ? 'active' : ''}`}
-                  title="Hold to view the original image"
-                  aria-label="Hold to view original image"
-                  aria-pressed={showOriginalPreview}
-                  disabled={!activePhoto}
-                  {...compareHandlers}
-                  onKeyDown={(event) => {
-                    if (event.key === ' ' || event.key === 'Enter') setShowOriginalPreview(true)
-                  }}
-                  onKeyUp={() => setShowOriginalPreview(false)}
-                  onBlur={() => setShowOriginalPreview(false)}
-                >
-                  Before / After
-                </button>
               </div>
 
               <div className="adjustments-clipboard-toolbar">
