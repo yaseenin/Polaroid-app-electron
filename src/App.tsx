@@ -1259,13 +1259,13 @@ function App() {
     toggleCropMode()
   }
 
-  const updateClonePointer = (event: ReactPointerEvent<HTMLCanvasElement>, source?: {x:number;y:number}) => {
+  const updateClonePointer = (event: ReactPointerEvent<HTMLCanvasElement>, source?: {x:number;y:number}, brushSize = cloneBrushSize, hardness = cloneBrushHardness) => {
     const canvas=event.currentTarget,panel=canvasPanelRef.current;if(!panel)return null
     const bounds=canvas.getBoundingClientRect(),panelBounds=panel.getBoundingClientRect()
     const position={x:clamp((event.clientX-bounds.left)/bounds.width,0,1),y:clamp((event.clientY-bounds.top)/bounds.height,0,1)}
     const activeStroke=cloneStrokeRef.current
     const marker=source??(activeStroke?{x:position.x+activeStroke.offsetX,y:position.y+activeStroke.offsetY}:cloneSource)
-    setClonePointer({left:event.clientX-panelBounds.left,top:event.clientY-panelBounds.top,diameter:cloneBrushSize*bounds.width/Math.max(1,canvas.width),sourceLeft:marker?bounds.left-panelBounds.left+marker.x*bounds.width:-1000,sourceTop:marker?bounds.top-panelBounds.top+marker.y*bounds.height:-1000,hardness:cloneBrushHardness})
+    setClonePointer({left:event.clientX-panelBounds.left,top:event.clientY-panelBounds.top,diameter:brushSize*bounds.width/Math.max(1,canvas.width),sourceLeft:marker?bounds.left-panelBounds.left+marker.x*bounds.width:-1000,sourceTop:marker?bounds.top-panelBounds.top+marker.y*bounds.height:-1000,hardness})
     return position
   }
   const renderClonePreview=(strokes:CloneStampStroke[])=>{
@@ -1301,9 +1301,11 @@ function App() {
     const adjusting=cloneBrushAdjustRef.current
     if(adjusting&&adjusting.pointerId===event.pointerId){
       event.preventDefault();event.stopPropagation()
-      setCloneBrushSize(clamp(Math.round(adjusting.startSize+event.clientX-adjusting.startX),4,500))
-      setCloneBrushHardness(clamp(Math.round(adjusting.startHardness+adjusting.startY-event.clientY),0,100))
-      updateClonePointer(event)
+      const nextSize=clamp(Math.round(adjusting.startSize+event.clientX-adjusting.startX),4,500)
+      const nextHardness=clamp(Math.round(adjusting.startHardness+adjusting.startY-event.clientY),0,100)
+      setCloneBrushSize(nextSize)
+      setCloneBrushHardness(nextHardness)
+      updateClonePointer(event,undefined,nextSize,nextHardness)
       return
     }
     const pos=updateClonePointer(event),active=cloneStrokeRef.current;if(!active||active.pointerId!==event.pointerId||!pos)return
@@ -2165,7 +2167,7 @@ function App() {
                 <label>Size <input type="range" min="4" max="500" value={cloneBrushSize} onChange={event=>setCloneBrushSize(Number(event.target.value))}/><output>{cloneBrushSize}px</output></label>
                 <label>Hardness <input type="range" min="0" max="100" value={cloneBrushHardness} onChange={event=>setCloneBrushHardness(Number(event.target.value))}/><output>{cloneBrushHardness}%</output></label>
                 <label>Opacity <input type="range" min="1" max="100" value={cloneBrushOpacity} onChange={event=>setCloneBrushOpacity(Number(event.target.value))}/><output>{cloneBrushOpacity}%</output></label>
-                <span>{cloneSource?'Source selected':'Alt + click to sample'}</span>
+                <span>Alt + click: sample · Alt + right-drag: size / hardness</span>
               </div> : null}
               {cropMode ? (
                 <div className="crop-toolbar">
