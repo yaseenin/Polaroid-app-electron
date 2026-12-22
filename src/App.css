@@ -3132,3 +3132,10 @@ input[type='radio'] {
     height: 56px;
   }
 }
+
+
+/* Photoshop-style red HUD preview while adjusting Clone Stamp size and hardness. */
+.clone-brush-cursor.adjusting {
+  border: 1px solid #ff4545;
+  box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.9), 0 0 0 2px rgba(255, 55, 55, 0.5);
+}
