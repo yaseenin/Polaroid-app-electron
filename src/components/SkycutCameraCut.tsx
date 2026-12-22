@@ -1167,8 +1167,23 @@ export function SkycutCameraCut({ onClose }: { onClose: () => void }) {
             <small>{hotFolderWatching ? 'Watching for PNG, JPG, JPEG and WebP files.' : 'Folder watcher is stopped.'} · {hotFolderFiles.length} pending file(s)</small>
             {hotFolderFiles.map(item => <div className="skycut-hotfolder-file" key={item.filePath}><span>{item.fileName}</span><button onClick={() => loadHotFolderArtwork(item.filePath)}>Load</button></div>)}
           </div>
-          <label>Paper<select value={paper} onChange={event => setPaper(event.target.value as PaperKey)}><option value="a4">A4</option><option value="a3">A3</option><option value="4x6">4 × 6 inch</option><option value="12x18">12 × 18 inch</option><option value="13x19">13 × 19 inch</option></select></label>
-          <label>Preview mode<select value={previewMode} onChange={event => setPreviewMode(event.target.value as 'print' | 'cut')}><option value="print">Print Preview</option><option value="cut">Cut Preview</option></select></label>
+          <div className="skycut-layer-panel skycut-sheet-panel">
+            <strong>Sheet &amp; preview</strong>
+            <label>Paper size<select value={paper} onChange={event => setPaper(event.target.value as PaperKey)}><option value="a4">A4 · 210 × 297 mm</option><option value="a3">A3 · 297 × 420 mm</option><option value="4x6">4 × 6 in · 101.6 × 152.4 mm</option><option value="12x18">12 × 18 in · 304.8 × 457.2 mm</option><option value="13x19">13 × 19 in · 330.2 × 482.6 mm</option></select></label>
+            <label>Preview<select value={previewMode} onChange={event => setPreviewMode(event.target.value as 'print' | 'cut')}><option value="print">Print artwork</option><option value="cut">Cut paths</option></select></label>
+            <small>Choose the physical sheet used for layout, registration marks and export.</small>
+          </div>
+          <div className="skycut-layer-panel skycut-size-panel">
+            <strong>Artwork size &amp; spacing</strong>
+            <div className="skycut-fields">
+              <label>Width (mm)<input type="number" min="1" step="0.5" value={stickerWidth} onChange={event => setStickerWidth(event.target.value)} /></label>
+              <label>Height (mm)<input type="number" min="1" step="0.5" value={stickerHeight} onChange={event => setStickerHeight(event.target.value)} /></label>
+              <label>Gap between copies (mm)<input type="number" min="0" step="0.5" value={gap} onChange={event => setGap(event.target.value)} /></label>
+            </div>
+            <label className="skycut-margin-link"><input type="checkbox" checked={linkedMargins} onChange={event => { const enabled = event.target.checked; setLinkedMargins(enabled); if (enabled) { setMarginRight(marginTop); setMarginBottom(marginTop); setMarginLeft(marginTop) } }} /> Link all four margins</label>
+            {linkedMargins ? <label className="skycut-margin-master">All margins (mm)<input type="number" min="0" step="0.5" value={marginTop} onChange={event => { setMarginTop(event.target.value); setMarginRight(event.target.value); setMarginBottom(event.target.value); setMarginLeft(event.target.value) }} /></label> : <div className="skycut-fields"><label>Top (mm)<input type="number" min="0" step="0.5" value={marginTop} onChange={event => setMarginTop(event.target.value)} /></label><label>Right (mm)<input type="number" min="0" step="0.5" value={marginRight} onChange={event => setMarginRight(event.target.value)} /></label><label>Bottom (mm)<input type="number" min="0" step="0.5" value={marginBottom} onChange={event => setMarginBottom(event.target.value)} /></label><label>Left (mm)<input type="number" min="0" step="0.5" value={marginLeft} onChange={event => setMarginLeft(event.target.value)} /></div>}
+            <small>Artwork dimensions control its physical print size. Margins define the safe layout area on the sheet.</small>
+          </div>
           <div className="skycut-layer-panel">
             <strong>Bitmap tracing · experimental</strong>
             <label>Tracing engine<select value={tracingEngine} onChange={event => setTracingEngine(event.target.value as 'current' | 'advanced')}><option value="current">Current · fixed alpha threshold</option><option value="advanced">Advanced · adjustable bitmap threshold</option></select></label>
@@ -1235,17 +1250,18 @@ export function SkycutCameraCut({ onClose }: { onClose: () => void }) {
                 <div className="skycut-fields"><label>X<input type="number" step="0.5" value={item.x} onChange={event => updatePlacement(item.id ?? index + 1, { x: Number(event.target.value) })} /></label><label>Y<input type="number" step="0.5" value={item.y} onChange={event => updatePlacement(item.id ?? index + 1, { y: Number(event.target.value) })} /></label><label>Width<input type="number" min="1" step="0.5" value={item.width} onChange={event => updatePlacement(item.id ?? index + 1, { width: Number(event.target.value) })} /></label><label>Height<input type="number" min="1" step="0.5" value={item.height} onChange={event => updatePlacement(item.id ?? index + 1, { height: Number(event.target.value) })} /></label><label>Rotation °<input type="number" step="1" value={item.rotationDeg || 0} onChange={event => updatePlacement(item.id ?? index + 1, { rotationDeg: Number(event.target.value) })} /></label></div>
               </div>)}</>}
           </div>
-          <div className="skycut-fields">
-            <label>Sticker width (mm)<input type="number" min="1" step="0.5" value={stickerWidth} onChange={event => setStickerWidth(event.target.value)} /></label>
-            <label>Sticker height (mm)<input type="number" min="1" step="0.5" value={stickerHeight} onChange={event => setStickerHeight(event.target.value)} /></label>
-            <label>Gap (mm)<input type="number" min="0" step="0.5" value={gap} onChange={event => setGap(event.target.value)} /></label>
-            <label className="skycut-margin-link"><input type="checkbox" checked={linkedMargins} onChange={event => { const enabled = event.target.checked; setLinkedMargins(enabled); if (enabled) { setMarginRight(marginTop); setMarginBottom(marginTop); setMarginLeft(marginTop) } }} /> Link all four margins</label>
-            {linkedMargins ? <label className="skycut-margin-master">All margins (mm)<input type="number" min="0" step="0.5" value={marginTop} onChange={event => { setMarginTop(event.target.value); setMarginRight(event.target.value); setMarginBottom(event.target.value); setMarginLeft(event.target.value) }} /></label> : <><label>Top margin (mm)<input type="number" min="0" step="0.5" value={marginTop} onChange={event => setMarginTop(event.target.value)} /></label><label>Right margin (mm)<input type="number" min="0" step="0.5" value={marginRight} onChange={event => setMarginRight(event.target.value)} /></label><label>Bottom margin (mm)<input type="number" min="0" step="0.5" value={marginBottom} onChange={event => setMarginBottom(event.target.value)} /></label><label>Left margin (mm)<input type="number" min="0" step="0.5" value={marginLeft} onChange={event => setMarginLeft(event.target.value)} /></label></>}
-            <label>Cut offset (mm)<input type="number" step="0.1" value={contourOffset} onChange={event => setContourOffset(event.target.value)} /></label>
-            <label>X scale (%)<input type="number" min="1" step="0.1" value={scaleX} onChange={event => setScaleX(event.target.value)} /></label>
-            <label>Y scale (%)<input type="number" min="1" step="0.1" value={scaleY} onChange={event => setScaleY(event.target.value)} /></label>
-            <label>X cut offset (mm)<input type="number" step="0.1" value={offsetX} onChange={event => setOffsetX(event.target.value)} /></label>
-            <label>Y cut offset (mm)<input type="number" step="0.1" value={offsetY} onChange={event => setOffsetY(event.target.value)} /></label>
+          <div className="skycut-layer-panel skycut-cut-alignment-panel">
+            <strong>Cut alignment &amp; offset</strong>
+            <div className="skycut-fields">
+              <label>Cut offset (mm)<input type="number" step="0.1" value={contourOffset} onChange={event => setContourOffset(event.target.value)} /></label>
+              <label>X cut offset (mm)<input type="number" step="0.1" value={offsetX} onChange={event => setOffsetX(event.target.value)} /></label>
+              <label>Y cut offset (mm)<input type="number" step="0.1" value={offsetY} onChange={event => setOffsetY(event.target.value)} /></label>
+            </div>
+            <div className="skycut-fields">
+              <label>X scale (%)<input type="number" min="1" step="0.1" value={scaleX} onChange={event => setScaleX(event.target.value)} /></label>
+              <label>Y scale (%)<input type="number" min="1" step="0.1" value={scaleY} onChange={event => setScaleY(event.target.value)} /></label>
+            </div>
+            <small>Cut offset expands or insets the contour. X/Y offsets move only the cut path; scale adjusts the cut around each artwork centre.</small>
           </div>
           <p className="skycut-count">Placed objects: <b>{placements.length}</b></p>
           {!placementsFit && <p className="skycut-status skycut-fit-warning">One or more objects cross the sheet margin guides. Move or resize them before exporting.</p>}
