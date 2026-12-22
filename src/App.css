@@ -2920,3 +2920,137 @@ input[type='radio'] {
     padding-left: 10px;
   }
 }
+
+
+/* Phase 2 — compact right adjustments panel: preserve every control. */
+.adjustments-panel {
+  padding: 9px 10px 11px;
+}
+
+.adjustments-panel .panel-header-block {
+  padding-bottom: 7px;
+}
+
+.adjustments-panel .panel-header-block h3 {
+  margin-bottom: 1px;
+  font-size: 13px;
+}
+
+.adjustments-panel .meta-row {
+  margin-bottom: 7px;
+  font-size: 10px;
+}
+
+.adjustments-panel .histogram-title-row {
+  margin-bottom: 4px;
+}
+
+.adjustments-panel .histogram {
+  height: 54px;
+  margin-bottom: 7px;
+}
+
+.adjustments-panel .histogram-axis {
+  padding-top: 2px;
+}
+
+.adjustments-panel .histogram-actions {
+  gap: 4px;
+  margin-bottom: 6px;
+}
+
+.adjustments-panel .histogram-actions > button {
+  min-height: 26px;
+  padding-right: 6px;
+  padding-left: 6px;
+  font-size: 10px;
+}
+
+.adjustments-panel .adjustments-clipboard-toolbar {
+  gap: 4px;
+}
+
+.adjustments-panel .adjustments-clipboard-toolbar .clipboard-action-btn {
+  min-height: 25px;
+  padding: 2px 3px;
+  font-size: 10px;
+}
+
+.adjustments-panel .slider-stack {
+  gap: 5px;
+  padding-top: 7px;
+}
+
+.adjustments-panel .adjustment-group > summary {
+  min-height: 28px;
+  padding: 6px 8px;
+  font-size: 11px;
+}
+
+.adjustments-panel .adjustment-group-controls {
+  gap: 7px;
+  padding: 7px 8px 8px;
+}
+
+.adjustments-panel .white-balance-toolbar {
+  gap: 4px;
+  font-size: 10px;
+}
+
+.adjustments-panel .white-balance-toolbar select,
+.adjustments-panel .white-balance-toolbar .auto-correct-button {
+  min-height: 24px;
+  font-size: 10px;
+}
+
+.adjustments-panel .slider-row {
+  gap: 3px;
+}
+
+.adjustments-panel .slider-label-row {
+  min-height: 16px;
+  font-size: 10px;
+}
+
+.adjustments-panel .slider-value-group {
+  gap: 3px;
+  font-size: 10px;
+}
+
+.adjustments-panel .slider-reset-button {
+  width: 16px;
+  height: 16px;
+  font-size: 12px;
+}
+
+.adjustments-panel .slider-row input[type='range'] {
+  height: 4px;
+}
+
+.adjustments-panel .slider-row input[type='range']::-webkit-slider-thumb {
+  width: 11px;
+  height: 11px;
+}
+
+@media (max-height: 850px) {
+  .adjustments-panel {
+    padding-top: 7px;
+    padding-bottom: 8px;
+  }
+
+  .adjustments-panel .histogram {
+    height: 44px;
+    margin-bottom: 5px;
+  }
+
+  .adjustments-panel .slider-stack {
+    gap: 4px;
+    padding-top: 5px;
+  }
+
+  .adjustments-panel .adjustment-group-controls {
+    gap: 5px;
+    padding-top: 5px;
+    padding-bottom: 6px;
+  }
+}
