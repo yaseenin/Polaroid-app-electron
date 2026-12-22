@@ -194,18 +194,20 @@ function simplifyLoop(points: Point[]): Point[] {
   return result
 }
 
-function extractAlphaContours(canvas: HTMLCanvasElement): Point[][] {
+function extractAlphaContours(canvas: HTMLCanvasElement, threshold = 16, thresholdMode: 'alpha' | 'brightness' = 'alpha'): Point[][] {
   const context = canvas.getContext('2d', { willReadFrequently: true })
   if (!context) throw new Error('Canvas is unavailable for contour detection.')
   const { data, width, height } = context.getImageData(0, 0, canvas.width, canvas.height)
-  const threshold = 16
-  // Marching squares interpolates the alpha boundary between pixel centres,
-  // avoiding the one-pixel staircase produced by tracing binary pixel edges.
-  const alphaAt = (x: number, y: number) => (
-    x < 0 || y < 0 || x >= width || y >= height
-      ? 0
-      : data[(y * width + x) * 4 + 3]
-  )
+  // Alpha mode follows transparency. Brightness mode follows dark artwork on a light background.
+  // Both retain anti-aliased edge values so marching squares can interpolate the boundary.
+  const sampleAt = (x: number, y: number) => {
+    if (x < 0 || y < 0 || x >= width || y >= height) return 0
+    const index = (y * width + x) * 4
+    const alpha = data[index + 3]
+    if (thresholdMode === 'alpha') return alpha
+    const luminance = data[index] * 0.2126 + data[index + 1] * 0.7152 + data[index + 2] * 0.0722
+    return alpha * (255 - luminance) / 255
+  }
   type Segment = { a: Point; b: Point; used: boolean }
   const segments: Segment[] = []
   const pointKey = (point: Point) => point.x.toFixed(4) + ',' + point.y.toFixed(4)
@@ -220,10 +222,10 @@ function extractAlphaContours(canvas: HTMLCanvasElement): Point[][] {
   for (let y = -1; y < height; y += 1) {
     for (let x = -1; x < width; x += 1) {
       const values = [
-        alphaAt(x, y),
-        alphaAt(x + 1, y),
-        alphaAt(x + 1, y + 1),
-        alphaAt(x, y + 1),
+        sampleAt(x, y),
+        sampleAt(x + 1, y),
+        sampleAt(x + 1, y + 1),
+        sampleAt(x, y + 1),
       ]
       const high = values.map(value => value >= threshold)
       const code = (high[0] ? 1 : 0) | (high[1] ? 2 : 0) | (high[2] ? 4 : 0) | (high[3] ? 8 : 0)
@@ -533,6 +535,9 @@ export function SkycutCameraCut({ onClose }: { onClose: () => void }) {
   const [scaleY, setScaleY] = useState('100')
   const [offsetX, setOffsetX] = useState('0')
   const [offsetY, setOffsetY] = useState('0')
+  const [tracingEngine, setTracingEngine] = useState<'current' | 'advanced'>('current')
+  const [tracingMode, setTracingMode] = useState<'alpha' | 'brightness'>('alpha')
+  const [tracingThreshold, setTracingThreshold] = useState(16)
   const [contours, setContours] = useState<Point[][]>([])
   const [contourError, setContourError] = useState('')
   const [status, setStatus] = useState('Import an image to begin.')
@@ -825,14 +830,16 @@ export function SkycutCameraCut({ onClose }: { onClose: () => void }) {
     setContours([])
     setContourError('')
     loadCanvas().then(canvas => {
-      const detected = extractAlphaContours(canvas)
+      const detected = tracingEngine === 'current'
+        ? extractAlphaContours(canvas)
+        : extractAlphaContours(canvas, tracingThreshold, tracingMode)
       if (!detected.length) throw new Error('No visible artwork pixels were found.')
       if (!cancelled) setContours(detected)
     }).catch(error => {
       if (!cancelled) setContourError(error instanceof Error ? error.message : String(error))
     })
     return () => { cancelled = true }
-  }, [imageUrl, loadCanvas, valid])
+  }, [imageUrl, loadCanvas, valid, tracingEngine, tracingMode, tracingThreshold])
 
   useEffect(() => {
     let cancelled = false
@@ -1162,6 +1169,15 @@ export function SkycutCameraCut({ onClose }: { onClose: () => void }) {
           </div>
           <label>Paper<select value={paper} onChange={event => setPaper(event.target.value as PaperKey)}><option value="a4">A4</option><option value="a3">A3</option><option value="4x6">4 × 6 inch</option><option value="12x18">12 × 18 inch</option><option value="13x19">13 × 19 inch</option></select></label>
           <label>Preview mode<select value={previewMode} onChange={event => setPreviewMode(event.target.value as 'print' | 'cut')}><option value="print">Print Preview</option><option value="cut">Cut Preview</option></select></label>
+          <div className="skycut-layer-panel">
+            <strong>Bitmap tracing · experimental</strong>
+            <label>Tracing engine<select value={tracingEngine} onChange={event => setTracingEngine(event.target.value as 'current' | 'advanced')}><option value="current">Current · fixed alpha threshold</option><option value="advanced">Advanced · adjustable bitmap threshold</option></select></label>
+            {tracingEngine === 'advanced' && <>
+              <label>Boundary source<select value={tracingMode} onChange={event => { const mode = event.target.value as 'alpha' | 'brightness'; setTracingMode(mode); setTracingThreshold(mode === 'alpha' ? 16 : 128) }}><option value="alpha">Transparency / alpha</option><option value="brightness">Brightness · dark artwork on light background</option></select></label>
+              <label>Threshold · {tracingThreshold}<input type="range" min="1" max="255" step="1" value={tracingThreshold} onChange={event => setTracingThreshold(Number(event.target.value))} /></label>
+              <small>Advanced mode traces the selected pixel boundary with sub-pixel interpolation, then uses the existing cubic Bézier fitting and PLT point conversion. Brightness mode is intended for dark artwork on a light background.</small>
+            </>}
+          </div>
           <div className="skycut-layer-panel">
             <strong>Skycut C24 registration marks</strong>
             <label><input type="checkbox" checked={registrationMarksEnabled} onChange={event => setRegistrationMarksEnabled(event.target.checked)} /> Enable registration marks on this page</label>
