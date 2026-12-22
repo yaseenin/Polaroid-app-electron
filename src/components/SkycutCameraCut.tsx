@@ -731,6 +731,8 @@ export function SkycutCameraCut({ onClose }: { onClose: () => void }) {
         return placement
       })
       setFile(selected[0])
+      setStickerWidth(nextArtworks[0].widthMm.toFixed(2))
+      setStickerHeight(nextArtworks[0].heightMm.toFixed(2))
       setArtworks(nextArtworks)
       setSourceDataUrl(dataUrls[0])
       setColorRegions([])
