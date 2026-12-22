@@ -29,6 +29,84 @@ type PrintCutPair = { id: number; print: Placement; cut: Placement }
 type CutPath = SkycutPath
 type RegistrationLine = { x1: number; y1: number; x2: number; y2: number }
 
+async function readEmbeddedDpi(file: File): Promise<{ x: number; y: number }> {
+  const buffer = await file.arrayBuffer()
+  const view = new DataView(buffer)
+  const fallback = { x: 300, y: 300 }
+  const readTiff = (start: number, length: number): { x: number; y: number } | null => {
+    if (start < 0 || start + 8 > buffer.byteLength || length < 8) return null
+    const little = view.getUint16(start, false) === 0x4949
+    if (!little && view.getUint16(start, false) !== 0x4d4d) return null
+    const u16 = (offset: number) => view.getUint16(offset, little)
+    const u32 = (offset: number) => view.getUint32(offset, little)
+    if (u16(start + 2) !== 42) return null
+    const ifd = start + u32(start + 4)
+    if (ifd + 2 > start + length) return null
+    const count = u16(ifd)
+    let x: number | null = null
+    let y: number | null = null
+    let unit = 2
+    for (let index = 0; index < count; index += 1) {
+      const entry = ifd + 2 + index * 12
+      if (entry + 12 > start + length) break
+      const tag = u16(entry)
+      const type = u16(entry + 2)
+      const values = u32(entry + 4)
+      const valueOffset = values === 1 ? entry + 8 : start + u32(entry + 8)
+      if (tag === 0x0128) unit = u16(entry + 8)
+      if ((tag === 0x011a || tag === 0x011b) && type === 5 && valueOffset + 8 <= start + length) {
+        const numerator = u32(valueOffset)
+        const denominator = u32(valueOffset + 4)
+        if (denominator) { if (tag === 0x011a) x = numerator / denominator; else y = numerator / denominator }
+      }
+    }
+    if (x && y) return unit === 3 ? { x: x * 2.54, y: y * 2.54 } : { x, y }
+    return null
+  }
+  if (file.type === 'image/png' && view.getUint32(0, false) === 0x89504e47) {
+    for (let offset = 8; offset + 12 <= buffer.byteLength;) {
+      const size = view.getUint32(offset, false)
+      const type = view.getUint32(offset + 4, false)
+      if (type === 0x70485973 && size >= 9 && offset + 8 + size <= buffer.byteLength) {
+        const unit = view.getUint8(offset + 16)
+        if (unit === 1) return { x: view.getUint32(offset + 8, false) * 0.0254, y: view.getUint32(offset + 12, false) * 0.0254 }
+        break
+      }
+      offset += size + 12
+    }
+  }
+  if (file.type === 'image/jpeg' && view.getUint16(0, false) === 0xffd8) {
+    for (let offset = 2; offset + 4 <= buffer.byteLength;) {
+      if (view.getUint8(offset) !== 0xff) break
+      const marker = view.getUint8(offset + 1)
+      const size = view.getUint16(offset + 2, false)
+      if (size < 2 || offset + 2 + size > buffer.byteLength) break
+      const data = offset + 4
+      if (marker === 0xe0 && size >= 14 && view.getUint32(data, false) === 0x4a464946) {
+        const units = view.getUint8(data + 7)
+        const dx = view.getUint16(data + 8, false)
+        const dy = view.getUint16(data + 10, false)
+        if (dx && dy && units) return units === 2 ? { x: dx * 2.54, y: dy * 2.54 } : { x: dx, y: dy }
+      }
+      if (marker === 0xe1 && size >= 10 && view.getUint32(data, false) === 0x45786966 && view.getUint16(data + 4, false) === 0) {
+        const dpi = readTiff(data + 6, size - 8)
+        if (dpi) return dpi
+      }
+      offset += size + 2
+    }
+  }
+  if (file.type === 'image/webp' && view.getUint32(0, false) === 0x52494646) {
+    for (let offset = 12; offset + 8 <= buffer.byteLength;) {
+      const type = view.getUint32(offset, false)
+      const size = view.getUint32(offset + 4, true)
+      const data = offset + 8
+      if (type === 0x45584946) { const dpi = readTiff(data, size); if (dpi) return dpi }
+      offset = data + size + (size & 1)
+    }
+  }
+  return fallback
+}
+
 function getRegistrationBounds(
   sheetW: number,
   sheetH: number,
@@ -388,7 +466,7 @@ export function SkycutCameraCut({ onClose }: { onClose: () => void }) {
   const [file, setFile] = useState<File | null>(null)
   const [imageUrl, setImageUrl] = useState('')
   const [sourceDataUrl, setSourceDataUrl] = useState('')
-  const [artworks, setArtworks] = useState<Array<{ id: number; name: string; dataUrl: string }>>([])
+  const [artworks, setArtworks] = useState<Array<{ id: number; name: string; dataUrl: string; pixelWidth?: number; pixelHeight?: number; dpiX?: number; dpiY?: number; widthMm?: number; heightMm?: number }>>([])
   const multiArtworkMode = artworks.length > 1
   const [layoutMode, setLayoutMode] = useState<'single' | 'array' | 'custom'>('single')
   const [arrayRows, setArrayRows] = useState('1')
@@ -634,10 +712,24 @@ export function SkycutCameraCut({ onClose }: { onClose: () => void }) {
     if (!selected.length) return
     try {
       const dataUrls = await Promise.all(selected.map(fileToDataUrl))
+      const nextArtworks = await Promise.all(dataUrls.map(async (dataUrl, index) => {
+        const image = new Image()
+        image.src = dataUrl
+        await image.decode()
+        const dpi = await readEmbeddedDpi(selected[index])
+        return { id: index + 1, name: selected[index].name, dataUrl, pixelWidth: image.naturalWidth, pixelHeight: image.naturalHeight, dpiX: dpi.x, dpiY: dpi.y, widthMm: image.naturalWidth / dpi.x * 25.4, heightMm: image.naturalHeight / dpi.y * 25.4 }
+      }))
       if (imageUrl) URL.revokeObjectURL(imageUrl)
-      const nextArtworks = dataUrls.map((dataUrl, index) => ({ id: index + 1, name: selected[index].name, dataUrl }))
-      const cols = Math.max(1, Math.floor((dimensions.width - mLeft - mRight) / (w + g)))
-      const nextPlacements = nextArtworks.map((artwork, index) => ({ id: artwork.id, artworkId: artwork.id, x: mLeft + (index % cols) * (w + g), y: mTop + Math.floor(index / cols) * (h + g), width: w, height: h, rotationDeg: 0 }))
+      let cursorX = mLeft
+      let cursorY = mTop
+      let rowHeight = 0
+      const nextPlacements = nextArtworks.map(artwork => {
+        if (cursorX > mLeft && cursorX + artwork.widthMm > dimensions.width - mRight) { cursorX = mLeft; cursorY += rowHeight + g; rowHeight = 0 }
+        const placement = { id: artwork.id, artworkId: artwork.id, x: cursorX, y: cursorY, width: artwork.widthMm, height: artwork.heightMm, rotationDeg: 0 }
+        cursorX += artwork.widthMm + g
+        rowHeight = Math.max(rowHeight, artwork.heightMm)
+        return placement
+      })
       setFile(selected[0])
       setArtworks(nextArtworks)
       setSourceDataUrl(dataUrls[0])
@@ -855,7 +947,7 @@ export function SkycutCameraCut({ onClose }: { onClose: () => void }) {
     const result = await getBridge()?.openSkycutProject?.()
     if (!result || result.canceled) return
     if (result.error) { setStatus(result.error); return }
-    const project = result.project as { app?: string; fileName?: string; sourceDataUrl?: string; artworks?: Array<{ id: number; name: string; dataUrl: string }>; settings?: Record<string, unknown> } | undefined
+    const project = result.project as { app?: string; fileName?: string; sourceDataUrl?: string; artworks?: Array<{ id: number; name: string; dataUrl: string; pixelWidth?: number; pixelHeight?: number; dpiX?: number; dpiY?: number; widthMm?: number; heightMm?: number }>; settings?: Record<string, unknown> } | undefined
     if (!project || project.app !== 'SkycutCameraCut' || !project.sourceDataUrl || !project.settings) { setStatus('This file is not a valid Skycut Camera Cut project.'); return }
     const settings = project.settings
     const setString = (key: string, setter: (value: string) => void) => { if (typeof settings[key] === 'string') setter(settings[key] as string) }
