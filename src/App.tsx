@@ -2457,7 +2457,7 @@ function App() {
                   disabled={!activePhoto || !adjustmentClipboard}
                   title={adjustmentClipboard ? 'Paste settings only (preserve current crop)' : 'Copy adjustments first'}
                 >
-                  <span className="clipboard-icon">📥</span> Paste (No Crop)
+                  <span className="clipboard-icon">📥</span> Paste
                 </button>
                 <button
                   type="button"
@@ -2472,7 +2472,7 @@ function App() {
                         : 'Copied adjustments have no crop'
                   }
                 >
-                  <span className="clipboard-icon">✂️</span> Paste (With Crop)
+                  <span className="clipboard-icon">✂️</span> Paste + Crop
                 </button>
               </div>
             </div>
