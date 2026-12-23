@@ -312,3 +312,43 @@
 .skycut-offset-indicator.outward { border-color: #347b58; color: #8bd5a8; }
 .skycut-offset-indicator.inward { border-color: #98623a; color: #f0bd83; }
 .skycut-offset-indicator.neutral { color: #a5afb6; }
+
+
+/* Sheet zoom controls */
+.skycut-preview-area {
+  justify-content: flex-start;
+  min-width: 0;
+}
+.skycut-zoom-controls {
+  position: sticky;
+  top: 0;
+  z-index: 10;
+  display: flex;
+  flex: 0 0 auto;
+  align-items: center;
+  justify-content: center;
+  gap: 9px;
+  width: min(100%, 520px);
+  padding: 7px 10px;
+  border: 1px solid #343c42;
+  border-radius: 8px;
+  background: #191e22;
+}
+.skycut-zoom-controls button {
+  min-width: 34px;
+  padding: 5px 9px;
+}
+.skycut-zoom-controls button:disabled {
+  opacity: .4;
+  cursor: not-allowed;
+}
+.skycut-zoom-controls input[type="range"] {
+  width: min(220px, 38vw);
+  accent-color: #38a8f5;
+}
+.skycut-zoom-controls span {
+  min-width: 46px;
+  color: #edf1f3;
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+}
