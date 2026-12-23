@@ -184,7 +184,8 @@ function fitBezierSegment(
   }
   if (maximumError <= toleranceSquared) return [curve]
 
-  if (depth >= 12 || splitIndex <= 0 || splitIndex >= points.length - 1) {
+  if (depth >= 12) return [curve]
+  if (splitIndex <= 0 || splitIndex >= points.length - 1) {
     return points.slice(1).map((point, index) => lineBezier(points[index], point))
   }
 
@@ -225,12 +226,31 @@ function flattenBezier(curve: CubicBezier, tolerance: number, output: Point[], d
   flattenBezier(right, tolerance, output, depth + 1)
 }
 
+function smoothContourSegment(points: Point[]): Point[] {
+  if (points.length < 7) return points
+  let smoothed = points
+  for (let pass = 0; pass < 2; pass += 1) {
+    smoothed = smoothed.map((point, index) => {
+      if (index < 2 || index >= smoothed.length - 2) return point
+      const beforeTwo = smoothed[index - 2]
+      const before = smoothed[index - 1]
+      const after = smoothed[index + 1]
+      const afterTwo = smoothed[index + 2]
+      return {
+        x: (beforeTwo.x + 4 * before.x + 6 * point.x + 4 * after.x + afterTwo.x) / 16,
+        y: (beforeTwo.y + 4 * before.y + 6 * point.y + 4 * after.y + afterTwo.y) / 16,
+      }
+    })
+  }
+  return smoothed
+}
+
 function getCornerAnchors(points: Point[]): number[] {
   const count = points.length
   // Use a wider neighbourhood so small raster-edge fluctuations are not
   // mistaken for real corners. Only sustained, pronounced turns become anchors.
   const window = Math.max(4, Math.min(10, Math.floor(count / 40) || 4))
-  const threshold = 0.95
+  const threshold = 1.25
   const candidates: Array<{ index: number; angle: number }> = []
 
   for (let index = 0; index < count; index += 1) {
@@ -297,8 +317,9 @@ export function fitClosedCutContour(points: Point[]): Point[] {
   for (let segmentIndex = 0; segmentIndex < anchors.length; segmentIndex += 1) {
     const startIndex = anchors[segmentIndex]
     const endIndex = anchors[(segmentIndex + 1) % anchors.length]
-    const segment = collectClosedSegment(points, startIndex, endIndex)
-    if (segment.length < 2) continue
+    const rawSegment = collectClosedSegment(points, startIndex, endIndex)
+    if (rawSegment.length < 2) continue
+    const segment = smoothContourSegment(rawSegment)
 
     // Estimate tangents from a short run of contour points instead of a
     // single pixel-to-pixel edge; this rounds curves without crossing corners.
