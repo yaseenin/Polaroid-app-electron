@@ -1181,7 +1181,24 @@ export function SkycutCameraCut({ onClose }: { onClose: () => void }) {
               <label>Gap between copies (mm)<input type="number" min="0" step="0.5" value={gap} onChange={event => setGap(event.target.value)} /></label>
             </div>
             <label className="skycut-margin-link"><input type="checkbox" checked={linkedMargins} onChange={event => { const enabled = event.target.checked; setLinkedMargins(enabled); if (enabled) { setMarginRight(marginTop); setMarginBottom(marginTop); setMarginLeft(marginTop) } }} /> Link all four margins</label>
-            {linkedMargins ? <label className="skycut-margin-master">All margins (mm)<input type="number" min="0" step="0.5" value={marginTop} onChange={event => { setMarginTop(event.target.value); setMarginRight(event.target.value); setMarginBottom(event.target.value); setMarginLeft(event.target.value) }} /></label> : <div className="skycut-fields"><label>Top (mm)<input type="number" min="0" step="0.5" value={marginTop} onChange={event => setMarginTop(event.target.value)} /></label><label>Right (mm)<input type="number" min="0" step="0.5" value={marginRight} onChange={event => setMarginRight(event.target.value)} /></label><label>Bottom (mm)<input type="number" min="0" step="0.5" value={marginBottom} onChange={event => setMarginBottom(event.target.value)} /></label><label>Left (mm)<input type="number" min="0" step="0.5" value={marginLeft} onChange={event => setMarginLeft(event.target.value)} /></div>}
+            {linkedMargins ? (
+              <label className="skycut-margin-master">
+                All margins (mm)
+                <input type="number" min="0" step="0.5" value={marginTop} onChange={event => {
+                  setMarginTop(event.target.value)
+                  setMarginRight(event.target.value)
+                  setMarginBottom(event.target.value)
+                  setMarginLeft(event.target.value)
+                }} />
+              </label>
+            ) : (
+              <div className="skycut-fields">
+                <label>Top (mm)<input type="number" min="0" step="0.5" value={marginTop} onChange={event => setMarginTop(event.target.value)} /></label>
+                <label>Right (mm)<input type="number" min="0" step="0.5" value={marginRight} onChange={event => setMarginRight(event.target.value)} /></label>
+                <label>Bottom (mm)<input type="number" min="0" step="0.5" value={marginBottom} onChange={event => setMarginBottom(event.target.value)} /></label>
+                <label>Left (mm)<input type="number" min="0" step="0.5" value={marginLeft} onChange={event => setMarginLeft(event.target.value)} /></label>
+              </div>
+            )}
             <small>Artwork dimensions control its physical print size. Margins define the safe layout area on the sheet.</small>
           </div>
           <div className="skycut-layer-panel">
