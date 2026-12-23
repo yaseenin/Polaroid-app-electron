@@ -3329,3 +3329,101 @@ input[type='radio'] {
     gap: 6px 8px;
   }
 }
+
+/* Per-photo carousel context menu and print-copy badge. */
+.photo-context-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 80;
+  border: 0;
+  padding: 0;
+  background: transparent;
+  cursor: default;
+}
+
+.photo-context-menu {
+  position: fixed;
+  z-index: 81;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  width: 208px;
+  padding: 8px;
+  border: 1px solid #3b474e;
+  border-radius: 7px;
+  background: #20272c;
+  box-shadow: 0 12px 32px rgb(0 0 0 / 48%);
+  color: #edf1f3;
+}
+
+.photo-context-title {
+  overflow: hidden;
+  padding: 5px 7px 8px;
+  border-bottom: 1px solid #39444a;
+  color: #aeb8be;
+  font-size: 11px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.photo-context-menu > button {
+  min-height: 31px;
+  padding: 6px 8px;
+  border: 1px solid transparent;
+  border-radius: 4px;
+  background: transparent;
+  color: #edf1f3;
+  text-align: left;
+  cursor: pointer;
+}
+
+.photo-context-menu > button:hover {
+  border-color: #3b5667;
+  background: #293943;
+}
+
+.photo-context-menu > button.danger:hover {
+  border-color: #754343;
+  background: #482b2b;
+  color: #ffb8b8;
+}
+
+.photo-context-copies {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  min-height: 36px;
+  padding: 4px 7px;
+  border-top: 1px solid #39444a;
+  border-bottom: 1px solid #39444a;
+  color: #c4cdd2;
+  font-size: 12px;
+}
+
+.photo-context-copies input {
+  width: 64px;
+  height: 27px;
+  padding: 3px 6px;
+  border: 1px solid #46545d;
+  border-radius: 4px;
+  background: #151b1f;
+  color: #edf1f3;
+  text-align: center;
+}
+
+.thumb-copy-count {
+  position: absolute;
+  top: 4px;
+  left: 4px;
+  z-index: 2;
+  padding: 2px 5px;
+  border: 1px solid rgb(255 255 255 / 22%);
+  border-radius: 4px;
+  background: #176b9d;
+  color: #fff;
+  font-size: 10px;
+  font-weight: 700;
+  line-height: 1.2;
+  pointer-events: none;
+}
