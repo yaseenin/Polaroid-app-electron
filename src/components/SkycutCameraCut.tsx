@@ -291,8 +291,22 @@ function extractAlphaContours(canvas: HTMLCanvasElement, threshold = 16, thresho
     let guard = 0
     while (!closed && guard <= segments.length) {
       loop.push(currentPoint)
-      const nextIndex = (outgoing.get(currentKey) || []).find(index => !segments[index].used)
-      if (nextIndex === undefined) break
+      const candidates = (outgoing.get(currentKey) || []).filter(index => !segments[index].used)
+      if (!candidates.length) break
+      // At a contour junction, continue along the smoothest boundary instead
+      // of taking the first segment in insertion order. This prevents separate
+      // bitmap boundaries from being stitched together by a diagonal bridge.
+      const incoming = { x: currentPoint.x - loop[loop.length - 1].x, y: currentPoint.y - loop[loop.length - 1].y }
+      const incomingLength = Math.hypot(incoming.x, incoming.y) || 1
+      const nextIndex = candidates.reduce((best, candidate) => {
+        const segment = segments[candidate]
+        const endpoint = pointKey(segment.a) === currentKey ? segment.b : segment.a
+        const outgoingVector = { x: endpoint.x - currentPoint.x, y: endpoint.y - currentPoint.y }
+        const outgoingLength = Math.hypot(outgoingVector.x, outgoingVector.y) || 1
+        const continuity = (incoming.x * outgoingVector.x + incoming.y * outgoingVector.y) / (incomingLength * outgoingLength)
+        if (best === null || continuity > best.continuity) return { index: candidate, continuity }
+        return best
+      }, null as { index: number; continuity: number } | null)!.index
       const next = segments[nextIndex]
       next.used = true
       currentPoint = pointKey(next.a) === currentKey ? next.b : next.a
