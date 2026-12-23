@@ -9,6 +9,7 @@ export type Photo = {
   thumbnailUrl?: string
   width?: number
   height?: number
+  copies?: number
 }
 
 export type NativeImagePickerResult = {
@@ -67,6 +68,7 @@ export type SavedProject = {
     name: string
     path: string
     receivedAt?: number
+    copies?: number
     cropApplied: CropApplied | null
     /** Per-photo settings. Older project files only have the top-level `settings`. */
     settings?: AdjustmentSettings
