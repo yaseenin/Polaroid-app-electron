@@ -83,6 +83,7 @@ export function useProject(params: Params) {
             name: photo.name,
             path: photo.path,
             ...(photo.receivedAt !== undefined ? { receivedAt: photo.receivedAt } : {}),
+            ...(photo.copies !== undefined ? { copies: photo.copies } : {}),
             ...(shouldEmbed ? { dataUrl: await photoToDataUrl(photo) } : {}),
             cropApplied: snapshot.cropAppliedByPhoto[photo.id] ?? null,
             settings: snapshot.settingsByPhoto[photo.id] ?? NEUTRAL_SETTINGS,
@@ -131,6 +132,7 @@ export function useProject(params: Params) {
           name: saved.name,
           path,
           url,
+          ...(typeof saved.copies === 'number' && Number.isFinite(saved.copies) ? { copies: Math.max(1, Math.min(99, Math.floor(saved.copies))) } : {}),
           ...(typeof saved.receivedAt === 'number' && Number.isFinite(saved.receivedAt)
             ? { receivedAt: saved.receivedAt }
             : {}),
