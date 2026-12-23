@@ -226,31 +226,12 @@ function flattenBezier(curve: CubicBezier, tolerance: number, output: Point[], d
   flattenBezier(right, tolerance, output, depth + 1)
 }
 
-function smoothContourSegment(points: Point[]): Point[] {
-  if (points.length < 7) return points
-  let smoothed = points
-  for (let pass = 0; pass < 2; pass += 1) {
-    smoothed = smoothed.map((point, index) => {
-      if (index < 2 || index >= smoothed.length - 2) return point
-      const beforeTwo = smoothed[index - 2]
-      const before = smoothed[index - 1]
-      const after = smoothed[index + 1]
-      const afterTwo = smoothed[index + 2]
-      return {
-        x: (beforeTwo.x + 4 * before.x + 6 * point.x + 4 * after.x + afterTwo.x) / 16,
-        y: (beforeTwo.y + 4 * before.y + 6 * point.y + 4 * after.y + afterTwo.y) / 16,
-      }
-    })
-  }
-  return smoothed
-}
-
 function getCornerAnchors(points: Point[]): number[] {
   const count = points.length
   // Use a wider neighbourhood so small raster-edge fluctuations are not
   // mistaken for real corners. Only sustained, pronounced turns become anchors.
   const window = Math.max(4, Math.min(10, Math.floor(count / 40) || 4))
-  const threshold = 1.25
+  const threshold = 1.45
   const candidates: Array<{ index: number; angle: number }> = []
 
   for (let index = 0; index < count; index += 1) {
@@ -319,16 +300,16 @@ export function fitClosedCutContour(points: Point[]): Point[] {
     const endIndex = anchors[(segmentIndex + 1) % anchors.length]
     const rawSegment = collectClosedSegment(points, startIndex, endIndex)
     if (rawSegment.length < 2) continue
-    const segment = smoothContourSegment(rawSegment)
+    const segment = rawSegment
 
     // Estimate tangents from a short run of contour points instead of a
     // single pixel-to-pixel edge; this rounds curves without crossing corners.
     const tangentSpan = Math.min(4, Math.max(2, Math.floor(segment.length / 8)))
     const startTangent = normalize(subtract(segment[tangentSpan], segment[0]))
     const endTangent = normalize(subtract(segment[segment.length - 1 - tangentSpan], segment[segment.length - 1]))
-    const curves = fitBezierSegment(segment, startTangent, endTangent, 0.24 * 0.24)
+    const curves = fitBezierSegment(segment, startTangent, endTangent, 0.10 * 0.10)
     const flattened: Point[] = []
-    curves.forEach(curve => flattenBezier(curve, 0.08, flattened))
+    curves.forEach(curve => flattenBezier(curve, 0.04, flattened))
 
     const isFinalSegment = segmentIndex === anchors.length - 1
     for (let index = 0; index < flattened.length; index += 1) {
