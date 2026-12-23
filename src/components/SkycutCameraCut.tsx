@@ -509,6 +509,7 @@ export function SkycutCameraCut({ onClose }: { onClose: () => void }) {
   const [tileOverlap, setTileOverlap] = useState('5')
   const [selectedTile, setSelectedTile] = useState('1')
   const [previewMode, setPreviewMode] = useState<'print' | 'cut'>('print')
+  const [sheetZoom, setSheetZoom] = useState(100)
   const [showArtwork, setShowArtwork] = useState(true)
   const [showOutline, setShowOutline] = useState(true)
   const [showRegistrationMarks, setShowRegistrationMarks] = useState(true)
@@ -673,7 +674,8 @@ export function SkycutCameraCut({ onClose }: { onClose: () => void }) {
       ? buildRegistrationMarks(dimensions.width, dimensions.height, registrationPlacements, registrationMarkReference, markSize, markOffset)
       : []
   }, [dimensions, registrationPlacements, registrationMarkReference, markSize, markThickness, markOffset, valid])
-  const previewScale = Math.min(420 / dimensions.width, 520 / dimensions.height)
+  const fitPreviewScale = Math.min(420 / dimensions.width, 520 / dimensions.height)
+  const previewScale = fitPreviewScale * sheetZoom / 100
   const sheetStyle = { width: dimensions.width * previewScale, height: dimensions.height * previewScale }
   const playbackSegments = useMemo(() => {
     const paths = activeCutPaths.map(path => ({ path, color: path.operation === 'die' ? '#2563eb' : path.operation === 'weeding' ? '#16a34a' : '#ff2020' }))
@@ -1292,6 +1294,13 @@ export function SkycutCameraCut({ onClose }: { onClose: () => void }) {
           <p className="skycut-warning">Alpha-transparent artwork is cut around its visible pixels, including enclosed transparent areas. Opaque JPGs produce a rectangular outline. Positive contour offset expands the path; negative offset insets it. X/Y scale is applied around each sticker centre, and X/Y offsets shift the cut only. Print PDF contains artwork and four inward-facing L registration marks. The C24 manual specifies four corner marks, 15 mm default size, 1 mm thickness and a 0.75 mm minimum; the default 40 mm A4 layout uses 15 mm marks, 1 mm thickness, a 5 mm offset and 20 mm sheet margins; this preserves 24 stickers and places the marks 15 mm from the paper edge. Mark size and offset remain adjustable. Design-reference marks follow the actual enabled cut-path bounds; mark size and offset are independent settings. Page-bound marks use the paper dimensions; the app does not yet read a printer driver's printable-area bounds. Cut Preview displays independent Kiss Cut and Die Cut paths. PLT uses the SCAL command structure (TB25, CT1, PA, P0, U/D, @) and 1041 units/inch, matching the newer A4 reference header (8607 × 12172) and the SCUT6 mat_f value; the older v2 PLT reference uses 600 units/inch. PLT coordinates use the SCAL top-left origin, matching the print PDF and preview. Both enabled cut layers are combined into one single-tool PLT; enable only one layer to export it separately, and the filename identifies Kiss or Die. Separate blade-force/depth commands are not encoded. Camera recognition and physical cutting still require a controlled C24 test.</p>
         </aside>
         <section className="skycut-preview-area">
+          <div className="skycut-zoom-controls">
+            <button type="button" aria-label="Zoom out" disabled={sheetZoom <= 25} onClick={() => setSheetZoom(current => Math.max(25, current - 25))}>−</button>
+            <input aria-label="Sheet zoom" type="range" min="25" max="400" step="25" value={sheetZoom} onChange={event => setSheetZoom(Number(event.target.value))} />
+            <button type="button" aria-label="Zoom in" disabled={sheetZoom >= 400} onClick={() => setSheetZoom(current => Math.min(400, current + 25))}>+</button>
+            <span>{sheetZoom}%</span>
+            <button type="button" onClick={() => setSheetZoom(100)}>Fit</button>
+          </div>
           <div className="skycut-sheet" style={sheetStyle} onPointerMove={handlePlacementPointerMove} onPointerUp={handlePlacementPointerUp} onPointerCancel={handlePlacementPointerUp}>
             <div className="skycut-margin-guide" style={{ left: `${mLeft / dimensions.width * 100}%`, top: `${mTop / dimensions.height * 100}%`, width: `${(dimensions.width - mLeft - mRight) / dimensions.width * 100}%`, height: `${(dimensions.height - mTop - mBottom) / dimensions.height * 100}%` }} />
             {tilingEnabled && activeTile && <div className="skycut-tile-guide" style={{ left: `${activeTile.left / dimensions.width * 100}%`, top: `${activeTile.top / dimensions.height * 100}%`, width: `${activeTile.width / dimensions.width * 100}%`, height: `${activeTile.height / dimensions.height * 100}%` }}><span>Tile {activeTile.index}</span></div>}
