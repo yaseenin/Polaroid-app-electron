@@ -334,6 +334,7 @@ function App() {
   const [histogram, setHistogram] = useState(EMPTY_HISTOGRAM)
   const [whiteBalancePicking, setWhiteBalancePicking] = useState(false)
   const [cropContextMenu, setCropContextMenu] = useState<{ x: number; y: number } | null>(null)
+  const [photoContextMenu, setPhotoContextMenu] = useState<{ x: number; y: number; photoId: number } | null>(null)
   const [customAspectWidth, setCustomAspectWidth] = useState('4')
   const [customAspectHeight, setCustomAspectHeight] = useState('3')
   const parsedCustomAspectWidth = Number(customAspectWidth)
@@ -367,6 +368,7 @@ function App() {
 
   /* ---- Derived values ---- */
   const activePhoto: Photo | undefined = selectedPhotoIndex >= 0 ? photos[selectedPhotoIndex] : undefined
+  const printPhotos = photos.flatMap((photo) => Array.from({ length: Math.max(1, Math.min(99, Math.floor(Number(photo.copies) || 1))) }, () => photo))
   const activeSettings = activePhoto ? settingsByPhoto[activePhoto.id] ?? NEUTRAL_SETTINGS : NEUTRAL_SETTINGS
 
   const nextPhotoId = () => nextPhotoIdRef.current++
@@ -1578,7 +1580,7 @@ function App() {
   ): Promise<HTMLCanvasElement[]> => {
     const cards: HTMLCanvasElement[] = []
     try {
-      for (const photo of photos.slice(startIndex, startIndex + pageCapacity)) {
+      for (const photo of printPhotos.slice(startIndex, startIndex + pageCapacity)) {
         cards.push(await buildCard(photo, photoW, photoH, { preview: false }))
       }
     } catch (error) {
@@ -1589,7 +1591,7 @@ function App() {
   }
 
   const handleExportSheet = async () => {
-    if (photos.length === 0) {
+    if (printPhotos.length === 0) {
       setStatus('Select at least one photo before exporting.')
       return
     }
@@ -1602,7 +1604,7 @@ function App() {
       const { photoW, photoH } = PRESETS[preset]
       const layout = buildSheetLayout(PRESETS[preset], 1, paperSize, undefined, exportOrientation, exportJobCard)
       const maxImagesPerPage = layout.cols * layout.rows
-      const minimumPages = Math.ceil(photos.length / maxImagesPerPage)
+      const minimumPages = Math.ceil(printPhotos.length / maxImagesPerPage)
       const pageCount = minimumPages
       const fillToCapacity = true
       // PDF pages use JPEG: embedding is a straight copy (PNG must be decoded) and the file stays far smaller.
@@ -1615,7 +1617,7 @@ function App() {
         for (let pageIndex = 0; pageIndex < pageCount; pageIndex += 1) {
           const { start: startIndex, end: endIndex } = getSheetPhotoRange(
             pageIndex,
-            photos.length,
+            printPhotos.length,
             pageCount,
             maxImagesPerPage,
             fillToCapacity,
@@ -1626,7 +1628,7 @@ function App() {
           try {
             pdfPages.push(...await buildSheetPages(
               pageImages,
-              photos.slice(startIndex, endIndex).map((photo) => photo.receivedAt),
+              printPhotos.slice(startIndex, endIndex).map((photo) => photo.receivedAt),
               preset,
               paperSize,
               { offsetX: exportGridOffsetX, offsetY: exportGridOffsetY },
@@ -1656,7 +1658,7 @@ function App() {
         if (!result.ok) throw new Error(result.error ?? 'Export failed.')
 
         setLastOutputDir(result.filePath ?? null)
-        setStatus(`Exported ${photos.length} image(s) to ${result.filePath ?? 'a printable sheet'}.`)
+        setStatus(`Exported ${printPhotos.length} image(s) to ${result.filePath ?? 'a printable sheet'}.`)
         return
       }
 
@@ -1664,7 +1666,7 @@ function App() {
       for (let pageIndex = 0; pageIndex < pageCount; pageIndex += 1) {
         const { start: startIndex, end: endIndex } = getSheetPhotoRange(
           pageIndex,
-          photos.length,
+          printPhotos.length,
           pageCount,
           maxImagesPerPage,
           fillToCapacity,
@@ -1686,7 +1688,7 @@ function App() {
             processedAt,
             exportFillOrder,
             exportJobCard,
-            photos.slice(startIndex, endIndex).map((photo) => photo.receivedAt),
+            printPhotos.slice(startIndex, endIndex).map((photo) => photo.receivedAt),
             customerPhoneNumber,
           )
           buffers.push(await canvasToBytes(sheet, mime, 0.95))
@@ -1712,7 +1714,7 @@ function App() {
         if (!result.ok) throw new Error(result.error ?? 'Export failed.')
 
         setLastOutputDir(result.filePath ?? null)
-        setStatus(`Exported ${photos.length} image(s) to ${result.filePath ?? 'a printable sheet'}.`)
+        setStatus(`Exported ${printPhotos.length} image(s) to ${result.filePath ?? 'a printable sheet'}.`)
         return
       }
 
@@ -1736,7 +1738,7 @@ function App() {
   }
 
   const handlePrintSheet = async () => {
-    if (photos.length === 0) {
+    if (printPhotos.length === 0) {
       setStatus('Select at least one photo before printing.')
       return
     }
@@ -1755,14 +1757,14 @@ function App() {
       const { photoW, photoH } = PRESETS[preset]
       const layout = buildSheetLayout(PRESETS[preset], 1, paperSize, undefined, exportOrientation, exportJobCard)
       const maxImagesPerPage = layout.cols * layout.rows
-      const minimumPages = Math.ceil(photos.length / maxImagesPerPage)
+      const minimumPages = Math.ceil(printPhotos.length / maxImagesPerPage)
       const pageCount = minimumPages
       const fillToCapacity = true
       const pages: SheetPagePayload[] = []
       for (let pageIndex = 0; pageIndex < pageCount; pageIndex += 1) {
         const { start: startIndex, end: endIndex } = getSheetPhotoRange(
           pageIndex,
-          photos.length,
+          printPhotos.length,
           pageCount,
           maxImagesPerPage,
           fillToCapacity,
@@ -1773,7 +1775,7 @@ function App() {
         try {
           pages.push(...await buildSheetPages(
             pageImages,
-            photos.slice(startIndex, endIndex).map((photo) => photo.receivedAt),
+            printPhotos.slice(startIndex, endIndex).map((photo) => photo.receivedAt),
             preset,
             paperSize,
             { offsetX: exportGridOffsetX, offsetY: exportGridOffsetY },
@@ -1985,6 +1987,39 @@ function App() {
       setStatus(`Downloaded ${files.length} edited image(s).`)
     } catch (error) {
       setStatus(error instanceof Error ? error.message : 'Unable to export edited images.')
+    }
+  }
+
+  const handleSaveSinglePhoto = async (photo: Photo) => {
+    let processed: HTMLCanvasElement | null = null
+    let cropped: HTMLCanvasElement | null = null
+    try {
+      setStatus(`Preparing edited photo: ${photo.name}…`)
+      const image = await loadImageResource(photo.url)
+      processed = await renderProcessedImageAsync(image, settingsByPhoto[photo.id] ?? NEUTRAL_SETTINGS, { channel: 'export' })
+      cropped = cropAppliedByPhoto[photo.id] ? createCroppedCanvas(processed, cropAppliedByPhoto[photo.id]!) : processed
+      if (cloneStrokesByPhoto[photo.id]?.length) applyCloneStampStrokes(cropped, cloneStrokesByPhoto[photo.id])
+      const dataUrl = cropped.toDataURL('image/png')
+      const baseName = photo.name.replace(/\\.[^.]+$/, '') || 'photo'
+      const fileName = `${baseName}_edited-${formatDateTimeForFilename()}.png`
+      const bridge = getBridge()
+      if (bridge?.exportEditedImages) {
+        const result = await bridge.exportEditedImages({ files: [{ fileName, dataUrl }] })
+        if (result.canceled) return
+        if (!result.ok) throw new Error(result.error ?? 'Unable to save edited photo.')
+        setStatus(`Saved edited photo to ${result.dir ?? 'folder'}`)
+      } else {
+        const anchor = document.createElement('a')
+        anchor.href = dataUrl
+        anchor.download = fileName
+        anchor.click()
+        setStatus(`Downloaded ${fileName}`)
+      }
+    } catch (error) {
+      setStatus(error instanceof Error ? error.message : 'Unable to save edited photo.')
+    } finally {
+      if (cropped) releaseCanvases([cropped])
+      if (processed && processed !== cropped) releaseCanvases([processed])
     }
   }
 
@@ -2367,6 +2402,57 @@ function App() {
               </div>
             ) : null}
 
+            {photoContextMenu ? (
+              <>
+                <button
+                  type="button"
+                  className="photo-context-backdrop"
+                  aria-label="Close photo menu"
+                  onClick={() => setPhotoContextMenu(null)}
+                />
+                <div
+                  className="photo-context-menu"
+                  role="menu"
+                  aria-label="Photo actions"
+                  style={{ left: photoContextMenu.x, top: photoContextMenu.y }}
+                  onClick={(event) => event.stopPropagation()}
+                >
+                  <div className="photo-context-title">{photos.find((photo) => photo.id === photoContextMenu.photoId)?.name ?? 'Photo'}</div>
+                  <button type="button" role="menuitem" onClick={() => {
+                    const index = photos.findIndex((photo) => photo.id === photoContextMenu.photoId)
+                    if (index >= 0) setSelectedPhotoIndex(index)
+                    setPhotoContextMenu(null)
+                    handleToggleCropMode()
+                  }}>Crop</button>
+                  <button type="button" role="menuitem" onClick={() => {
+                    const target = photos.find((photo) => photo.id === photoContextMenu.photoId)
+                    setPhotoContextMenu(null)
+                    if (target) void handleSaveSinglePhoto(target)
+                  }}>Save edited photo…</button>
+                  <label className="photo-context-copies">
+                    <span>Copies to print</span>
+                    <input
+                      type="number"
+                      min="1"
+                      max="99"
+                      step="1"
+                      value={photos.find((photo) => photo.id === photoContextMenu.photoId)?.copies ?? 1}
+                      onChange={(event) => {
+                        const value = Math.max(1, Math.min(99, Math.floor(Number(event.target.value) || 1)))
+                        setPhotos((current) => current.map((photo) => photo.id === photoContextMenu.photoId ? { ...photo, copies: value } : photo))
+                      }}
+                    />
+                  </label>
+                  <button type="button" role="menuitem" className="danger" onClick={() => {
+                    const index = photos.findIndex((photo) => photo.id === photoContextMenu.photoId)
+                    if (index >= 0) setSelectedPhotoIndex(index)
+                    setPhotoContextMenu(null)
+                    handleDeleteSelectedImage()
+                  }}>Delete photo</button>
+                </div>
+              </>
+            ) : null}
+
             <div className="preview-controls">
               <button title="Rotate Left" className="preview-btn" aria-label="Rotate Left" onClick={() => handleRotatePhoto(-90)} disabled={!activePhoto}>↺</button>
               <button title="Rotate Right" className="preview-btn" aria-label="Rotate Right" onClick={() => handleRotatePhoto(90)} disabled={!activePhoto}>↻</button>
@@ -2398,10 +2484,23 @@ function App() {
                       key={photo.id}
                       className={`thumb-card ${selectedPhotoIndex === index ? 'selected' : ''}`}
                       type="button"
-                      title={`Select ${photo.name}${isAdjusted ? ' (adjusted)' : ''}`}
+                      title={`Select ${photo.name}${isAdjusted ? ' (adjusted)' : ''} · Right-click for photo actions`}
                       onClick={() => selectPhoto(index)}
+                      onContextMenu={(event) => {
+                        event.preventDefault()
+                        event.stopPropagation()
+                        setSelectedPhotoIndex(index)
+                        const menuWidth = 208
+                        const menuHeight = 250
+                        setPhotoContextMenu({
+                          photoId: photo.id,
+                          x: Math.max(8, Math.min(event.clientX, window.innerWidth - menuWidth - 8)),
+                          y: Math.max(8, Math.min(event.clientY, window.innerHeight - menuHeight - 8)),
+                        })
+                      }}
                     >
                       <img src={photo.thumbnailUrl ?? photo.url} alt={photo.name} loading="lazy" />
+                      {photo.copies && photo.copies > 1 ? <span className="thumb-copy-count">{photo.copies}×</span> : null}
                       {isAdjusted && <span className="thumb-adjusted-indicator" aria-hidden="true" />}
                     </button>
                   )
@@ -2595,7 +2694,7 @@ function App() {
 
       {showExportDialog ? (
         <ExportDialog
-          photos={photos}
+          photos={printPhotos}
           preset={preset}
           onPresetChange={setPreset}
           paperSize={paperSize}
