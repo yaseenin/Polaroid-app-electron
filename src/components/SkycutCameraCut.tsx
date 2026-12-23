@@ -290,13 +290,14 @@ function extractAlphaContours(canvas: HTMLCanvasElement, threshold = 16, thresho
     let closed = currentKey === pointKey(startPoint)
     let guard = 0
     while (!closed && guard <= segments.length) {
+      const previousPoint = loop[loop.length - 1]
       loop.push(currentPoint)
       const candidates = (outgoing.get(currentKey) || []).filter(index => !segments[index].used)
       if (!candidates.length) break
       // At a contour junction, continue along the smoothest boundary instead
       // of taking the first segment in insertion order. This prevents separate
       // bitmap boundaries from being stitched together by a diagonal bridge.
-      const incoming = { x: currentPoint.x - loop[loop.length - 1].x, y: currentPoint.y - loop[loop.length - 1].y }
+      const incoming = { x: currentPoint.x - previousPoint.x, y: currentPoint.y - previousPoint.y }
       const incomingLength = Math.hypot(incoming.x, incoming.y) || 1
       const nextIndex = candidates.reduce((best, candidate) => {
         const segment = segments[candidate]
@@ -417,7 +418,7 @@ function buildCutPaths(contours: Point[][], pairs: PrintCutPair[], offsetMm: num
     const placement = pair.cut
     for (const contour of contours) {
       const localMm = contour.map(point => ({ x: point.x / sourceWidthPx * placement.width, y: point.y / sourceHeightPx * placement.height }))
-      const cleaned = simplifyClosedCutContour(localMm)
+      const cleaned = simplifyClosedCutContour(localMm, 0.06)
       const adjusted = offsetPolygon(cleaned, offsetMm)
       const angle = (placement.rotationDeg || 0) * Math.PI / 180
       const cos = Math.cos(angle)
