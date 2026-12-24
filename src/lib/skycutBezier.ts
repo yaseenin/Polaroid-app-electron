@@ -287,14 +287,15 @@ function collectClosedSegment(points: Point[], start: number, end: number): Poin
  * them to the straight-line PLT commands used by the supplied SCAL/SkyCut files.
  * Coordinates are millimetres. Corners are kept as segment boundaries.
  */
-export function fitClosedCutContour(points: Point[]): Point[] {
-  if (points.length < 8) return points
+export function fitClosedCutContourWithStats(points: Point[]): { points: Point[]; curveCount: number } {
+  if (points.length < 8) return { points, curveCount: 0 }
 
   const corners = getCornerAnchors(points)
   const anchors = corners.length >= 2 ? corners : getQuarterAnchors(points)
-  if (anchors.length < 2) return points
+  if (anchors.length < 2) return { points, curveCount: 0 }
 
   const fittedPoints: Point[] = [points[anchors[0]]]
+  let curveCount = 0
   for (let segmentIndex = 0; segmentIndex < anchors.length; segmentIndex += 1) {
     const startIndex = anchors[segmentIndex]
     const endIndex = anchors[(segmentIndex + 1) % anchors.length]
@@ -308,6 +309,7 @@ export function fitClosedCutContour(points: Point[]): Point[] {
     const startTangent = normalize(subtract(segment[tangentSpan], segment[0]))
     const endTangent = normalize(subtract(segment[segment.length - 1 - tangentSpan], segment[segment.length - 1]))
     const curves = fitBezierSegment(segment, startTangent, endTangent, 0.10 * 0.10)
+    curveCount += curves.length
     const flattened: Point[] = []
     curves.forEach(curve => flattenBezier(curve, 0.04, flattened))
 
@@ -320,12 +322,16 @@ export function fitClosedCutContour(points: Point[]): Point[] {
     }
   }
 
-  if (fittedPoints.length < 3) return points
+  if (fittedPoints.length < 3) return { points, curveCount: 0 }
 
   // Curve fitting may slightly alter the polygon's area centroid. Restore the
   // original centroid so smoothing cannot shift a symmetric cut path sideways.
   const sourceCentre = polygonCentroid(points)
   const fittedCentre = polygonCentroid(fittedPoints)
   const correction = subtract(sourceCentre, fittedCentre)
-  return fittedPoints.map(point => add(point, correction))
+  return { points: fittedPoints.map(point => add(point, correction)), curveCount }
+}
+
+export function fitClosedCutContour(points: Point[]): Point[] {
+  return fitClosedCutContourWithStats(points).points
 }
