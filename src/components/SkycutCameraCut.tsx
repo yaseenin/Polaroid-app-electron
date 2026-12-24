@@ -446,13 +446,17 @@ function buildCutPaths(contours: Point[][], pairs: PrintCutPair[], offsetMm: num
     for (const contour of contours) {
       const localMm = contour.map(point => ({ x: point.x / sourceWidthPx * placement.width, y: point.y / sourceHeightPx * placement.height }))
       const cleaned = simplifyClosedCutContour(localMm, 0.06)
-      const adjustedContours = offsetPolygon(cleaned, offsetMm)
+      const smoothed = fitClosedCutContour(cleaned)
+      const scaled = smoothed.map(point => ({
+        x: placement.width / 2 + (point.x - placement.width / 2) * scaleX,
+        y: placement.height / 2 + (point.y - placement.height / 2) * scaleY,
+      }))
+      const adjustedContours = offsetPolygon(scaled, offsetMm)
       for (const adjusted of adjustedContours) {
-        const points = adjusted.map(point => {
-          const sxPt = (point.x - placement.width / 2) * scaleX
-          const syPt = (point.y - placement.height / 2) * scaleY
-          return { x: cx + sxPt * cos - syPt * sin + offsetX, y: cy + sxPt * sin + syPt * cos + offsetY }
-        })
+        const points = adjusted.map(point => ({
+          x: cx + (point.x - placement.width / 2) * cos - (point.y - placement.height / 2) * sin + offsetX,
+          y: cy + (point.x - placement.width / 2) * sin + (point.y - placement.height / 2) * cos + offsetY,
+        }))
         if (points.length >= 3 && Math.abs(polygonArea(points)) > 0.01) paths.push({ points, placementId: pair.id, closed: true, colorId })
       }
     }
@@ -635,13 +639,10 @@ export function SkycutCameraCut({ onClose }: { onClose: () => void }) {
   })
   const contourCanvasWidth = multiArtworkMode ? px(dimensions.width) : px(w)
   const contourCanvasHeight = multiArtworkMode ? px(dimensions.height) : px(h)
-  const smoothArtworkPaths = (paths: CutPath[]) => paths.map(path => path.closed === false
-    ? path
-    : { ...path, points: fitClosedCutContour(path.points) })
   const buildArtworkPaths = (sourceContours: Point[][], offset: number, colorId?: number) => {
-    const paths = buildCutPaths(sourceContours, printCutPairs, offset, multiArtworkMode ? 1 : sx, multiArtworkMode ? 1 : sy, multiArtworkMode ? 0 : ox, multiArtworkMode ? 0 : oy, contourCanvasWidth, contourCanvasHeight, colorId)
-    if (!multiArtworkMode) return smoothArtworkPaths(paths)
-    const transformedPaths = paths.map(path => {
+    const paths = buildCutPaths(sourceContours, printCutPairs, multiArtworkMode ? 0 : offset, multiArtworkMode ? 1 : sx, multiArtworkMode ? 1 : sy, multiArtworkMode ? 0 : ox, multiArtworkMode ? 0 : oy, contourCanvasWidth, contourCanvasHeight, colorId)
+    if (!multiArtworkMode) return paths
+    return paths.flatMap(path => {
       const centreX = path.points.reduce((sum, point) => sum + point.x, 0) / path.points.length
       const centreY = path.points.reduce((sum, point) => sum + point.y, 0) / path.points.length
       const owner = orderedPlacements.find(item => {
@@ -652,25 +653,27 @@ export function SkycutCameraCut({ onClose }: { onClose: () => void }) {
         const localY = -dx * Math.sin(angle) + dy * Math.cos(angle)
         return Math.abs(localX) <= item.width / 2 && Math.abs(localY) <= item.height / 2
       })
-      if (!owner) return path
+      if (!owner) {
+        return offsetPolygon(path.points, offset).map(points => ({ ...path, points }))
+      }
       const angle = (owner.rotationDeg || 0) * Math.PI / 180
       const anchorX = owner.x + owner.width / 2
       const anchorY = owner.y + owner.height / 2
-      return {
+      const transformed = path.points.map(point => {
+        const dx = point.x - anchorX
+        const dy = point.y - anchorY
+        const localX = dx * Math.cos(angle) + dy * Math.sin(angle)
+        const localY = -dx * Math.sin(angle) + dy * Math.cos(angle)
+        const scaledX = localX * sx
+        const scaledY = localY * sy
+        return { x: anchorX + scaledX * Math.cos(angle) - scaledY * Math.sin(angle), y: anchorY + scaledX * Math.sin(angle) + scaledY * Math.cos(angle) }
+      })
+      return offsetPolygon(transformed, offset).map(points => ({
         ...path,
         placementId: owner.id ?? path.placementId,
-        points: path.points.map(point => {
-          const dx = point.x - anchorX
-          const dy = point.y - anchorY
-          const localX = dx * Math.cos(angle) + dy * Math.sin(angle)
-          const localY = -dx * Math.sin(angle) + dy * Math.cos(angle)
-          const scaledX = localX * sx
-          const scaledY = localY * sy
-          return { x: anchorX + scaledX * Math.cos(angle) - scaledY * Math.sin(angle) + ox, y: anchorY + scaledX * Math.sin(angle) + scaledY * Math.cos(angle) + oy }
-        }),
-      }
+        points: points.map(point => ({ x: point.x + ox, y: point.y + oy })),
+      }))
     })
-    return smoothArtworkPaths(transformedPaths)
   }
   const outlinePaths = useMemo(() => contours.length && valid ? buildArtworkPaths(contours, 0) : [], [contours, printCutPairs, sx, sy, ox, oy, contourCanvasWidth, contourCanvasHeight, valid, multiArtworkMode, orderedPlacements])
   const colorPaths = (offset: number) => colorRegions.flatMap(region => buildArtworkPaths(region.contours, offset, region.id))
