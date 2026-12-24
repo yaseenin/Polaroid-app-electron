@@ -515,7 +515,7 @@ export function SkycutCameraCut({ onClose }: { onClose: () => void }) {
   const [customPlacements, setCustomPlacements] = useState<Placement[]>([])
   const [selectedPlacementId, setSelectedPlacementId] = useState<number | null>(null)
   const [linkedMargins, setLinkedMargins] = useState(true)
-  const dragRef = useRef<{ id: number; x: number; y: number } | null>(null)
+  const dragRef = useRef<{ id: number; pointerX: number; pointerY: number; startX: number; startY: number; currentX: number; currentY: number; element: HTMLDivElement } | null>(null)
   const [projectPath, setProjectPath] = useState('')
   const [hotFolderPath, setHotFolderPath] = useState('')
   const [hotFolderWatching, setHotFolderWatching] = useState(false)
@@ -929,7 +929,11 @@ export function SkycutCameraCut({ onClose }: { onClose: () => void }) {
     }
   }, [])
 
-  const updatePlacement = (id: number, patch: Partial<Placement>) => setCustomPlacements(current => current.map((item, index) => getPlacementId(item, index) === id ? { ...item, id: getPlacementId(item, index), ...patch } : item))
+  const updatePlacement = (id: number, patch: Partial<Placement>) => {
+    const base = layoutMode === 'custom' ? customPlacements : placements.map((item, index) => ({ ...item, id: getPlacementId(item, index) }))
+    setCustomPlacements(base.map((item, index) => getPlacementId(item, index) === id ? { ...item, id: getPlacementId(item, index), ...patch } : item))
+    if (layoutMode !== 'custom') setLayoutMode('custom')
+  }
 
   const duplicateSelected = () => {
     const source = placements.find((item, index) => getPlacementId(item, index) === selectedPlacementId) || placements[placements.length - 1]
@@ -945,20 +949,30 @@ export function SkycutCameraCut({ onClose }: { onClose: () => void }) {
     if (layoutMode !== 'custom' || lockedLayers.includes('artwork') || lockedObjects.includes(id)) return
     event.preventDefault()
     event.currentTarget.setPointerCapture(event.pointerId)
-    dragRef.current = { id, x: event.clientX, y: event.clientY }
+    const current = placements.find((item, index) => getPlacementId(item, index) === id)
+    if (!current) return
+    dragRef.current = { id, pointerX: event.clientX, pointerY: event.clientY, startX: current.x, startY: current.y, currentX: current.x, currentY: current.y, element: event.currentTarget }
     setSelectedPlacementId(id)
   }
   const handlePlacementPointerMove = (event: PointerEvent<HTMLDivElement>) => {
     const drag = dragRef.current
     if (!drag || !sheetStyle.width || !sheetStyle.height) return
-    const deltaX = (event.clientX - drag.x) / previewScale
-    const deltaY = (event.clientY - drag.y) / previewScale
-    dragRef.current = { ...drag, x: event.clientX, y: event.clientY }
-    const current = placements.find((item, index) => getPlacementId(item, index) === drag.id)
-    if (!current) return
-    updatePlacement(drag.id, { x: current.x + deltaX, y: current.y + deltaY })
+    const nextX = drag.startX + (event.clientX - drag.pointerX) / previewScale
+    const nextY = drag.startY + (event.clientY - drag.pointerY) / previewScale
+    drag.currentX = nextX
+    drag.currentY = nextY
+    drag.element.style.left = `${nextX * previewScale}px`
+    drag.element.style.top = `${nextY * previewScale}px`
   }
-  const handlePlacementPointerUp = () => { dragRef.current = null }
+  const handlePlacementPointerUp = () => {
+    const drag = dragRef.current
+    if (!drag) return
+    dragRef.current = null
+    if (drag.currentX === drag.startX && drag.currentY === drag.startY) return
+    const base = layoutMode === 'custom' ? customPlacements : placements.map((item, index) => ({ ...item, id: getPlacementId(item, index) }))
+    setCustomPlacements(base.map((item, index) => getPlacementId(item, index) === drag.id ? { ...item, x: drag.currentX, y: drag.currentY } : item))
+    if (layoutMode !== 'custom') setLayoutMode('custom')
+  }
 
   const moveItem = <T,>(items: T[], from: number, to: number): T[] => {
     if (from < 0 || to < 0 || from >= items.length || to >= items.length || from === to) return items
@@ -1316,14 +1330,7 @@ export function SkycutCameraCut({ onClose }: { onClose: () => void }) {
             <strong>Imposition</strong>
             <label>Layout mode<select value={layoutMode} onChange={event => { const mode = event.target.value as 'single' | 'array' | 'custom'; if (mode === 'custom' && !customPlacements.length) setCustomPlacements(placements.map((item, index) => ({ ...item, id: getPlacementId(item, index) }))); setLayoutMode(mode) }}><option value="single">Single artwork</option><option value="array">Array</option><option value="custom">Custom layout</option></select></label>
             {layoutMode === 'array' && <div className="skycut-fields"><label>Rows<input type="number" min="1" max="100" value={arrayRows} onChange={event => setArrayRows(event.target.value)} /></label><label>Columns<input type="number" min="1" max="100" value={arrayColumns} onChange={event => setArrayColumns(event.target.value)} /></label></div>}
-            {layoutMode === 'custom' && <><button onClick={duplicateSelected} disabled={!placements.length}>Duplicate selected</button><button onClick={() => { if (selectedPlacementId === null || lockedLayers.includes('artwork') || lockedObjects.includes(selectedPlacementId)) return; setCustomPlacements(items => items.filter((item, index) => getPlacementId(item, index) !== selectedPlacementId)); setSelectedPlacementId(null) }} disabled={customPlacements.length <= 1 || selectedPlacementId === null || lockedLayers.includes('artwork') || lockedObjects.includes(selectedPlacementId)}>Delete selected</button>
-              {customPlacements.map((item, index) => {
-                const id = getPlacementId(item, index)
-                return <div className={`skycut-object-editor ${selectedPlacementId === id ? 'selected' : ''}`} key={id}>
-                  <button onClick={() => setSelectedPlacementId(id)}>Object {index + 1}</button>
-                  <div className="skycut-fields"><label>X<input type="number" step="0.5" value={item.x} onChange={event => updatePlacement(id, { x: Number(event.target.value) })} /></label><label>Y<input type="number" step="0.5" value={item.y} onChange={event => updatePlacement(id, { y: Number(event.target.value) })} /></label><label>Width<input type="number" min="1" step="0.5" value={item.width} onChange={event => updatePlacement(id, { width: Number(event.target.value) })} /></label><label>Height<input type="number" min="1" step="0.5" value={item.height} onChange={event => updatePlacement(id, { height: Number(event.target.value) })} /></label><label>Rotation °<input type="number" step="1" value={item.rotationDeg || 0} onChange={event => updatePlacement(id, { rotationDeg: Number(event.target.value) })} /></label></div>
-                </div>
-              })}</>}
+            {layoutMode === 'custom' && <><button onClick={duplicateSelected} disabled={!placements.length || selectedPlacementId === null}>Duplicate selected</button><button onClick={() => { if (selectedPlacementId === null || lockedLayers.includes('artwork') || lockedObjects.includes(selectedPlacementId)) return; setCustomPlacements(items => items.filter((item, index) => getPlacementId(item, index) !== selectedPlacementId)); setSelectedPlacementId(null) }} disabled={customPlacements.length <= 1 || selectedPlacementId === null || lockedLayers.includes('artwork') || lockedObjects.includes(selectedPlacementId)}>Delete selected</button></>}
           </div>
           <div className="skycut-layer-panel skycut-cut-alignment-panel">
             <strong>Cut alignment &amp; offset</strong>
@@ -1415,8 +1422,7 @@ export function SkycutCameraCut({ onClose }: { onClose: () => void }) {
                     onDrop={event => { event.preventDefault(); event.stopPropagation(); reorderObject(id) }}
                     onDragEnd={() => setDraggedObject(null)}>
                     <button onClick={() => setSelectedPlacementId(id)} title="Select object">▧</button>
-                    <span onClick={() => setSelectedPlacementId(id)}>Object {index + 1}</span>
-                    <small>{item.width.toFixed(1)} × {item.height.toFixed(1)} mm</small>
+                    <span onClick={() => setSelectedPlacementId(id)}>{artworks.find(artwork => artwork.id === item.artworkId)?.name || file?.name || 'Artwork'}</span>
                     <button title="Duplicate object" disabled={lockedLayers.includes('artwork') || lockedObjects.includes(id)} onClick={() => duplicateLayerObject(id)}>＋</button>
                     <button title="Delete object" disabled={orderedPlacements.length <= 1 || lockedLayers.includes('artwork') || lockedObjects.includes(id)} onClick={() => deleteLayerObject(id)}>×</button>
                     <button title={lockedObjects.includes(id) ? 'Unlock object' : 'Lock object'} onClick={() => toggleObjectLock(id)}>{lockedObjects.includes(id) ? '🔒' : '🔓'}</button>
@@ -1425,8 +1431,16 @@ export function SkycutCameraCut({ onClose }: { onClose: () => void }) {
                 {!isCollapsed && layer === 'artwork' && selectedPlacementId !== null && (() => {
                   const settings = objectCutSettings[selectedPlacementId] || { operation: 'both' as const, passes: '1', speed: '300', pressure: '100', bladeOffset: '0' }
                   const updateSettings = (patch: Partial<ObjectCutSettings>) => setObjectCutSettings(current => ({ ...current, [selectedPlacementId]: { ...settings, ...patch } }))
+                  const selected = orderedPlacements.find((item, index) => getPlacementId(item, index) === selectedPlacementId)
                   return <div className="skycut-object-settings">
-                    <strong>Selected object · {selectedPlacementId}</strong>
+                    <strong>Selected artwork</strong>
+                    {selected && <div className="skycut-fields">
+                      <label>X (mm)<input type="number" step="0.5" value={selected.x} onChange={event => updatePlacement(selectedPlacementId, { x: Number(event.target.value) })} /></label>
+                      <label>Y (mm)<input type="number" step="0.5" value={selected.y} onChange={event => updatePlacement(selectedPlacementId, { y: Number(event.target.value) })} /></label>
+                      <label>Width (mm)<input type="number" min="1" step="0.5" value={selected.width} onChange={event => updatePlacement(selectedPlacementId, { width: Number(event.target.value) })} /></label>
+                      <label>Height (mm)<input type="number" min="1" step="0.5" value={selected.height} onChange={event => updatePlacement(selectedPlacementId, { height: Number(event.target.value) })} /></label>
+                      <label>Rotation (°)<input type="number" step="1" value={selected.rotationDeg || 0} onChange={event => updatePlacement(selectedPlacementId, { rotationDeg: Number(event.target.value) })} /></label>
+                    </div>}
                     <label>Cut operation<select value={settings.operation} onChange={event => updateSettings({ operation: event.target.value as ObjectCutSettings['operation'] })}><option value="both">Kiss + Die</option><option value="kiss">Kiss Cut only</option><option value="die">Die Cut only</option><option value="none">No cutting</option></select></label>
                     <div className="skycut-fields"><label>Passes<input type="number" min="1" max="10" value={settings.passes} onChange={event => updateSettings({ passes: event.target.value })} /></label><label>Speed note<input type="number" min="1" value={settings.speed} onChange={event => updateSettings({ speed: event.target.value })} /></label><label>Pressure note<input type="number" min="1" value={settings.pressure} onChange={event => updateSettings({ pressure: event.target.value })} /></label><label>Blade offset (mm)<input type="number" min="0" step="0.01" value={settings.bladeOffset} onChange={event => updateSettings({ bladeOffset: event.target.value })} /></label></div>
                     <small>Pass count affects generated paths. Speed, pressure and blade offset are saved as object settings only; no verified C24 command mapping is available yet.</small>
