@@ -304,7 +304,7 @@ export function fitClosedCutContour(points: Point[]): Point[] {
 
     // Estimate tangents from a short run of contour points instead of a
     // single pixel-to-pixel edge; this rounds curves without crossing corners.
-    const tangentSpan = Math.min(4, Math.max(2, Math.floor(segment.length / 8)))
+    const tangentSpan = Math.min(4, Math.max(2, Math.floor(segment.length / 8)), segment.length - 1)
     const startTangent = normalize(subtract(segment[tangentSpan], segment[0]))
     const endTangent = normalize(subtract(segment[segment.length - 1 - tangentSpan], segment[segment.length - 1]))
     const curves = fitBezierSegment(segment, startTangent, endTangent, 0.10 * 0.10)
