@@ -470,33 +470,20 @@ function buildScalPlt(
   sheetW: number,
   sheetH: number,
 ): string {
-  const margin = 72
   const pltPaths = paths
-  let minX = Infinity
-  let minY = Infinity
-  let maxX = -Infinity
-  let maxY = -Infinity
-  for (const path of pltPaths) {
-    if (path.points.length < 2) continue
-    for (const point of path.points) {
-      minX = Math.min(minX, point.x)
-      minY = Math.min(minY, point.y)
-      maxX = Math.max(maxX, point.x)
-      maxY = Math.max(maxY, point.y)
-    }
-  }
-  const hasPaths = Number.isFinite(minX) && Number.isFinite(minY) && Number.isFinite(maxX) && Number.isFinite(maxY)
-  const width = hasPaths ? mmToPltUnits(maxY - minY) + margin * 2 : mmToPltUnits(sheetH)
-  const height = hasPaths ? mmToPltUnits(maxX - minX) + margin * 2 : mmToPltUnits(sheetW)
+  // Keep the PLT in the same full-sheet coordinate system as the printed PDF.
+  // Skycut/SCAL expects the sheet's vertical axis as plotter X and horizontal as plotter Y.
+  const width = mmToPltUnits(sheetH)
+  const height = mmToPltUnits(sheetW)
   const commands = ['IN;', `TB25,${width},${height};`, 'CT1;', 'PA;', 'P0;']
   for (const path of pltPaths) {
     if (path.points.length < 2) continue
     const first = path.points[0]
-    const x = mmToPltUnits(first.y - minY) + margin
-    const y = mmToPltUnits(first.x - minX) + margin
+    const x = mmToPltUnits(first.y)
+    const y = mmToPltUnits(first.x)
     commands.push(`U${x},${y};`)
     for (const point of path.points.slice(1)) {
-      commands.push(`D${mmToPltUnits(point.y - minY) + margin},${mmToPltUnits(point.x - minX) + margin};`)
+      commands.push(`D${mmToPltUnits(point.y)},${mmToPltUnits(point.x)};`)
     }
     if (path.closed !== false) commands.push(`D${x},${y};`)
   }
