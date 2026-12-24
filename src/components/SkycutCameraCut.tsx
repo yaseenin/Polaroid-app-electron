@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type PointerEvent } from 'react'
 import { getBridge } from '../lib/bridge'
-import { fitClosedCutContour, simplifyClosedCutContour } from '../lib/skycutBezier'
+import { fitClosedCutContour, fitClosedCutContourWithStats, simplifyClosedCutContour } from '../lib/skycutBezier'
 import ClipperLib from 'clipper-lib'
 import { buildSkycutWeedingPaths, clipSkycutPathsToTile, createSkycutTiles, perforateSkycutPaths, repeatSkycutPaths, sortSkycutPaths, type CutSortMode, type SkycutPath } from '../lib/skycutProduction'
 import './SkycutCameraCut.css'
@@ -27,7 +27,7 @@ type SkycutQueueJob = { id: number; name: string; content: string; pathCount: nu
 type ColorCutOperation = 'both' | 'kiss' | 'die' | 'none'
 // SCAL stores each print image and its cut shape as one grouped pair with a shared transform.
 type PrintCutPair = { id: number; print: Placement; cut: Placement }
-type CutPath = SkycutPath
+type CutPath = SkycutPath & { bezierCurveCount?: number }
 type RegistrationLine = { x1: number; y1: number; x2: number; y2: number }
 
 const getPlacementId = (placement: Placement, index: number) => placement.id ?? index + 1
@@ -446,7 +446,8 @@ function buildCutPaths(contours: Point[][], pairs: PrintCutPair[], offsetMm: num
     for (const contour of contours) {
       const localMm = contour.map(point => ({ x: point.x / sourceWidthPx * placement.width, y: point.y / sourceHeightPx * placement.height }))
       const cleaned = simplifyClosedCutContour(localMm, 0.06)
-      const smoothed = fitClosedCutContour(cleaned)
+      const fitted = fitClosedCutContourWithStats(cleaned)
+      const smoothed = fitted.points
       const scaled = smoothed.map(point => ({
         x: placement.width / 2 + (point.x - placement.width / 2) * scaleX,
         y: placement.height / 2 + (point.y - placement.height / 2) * scaleY,
@@ -457,7 +458,7 @@ function buildCutPaths(contours: Point[][], pairs: PrintCutPair[], offsetMm: num
           x: cx + (point.x - placement.width / 2) * cos - (point.y - placement.height / 2) * sin + offsetX,
           y: cy + (point.x - placement.width / 2) * sin + (point.y - placement.height / 2) * cos + offsetY,
         }))
-        if (points.length >= 3 && Math.abs(polygonArea(points)) > 0.01) paths.push({ points, placementId: pair.id, closed: true, colorId })
+        if (points.length >= 3 && Math.abs(polygonArea(points)) > 0.01) paths.push({ points, placementId: pair.id, closed: true, colorId, bezierCurveCount: fitted.curveCount })
       }
     }
   }
@@ -720,6 +721,11 @@ export function SkycutCameraCut({ onClose }: { onClose: () => void }) {
       ? buildRegistrationMarks(dimensions.width, dimensions.height, registrationPlacements, registrationMarkReference, markSize, markOffset)
       : []
   }, [dimensions, registrationPlacements, registrationMarkReference, markSize, markThickness, markOffset, valid])
+  const cutPointCount = activeCutPaths.reduce((sum, path) => sum + path.points.length + (path.closed === false ? 0 : 1), 0)
+  const bezierSegmentCount = [
+    ...(kissCutEnabled ? kissCutPaths : []),
+    ...(dieCutEnabled ? dieCutPaths : []),
+  ].reduce((sum, path) => sum + (path.bezierCurveCount || 0), 0)
   const fitPreviewScale = Math.min(420 / dimensions.width, 520 / dimensions.height)
   const previewScale = fitPreviewScale * sheetZoom / 100
   const sheetStyle = { width: dimensions.width * previewScale, height: dimensions.height * previewScale }
@@ -1390,7 +1396,7 @@ export function SkycutCameraCut({ onClose }: { onClose: () => void }) {
             <button disabled={!file || !valid || !placements.length || !placementsFit || !activeCutPaths.length} onClick={restartPlaybackPreview}>Restart</button>
             <small>Preview follows the generated PLT cutting-path order, showing pen-up travel between contours and pen-down cutting movements. Registration scanning is not shown.</small>
           </div>
-          <small>{dimensions.label} · {placements.length} placed object(s) · {contours.length} artwork contours · {kissCutPaths.length} kiss paths · {dieCutPaths.length} die paths · {registrationLines.length / 2} registration marks · 300 DPI</small>
+          <small>{dimensions.label} · {placements.length} placed object(s) · {contours.length} artwork contours · {kissCutPaths.length} kiss paths · {dieCutPaths.length} die paths · {cutPointCount.toLocaleString()} cut points · {bezierSegmentCount.toLocaleString()} cubic Bézier segments (flattened for PLT) · {registrationLines.length / 2} registration marks · 300 DPI</small>
         </section>
         <aside className="skycut-layers-dock">
           <div className="skycut-layers-title"><strong>Layers</strong><small>{placements.length} object(s) · {layerOrder.length} layers</small></div>
