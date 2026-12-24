@@ -414,7 +414,7 @@ function offsetPolygon(points: Point[], distance: number): Point[][] {
   if (path.length < 3) return []
   try {
     const offsetter = new ClipperLib.ClipperOffset(2, 0.05 * scale)
-    if (!offsetter.AddPath(path, ClipperLib.JoinType.jtRound, ClipperLib.EndType.etClosedPolygon)) return []
+    offsetter.AddPath(path, ClipperLib.JoinType.jtRound, ClipperLib.EndType.etClosedPolygon)
     const solution: Array<Array<{ X: number; Y: number }>> = []
     offsetter.Execute(solution, distance * scale)
     return solution
