@@ -469,21 +469,25 @@ function buildScalPlt(
   paths: CutPath[],
   sheetW: number,
   sheetH: number,
+  registrationBounds?: { left: number; top: number; right: number; bottom: number } | null,
 ): string {
   const pltPaths = paths
-  // Keep the PLT in the same full-sheet coordinate system as the printed PDF.
-  // Skycut/SCAL expects the sheet's vertical axis as plotter X and horizontal as plotter Y.
-  const width = mmToPltUnits(sheetH)
-  const height = mmToPltUnits(sheetW)
+  // Use the printed registration frame as the PLT origin. SCAL scans that frame,
+  // so cut coordinates must be measured from its top-left corner, not the sheet edge
+  // or the artwork bounding box.
+  const originLeft = registrationBounds?.left ?? 0
+  const originTop = registrationBounds?.top ?? 0
+  const width = mmToPltUnits(registrationBounds ? registrationBounds.bottom - registrationBounds.top : sheetH)
+  const height = mmToPltUnits(registrationBounds ? registrationBounds.right - registrationBounds.left : sheetW)
   const commands = ['IN;', `TB25,${width},${height};`, 'CT1;', 'PA;', 'P0;']
   for (const path of pltPaths) {
     if (path.points.length < 2) continue
     const first = path.points[0]
-    const x = mmToPltUnits(first.y)
-    const y = mmToPltUnits(first.x)
+    const x = mmToPltUnits(first.y - originTop)
+    const y = mmToPltUnits(first.x - originLeft)
     commands.push(`U${x},${y};`)
     for (const point of path.points.slice(1)) {
-      commands.push(`D${mmToPltUnits(point.y)},${mmToPltUnits(point.x)};`)
+      commands.push(`D${mmToPltUnits(point.y - originTop)},${mmToPltUnits(point.x - originLeft)};`)
     }
     if (path.closed !== false) commands.push(`D${x},${y};`)
   }
@@ -1195,7 +1199,11 @@ export function SkycutCameraCut({ onClose }: { onClose: () => void }) {
       if (tilingEnabled && !activeTile) throw new Error('Tile settings are invalid. Check tile width, height and overlap.')
       if (!activeCutPaths.some(path => path.operation !== 'weeding')) throw new Error('Ensure valid contour paths are detected before exporting.')
       const tilePaths = tilingEnabled && activeTile ? clipSkycutPathsToTile(activeCutPaths, activeTile) : activeCutPaths
-      const content = buildScalPlt(tilePaths, tilingEnabled && activeTile ? activeTile.width : dimensions.width, tilingEnabled && activeTile ? activeTile.height : dimensions.height)
+      const pltRegistrationBounds = !tilingEnabled
+        ? getRegistrationBounds(dimensions.width, dimensions.height, registrationPlacements, registrationMarkReference, markSize, markOffset)
+        : null
+      if (!tilingEnabled && !pltRegistrationBounds) throw new Error('Registration bounds are invalid. Check the registration mark settings and artwork margins.')
+      const content = buildScalPlt(tilePaths, tilingEnabled && activeTile ? activeTile.width : dimensions.width, tilingEnabled && activeTile ? activeTile.height : dimensions.height, pltRegistrationBounds)
       const encoded = new TextEncoder().encode(content)
       const bytes = encoded.buffer.slice(encoded.byteOffset, encoded.byteOffset + encoded.byteLength) as ArrayBuffer
       const baseName = 'Skycut-Cut-Paths'
