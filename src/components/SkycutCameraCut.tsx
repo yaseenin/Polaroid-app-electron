@@ -333,7 +333,15 @@ function extractAlphaContours(canvas: HTMLCanvasElement, threshold = 16, thresho
     }
     if (closed) {
       const clean = simplifyLoop(loop)
-      if (clean.length >= 3) loops.push(clean)
+      if (clean.length >= 3) {
+        const scale = 10000
+        const integerPath = clean.map(point => ({ X: Math.round(point.x * scale), Y: Math.round(point.y * scale) }))
+        const simplePaths = ClipperLib.Clipper.SimplifyPolygon(integerPath, ClipperLib.PolyFillType.pftEvenOdd)
+        for (const simplePath of simplePaths) {
+          const normalized = simplePath.map((point: { X: number; Y: number }) => ({ x: point.X / scale, y: point.Y / scale }))
+          if (normalized.length >= 3 && Math.abs(polygonArea(normalized)) > 1e-6) loops.push(normalized)
+        }
+      }
     }
   }
   return loops
