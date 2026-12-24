@@ -24,7 +24,7 @@ type Point = { x: number; y: number }
 type Placement = { x: number; y: number; width: number; height: number; rotationDeg?: number; id?: number; artworkId?: number }
 type ObjectCutSettings = { operation: 'both' | 'kiss' | 'die' | 'none'; passes: string; speed: string; pressure: string; bladeOffset: string } // Legacy operation values are retained for saved-project compatibility.
 type SkycutQueueJob = { id: number; name: string; content: string; pathCount: number; createdAt: string }
-type ColorCutOperation = 'both' | 'kiss' | 'die' | 'none' // Legacy saved-project values; the current UI uses cut/none.
+type ColorCutOperation = 'cut' | 'both' | 'kiss' | 'die' | 'none' // Legacy saved-project values remain readable.
 // SCAL stores each print image and its cut shape as one grouped pair with a shared transform.
 type PrintCutPair = { id: number; print: Placement; cut: Placement }
 type CutPath = SkycutPath & { bezierCurveCount?: number }
@@ -531,8 +531,6 @@ export function SkycutCameraCut({ onClose }: { onClose: () => void }) {
   const [marginBottom, setMarginBottom] = useState('20')
   const [marginLeft, setMarginLeft] = useState('20')
   const [contourOffset, setContourOffset] = useState('0.5')
-  const [kissCutEnabled, setKissCutEnabled] = useState(true)
-  const [dieCutEnabled, setDieCutEnabled] = useState(false)
   const [cutSortMode, setCutSortMode] = useState<CutSortMode>('manual')
   const [cutPasses, setCutPasses] = useState('1')
   const [perforationEnabled, setPerforationEnabled] = useState(false)
@@ -724,7 +722,7 @@ export function SkycutCameraCut({ onClose }: { onClose: () => void }) {
   const previewScale = fitPreviewScale * sheetZoom / 100
   const sheetStyle = { width: dimensions.width * previewScale, height: dimensions.height * previewScale }
   const playbackSegments = useMemo(() => {
-    const paths = activeCutPaths.map(path => ({ path, color: path.operation === 'die' ? '#2563eb' : path.operation === 'weeding' ? '#16a34a' : '#ff2020' }))
+    const paths = activeCutPaths.map(path => ({ path, color: path.operation === 'weeding' ? '#16a34a' : '#ff2020' }))
     let elapsed = 0.15
     let current = { x: 0, y: 0 }
     return paths.filter(item => item.path.points.length > 1).map(item => {
@@ -1022,7 +1020,7 @@ export function SkycutCameraCut({ onClose }: { onClose: () => void }) {
 
   const saveSkycutProject = async () => {
     if (!file || !sourceDataUrl) { setStatus('Import an image before saving the project.'); return }
-    const project = { app: 'SkycutCameraCut', version: 2, fileName: file.name, sourceDataUrl, artworks, settings: { jobQueue, selectedTile, objectCutSettings, colorSeparationEnabled, colorOperations, cutSortMode, cutPasses, perforationEnabled, perforationCutLength, perforationGapLength, weedingEnabled, weedingHorizontal, weedingVertical, customWeedingLinesX, customWeedingLinesY, tilingEnabled, tileWidth, tileHeight, tileOverlap, paper, stickerWidth, stickerHeight, gap, marginTop, marginRight, marginBottom, marginLeft, linkedMargins, contourOffset, kissCutEnabled, dieCutEnabled, previewMode, showArtwork, showOutline, showRegistrationMarks, registrationMarksEnabled, registrationMarkSize, registrationMarkThickness, registrationMarkOffset, registrationMarkReference, showKissCut, showDieCut, scaleX, scaleY, offsetX, offsetY, layoutMode, arrayRows, arrayColumns, customPlacements, layerOrder, objectOrder, lockedLayers, lockedObjects, collapsedLayers, layerNames } }
+    const project = { app: 'SkycutCameraCut', version: 2, fileName: file.name, sourceDataUrl, artworks, settings: { jobQueue, selectedTile, objectCutSettings, colorSeparationEnabled, colorOperations, cutSortMode, cutPasses, perforationEnabled, perforationCutLength, perforationGapLength, weedingEnabled, weedingHorizontal, weedingVertical, customWeedingLinesX, customWeedingLinesY, tilingEnabled, tileWidth, tileHeight, tileOverlap, paper, stickerWidth, stickerHeight, gap, marginTop, marginRight, marginBottom, marginLeft, linkedMargins, contourOffset, previewMode, showArtwork, showOutline, showRegistrationMarks, registrationMarksEnabled, registrationMarkSize, registrationMarkThickness, registrationMarkOffset, registrationMarkReference, showCutPath, scaleX, scaleY, offsetX, offsetY, layoutMode, arrayRows, arrayColumns, customPlacements, layerOrder, objectOrder, lockedLayers, lockedObjects, collapsedLayers, layerNames } }
     const result = await getBridge()?.saveSkycutProject?.({ project, filePath: projectPath || undefined })
     if (result?.ok) { setProjectPath(result.filePath || ''); setStatus('Skycut project saved.') }
     else if (!result?.canceled) setStatus('Unable to save project: ' + (result?.error || 'Project saving is unavailable.'))
@@ -1449,7 +1447,7 @@ export function SkycutCameraCut({ onClose }: { onClose: () => void }) {
               </div>
             })}
           </div>
-          <small className="skycut-layer-help">Drag layers to change operation order. Drag artwork objects to change their cutting sequence. Locked items cannot be moved.</small>
+          <small className="skycut-layer-help">Drag layers to change their display order. Drag artwork objects to change their cutting sequence. Locked items cannot be moved.</small>
         </aside>
       </div>
     </div>
