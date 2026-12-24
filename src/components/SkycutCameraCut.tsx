@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type PointerEvent } from 'react'
 import { getBridge } from '../lib/bridge'
-import { fitClosedCutContour, fitClosedCutContourWithStats, simplifyClosedCutContour } from '../lib/skycutBezier'
+import { fitClosedCutContourWithStats, simplifyClosedCutContour } from '../lib/skycutBezier'
 import ClipperLib from 'clipper-lib'
 import { buildSkycutWeedingPaths, clipSkycutPathsToTile, createSkycutTiles, perforateSkycutPaths, repeatSkycutPaths, sortSkycutPaths, type CutSortMode, type SkycutPath } from '../lib/skycutProduction'
 import './SkycutCameraCut.css'
