@@ -22,9 +22,9 @@ const mmToPltUnits = (mm: number) => Math.round(mm * PLT_UNITS_PER_MM)
 
 type Point = { x: number; y: number }
 type Placement = { x: number; y: number; width: number; height: number; rotationDeg?: number; id?: number; artworkId?: number }
-type ObjectCutSettings = { operation: 'both' | 'kiss' | 'die' | 'none'; passes: string; speed: string; pressure: string; bladeOffset: string }
+type ObjectCutSettings = { operation: 'both' | 'kiss' | 'die' | 'none'; passes: string; speed: string; pressure: string; bladeOffset: string } // Legacy operation values are retained for saved-project compatibility.
 type SkycutQueueJob = { id: number; name: string; content: string; pathCount: number; createdAt: string }
-type ColorCutOperation = 'both' | 'kiss' | 'die' | 'none'
+type ColorCutOperation = 'both' | 'kiss' | 'die' | 'none' // Legacy saved-project values; the current UI uses cut/none.
 // SCAL stores each print image and its cut shape as one grouped pair with a shared transform.
 type PrintCutPair = { id: number; print: Placement; cut: Placement }
 type CutPath = SkycutPath & { bezierCurveCount?: number }
@@ -560,9 +560,8 @@ export function SkycutCameraCut({ onClose }: { onClose: () => void }) {
   const [registrationMarkThickness, setRegistrationMarkThickness] = useState('1')
   const [registrationMarkOffset, setRegistrationMarkOffset] = useState('5')
   const [registrationMarkReference, setRegistrationMarkReference] = useState<'design' | 'page'>('design')
-  const [showKissCut, setShowKissCut] = useState(true)
-  const [showDieCut, setShowDieCut] = useState(true)
-  const [layerOrder, setLayerOrder] = useState(['artwork', 'outline', 'registration', 'kiss', 'die'])
+  const [showCutPath, setShowCutPath] = useState(true)
+  const [layerOrder, setLayerOrder] = useState(['artwork', 'outline', 'registration', 'cut'])
   const [objectOrder, setObjectOrder] = useState<number[]>([])
   const [objectCutSettings, setObjectCutSettings] = useState<Record<number, ObjectCutSettings>>({})
   const [colorSeparationEnabled, setColorSeparationEnabled] = useState(false)
@@ -571,7 +570,7 @@ export function SkycutCameraCut({ onClose }: { onClose: () => void }) {
   const [lockedLayers, setLockedLayers] = useState<string[]>([])
   const [lockedObjects, setLockedObjects] = useState<number[]>([])
   const [collapsedLayers, setCollapsedLayers] = useState<string[]>([])
-  const [layerNames, setLayerNames] = useState<Record<string, string>>({ artwork: 'Artwork', outline: 'Detected Outline', registration: 'Registration Marks', kiss: 'Kiss Cut', die: 'Die Cut' })
+  const [layerNames, setLayerNames] = useState<Record<string, string>>({ artwork: 'Artwork', outline: 'Detected Outline', registration: 'Registration Marks', cut: 'Cut Path' })
   const [draggedLayer, setDraggedLayer] = useState<string | null>(null)
   const [draggedObject, setDraggedObject] = useState<number | null>(null)
   const [scaleX, setScaleX] = useState('100')
@@ -678,30 +677,17 @@ export function SkycutCameraCut({ onClose }: { onClose: () => void }) {
   }
   const outlinePaths = useMemo(() => contours.length && valid ? buildArtworkPaths(contours, 0) : [], [contours, printCutPairs, sx, sy, ox, oy, contourCanvasWidth, contourCanvasHeight, valid, multiArtworkMode, orderedPlacements])
   const colorPaths = (offset: number) => colorRegions.flatMap(region => buildArtworkPaths(region.contours, offset, region.id))
-  const kissCutPaths = useMemo(() => {
+  const cutPaths = useMemo(() => {
     const paths = colorSeparationEnabled ? colorPaths(border) : contours.length && valid ? buildArtworkPaths(contours, border) : []
     return paths.filter(path => {
       const objectOperation = objectCutSettings[path.placementId || 0]?.operation || 'both'
       const colorRegion = colorRegions.find(region => region.id === path.colorId)
       const colorOperation = colorOperations[path.colorId || 0] || (colorRegion?.touchesEdge ? 'none' : 'both')
-      return (objectOperation === 'both' || objectOperation === 'kiss') && (!colorSeparationEnabled || colorOperation === 'both' || colorOperation === 'kiss')
-    })
-  }, [colorSeparationEnabled, colorRegions, colorOperations, contours, valid, printCutPairs, border, sx, sy, ox, oy, contourCanvasWidth, contourCanvasHeight, objectCutSettings])
-  const dieCutPaths = useMemo(() => {
-    const paths = colorSeparationEnabled ? colorPaths(border) : contours.length && valid ? buildArtworkPaths(contours, border) : []
-    return paths.filter(path => {
-      const objectOperation = objectCutSettings[path.placementId || 0]?.operation || 'both'
-      const colorRegion = colorRegions.find(region => region.id === path.colorId)
-      const colorOperation = colorOperations[path.colorId || 0] || (colorRegion?.touchesEdge ? 'none' : 'both')
-      return (objectOperation === 'both' || objectOperation === 'die') && (!colorSeparationEnabled || colorOperation === 'both' || colorOperation === 'die')
+      return objectOperation !== 'none' && (!colorSeparationEnabled || colorOperation !== 'none')
     })
   }, [colorSeparationEnabled, colorRegions, colorOperations, contours, valid, printCutPairs, border, sx, sy, ox, oy, contourCanvasWidth, contourCanvasHeight, objectCutSettings])
   const activeCutPaths = useMemo(() => {
-    const rawPaths: SkycutPath[] = layerOrder.flatMap<SkycutPath>(layer => {
-      if (layer === 'kiss' && kissCutEnabled) return kissCutPaths.map(path => ({ ...path, operation: 'kiss' as const }))
-      if (layer === 'die' && dieCutEnabled) return dieCutPaths.map(path => ({ ...path, operation: 'die' as const }))
-      return []
-    })
+    const rawPaths: SkycutPath[] = layerOrder.includes('cut') ? cutPaths : []
     let processed = sortSkycutPaths(rawPaths, cutSortMode)
     if (perforationEnabled) processed = perforateSkycutPaths(processed, Number(perforationCutLength), Number(perforationGapLength))
     processed = repeatSkycutPaths(repeatByObject(processed), Number(cutPasses))
@@ -710,7 +696,7 @@ export function SkycutCameraCut({ onClose }: { onClose: () => void }) {
       if (bounds) processed = [...processed, ...buildSkycutWeedingPaths({ left: bounds.x, top: bounds.y, right: bounds.x + bounds.width, bottom: bounds.y + bounds.height }, Number(weedingHorizontal), Number(weedingVertical), customWeedingLinesY, customWeedingLinesX)]
     }
     return processed
-  }, [layerOrder, kissCutEnabled, kissCutPaths, dieCutEnabled, dieCutPaths, cutSortMode, cutPasses, perforationEnabled, perforationCutLength, perforationGapLength, weedingEnabled, weedingHorizontal, weedingVertical, customWeedingLinesX, customWeedingLinesY, objectCutSettings])
+  }, [layerOrder, cutPaths, cutSortMode, cutPasses, perforationEnabled, perforationCutLength, perforationGapLength, weedingEnabled, weedingHorizontal, weedingVertical, customWeedingLinesX, customWeedingLinesY, objectCutSettings])
   const registrationPlacements = useMemo(() => {
     const cutBounds = buildCutBoundsPlacement(activeCutPaths)
     return cutBounds.length ? cutBounds : placements
@@ -722,13 +708,10 @@ export function SkycutCameraCut({ onClose }: { onClose: () => void }) {
       : []
   }, [dimensions, registrationPlacements, registrationMarkReference, markSize, markThickness, markOffset, valid])
   const cutPointCount = activeCutPaths.reduce((sum, path) => sum + path.points.length + (path.closed === false ? 0 : 1), 0)
-  const bezierSegmentCount = [
-    ...(kissCutEnabled ? kissCutPaths : []),
-    ...(dieCutEnabled ? dieCutPaths : []),
-  ].reduce((sum, path) => sum + (path.bezierCurveCount || 0), 0)
+  const bezierSegmentCount = cutPaths.reduce((sum, path) => sum + (path.bezierCurveCount || 0), 0)
   const objectCutStats = useMemo(() => {
     const stats = new Map<number, { points: number; bezierSegments: number }>()
-    for (const path of [...kissCutPaths, ...dieCutPaths]) {
+    for (const path of cutPaths) {
       if (path.placementId == null) continue
       const current = stats.get(path.placementId) || { points: 0, bezierSegments: 0 }
       current.points += path.points.length + (path.closed === false ? 0 : 1)
@@ -736,7 +719,7 @@ export function SkycutCameraCut({ onClose }: { onClose: () => void }) {
       stats.set(path.placementId, current)
     }
     return stats
-  }, [kissCutPaths, dieCutPaths])
+  }, [cutPaths])
   const fitPreviewScale = Math.min(420 / dimensions.width, 520 / dimensions.height)
   const previewScale = fitPreviewScale * sheetZoom / 100
   const sheetStyle = { width: dimensions.width * previewScale, height: dimensions.height * previewScale }
@@ -1069,18 +1052,18 @@ export function SkycutCameraCut({ onClose }: { onClose: () => void }) {
     setBool('colorSeparationEnabled', setColorSeparationEnabled); if (settings.colorOperations && typeof settings.colorOperations === 'object') setColorOperations(settings.colorOperations as Record<number, ColorCutOperation>)
     setString('selectedTile', setSelectedTile); if (settings.objectCutSettings && typeof settings.objectCutSettings === 'object') setObjectCutSettings(settings.objectCutSettings as Record<number, ObjectCutSettings>)
     setString('cutSortMode', value => setCutSortMode(value as CutSortMode)); setString('cutPasses', setCutPasses); setBool('perforationEnabled', setPerforationEnabled); setString('perforationCutLength', setPerforationCutLength); setString('perforationGapLength', setPerforationGapLength); setBool('weedingEnabled', setWeedingEnabled); setString('weedingHorizontal', setWeedingHorizontal); setString('weedingVertical', setWeedingVertical); setString('customWeedingX', setCustomWeedingX); setString('customWeedingY', setCustomWeedingY); if (Array.isArray(settings.customWeedingLinesX)) setCustomWeedingLinesX(settings.customWeedingLinesX.filter((item): item is number => Number.isFinite(item))); if (Array.isArray(settings.customWeedingLinesY)) setCustomWeedingLinesY(settings.customWeedingLinesY.filter((item): item is number => Number.isFinite(item))); setBool('tilingEnabled', setTilingEnabled); setString('tileWidth', setTileWidth); setString('tileHeight', setTileHeight); setString('tileOverlap', setTileOverlap)
-    setString('contourOffset', setContourOffset); setBool('kissCutEnabled', setKissCutEnabled); setBool('dieCutEnabled', setDieCutEnabled); setString('previewMode', value => setPreviewMode(value as 'print' | 'cut'))
+    setString('contourOffset', setContourOffset); setString('previewMode', value => setPreviewMode(value as 'print' | 'cut'))
     setBool('showArtwork', setShowArtwork); setBool('showOutline', setShowOutline); setBool('showRegistrationMarks', setShowRegistrationMarks); setBool('registrationMarksEnabled', setRegistrationMarksEnabled)
     setString('registrationMarkSize', setRegistrationMarkSize); setString('registrationMarkThickness', setRegistrationMarkThickness); setString('registrationMarkOffset', setRegistrationMarkOffset); setString('registrationMarkReference', value => setRegistrationMarkReference(value as 'design' | 'page'))
-    setBool('showKissCut', setShowKissCut); setBool('showDieCut', setShowDieCut); setString('scaleX', setScaleX); setString('scaleY', setScaleY); setString('offsetX', setOffsetX); setString('offsetY', setOffsetY)
+    setBool('showCutPath', setShowCutPath); setString('scaleX', setScaleX); setString('scaleY', setScaleY); setString('offsetX', setOffsetX); setString('offsetY', setOffsetY)
     setString('layoutMode', value => setLayoutMode(value as 'single' | 'array' | 'custom')); setString('arrayRows', setArrayRows); setString('arrayColumns', setArrayColumns)
     if (Array.isArray(settings.customPlacements)) setCustomPlacements(settings.customPlacements as Placement[])
-    if (Array.isArray(settings.layerOrder)) { const savedOrder = settings.layerOrder.filter((item): item is string => ['artwork', 'outline', 'registration', 'kiss', 'die'].includes(String(item))); setLayerOrder([...savedOrder, ...['artwork', 'outline', 'registration', 'kiss', 'die'].filter(layer => !savedOrder.includes(layer))]) }
+    if (Array.isArray(settings.layerOrder)) { const savedOrder = settings.layerOrder.map(item => item === 'kiss' || item === 'die' ? 'cut' : String(item)).filter((item): item is string => ['artwork', 'outline', 'registration', 'cut'].includes(item)); setLayerOrder([...new Set(savedOrder), ...['artwork', 'outline', 'registration', 'cut'].filter(layer => !savedOrder.includes(layer))]) }
     if (Array.isArray(settings.objectOrder)) setObjectOrder(settings.objectOrder.filter((item): item is number => Number.isFinite(item)))
     if (Array.isArray(settings.lockedLayers)) setLockedLayers(settings.lockedLayers.filter((item): item is string => typeof item === 'string'))
     if (Array.isArray(settings.lockedObjects)) setLockedObjects(settings.lockedObjects.filter((item): item is number => Number.isFinite(item)))
     if (Array.isArray(settings.collapsedLayers)) setCollapsedLayers(settings.collapsedLayers.filter((item): item is string => typeof item === 'string'))
-    if (settings.layerNames && typeof settings.layerNames === 'object') setLayerNames(settings.layerNames as Record<string, string>)
+    if (settings.layerNames && typeof settings.layerNames === 'object') { const savedNames = settings.layerNames as Record<string, string>; setLayerNames({ ...savedNames, cut: savedNames.cut || savedNames.kiss || savedNames.die || 'Cut Path' }) }
     const restored = new File([blob], project.fileName || 'Skycut-artwork.png', { type: blob.type || 'image/png' })
     if (imageUrl) URL.revokeObjectURL(imageUrl)
     setFile(restored); setSourceDataUrl(project.sourceDataUrl); setArtworks(Array.isArray(project.artworks) && project.artworks.length ? project.artworks : [{ id: 1, name: restored.name, dataUrl: project.sourceDataUrl }]); setImageUrl(URL.createObjectURL(restored)); setSelectedPlacementId(null); setProjectPath(result.filePath || '')
@@ -1225,18 +1208,16 @@ export function SkycutCameraCut({ onClose }: { onClose: () => void }) {
     try {
       if (!valid || !placements.length || !placementsFit) throw new Error('The artwork must fit inside the sheet margins. Adjust the layout or margins.')
       if (tilingEnabled && !activeTile) throw new Error('Tile settings are invalid. Check tile width, height and overlap.')
-      const exportKissPaths = activeCutPaths.filter(path => path.operation === 'kiss')
-      const exportDiePaths = activeCutPaths.filter(path => path.operation === 'die')
-      if (!exportKissPaths.length && !exportDiePaths.length) throw new Error('Enable at least one cut layer and ensure valid contour paths are detected.')
+      if (!activeCutPaths.some(path => path.operation !== 'weeding')) throw new Error('Ensure valid contour paths are detected before exporting.')
       const tilePaths = tilingEnabled && activeTile ? clipSkycutPathsToTile(activeCutPaths, activeTile) : activeCutPaths
       const content = buildScalPlt(tilePaths, tilingEnabled && activeTile ? activeTile.width : dimensions.width, tilingEnabled && activeTile ? activeTile.height : dimensions.height)
       const encoded = new TextEncoder().encode(content)
       const bytes = encoded.buffer.slice(encoded.byteOffset, encoded.byteOffset + encoded.byteLength) as ArrayBuffer
-      const baseName = kissCutEnabled && dieCutEnabled ? 'Skycut-Cut-Paths' : kissCutEnabled ? 'Skycut-Kiss-Cut' : 'Skycut-Die-Cut'
+      const baseName = 'Skycut-Cut-Paths'
       const defaultName = `${baseName}${tilingEnabled && activeTile ? `-Tile-${activeTile.index}` : ''}.plt`
       const result = await getBridge()?.saveBinaryFile?.({ bytes, defaultName, extension: 'plt', filterName: 'Skycut PLT Plotter File' })
       if (!result?.ok && !result?.canceled) throw new Error(result?.error || 'PLT export is unavailable.')
-      setStatus(result.canceled ? 'PLT export cancelled.' : `PLT cutting paths saved${tilingEnabled && activeTile ? ` for tile ${activeTile.index}/${tiles.length}` : ''}. Kiss: ${exportKissPaths.length}, Die: ${exportDiePaths.length}.`)
+      setStatus(result.canceled ? 'PLT export cancelled.' : `PLT cutting paths saved${tilingEnabled && activeTile ? ` for tile ${activeTile.index}/${tiles.length}` : ''}. Paths: ${activeCutPaths.filter(path => path.operation !== 'weeding').length}.`)
     } catch (error) {
       setStatus(error instanceof Error ? error.message : String(error))
     } finally {
@@ -1315,13 +1296,8 @@ export function SkycutCameraCut({ onClose }: { onClose: () => void }) {
           <div className="skycut-layer-panel">
             <strong>Colour separation</strong>
             <label><input type="checkbox" checked={colorSeparationEnabled} onChange={event => setColorSeparationEnabled(event.target.checked)} /> Separate cutting paths by dominant artwork colours</label>
-            {colorSeparationEnabled && (colorRegions.length ? colorRegions.map(region => <label className="skycut-color-row" key={region.id}><span><i style={{ background: region.color }} />{region.color}{region.touchesEdge ? ' · touches image edge' : ''}</span><select value={colorOperations[region.id] || (region.touchesEdge ? 'none' : 'both')} onChange={event => setColorOperations(current => ({ ...current, [region.id]: event.target.value as ColorCutOperation }))}><option value="both">Kiss + Die</option><option value="kiss">Kiss Cut</option><option value="die">Die Cut</option><option value="none">No cut</option></select></label>) : <small>Analysing artwork colours…</small>)}
+            {colorSeparationEnabled && (colorRegions.length ? colorRegions.map(region => <label className="skycut-color-row" key={region.id}><span><i style={{ background: region.color }} />{region.color}{region.touchesEdge ? ' · touches image edge' : ''}</span><select value={colorOperations[region.id] === 'none' || (region.touchesEdge && colorOperations[region.id] == null) ? 'none' : 'cut'} onChange={event => setColorOperations(current => ({ ...current, [region.id]: event.target.value as ColorCutOperation }))}><option value="cut">Cut</option><option value="none">No cut</option></select></label>) : <small>Analysing artwork colours…</small>)}
             <small>Up to six dominant colour regions are extracted. Edge-touching regions default to No cut to avoid cutting opaque image backgrounds.</small>
-          </div>
-          <div className="skycut-layer-panel">
-            <strong>Cut operations</strong>
-            <label><input type="checkbox" checked={kissCutEnabled} onChange={event => setKissCutEnabled(event.target.checked)} /> Enable Kiss Cut</label>
-            <label><input type="checkbox" checked={dieCutEnabled} onChange={event => setDieCutEnabled(event.target.checked)} /> Enable Die Cut</label>
           </div>
           <div className="skycut-layer-panel">
             <strong>Production cutting sequence</strong>
@@ -1377,9 +1353,9 @@ export function SkycutCameraCut({ onClose }: { onClose: () => void }) {
           <p className="skycut-count">Placed objects: <b>{placements.length}</b></p>
           {!placementsFit && <p className="skycut-status skycut-fit-warning">One or more objects cross the sheet margin guides. Move or resize them before exporting.</p>}
           <button disabled={!file || busy || !valid || !placements.length || !placementsFit || !!contourError || !contours.length} onClick={exportPdf}>Export print PDF</button>
-          <button disabled={!file || busy || !valid || !placements.length || !placementsFit || !!contourError || !contours.length || (!kissCutEnabled && !dieCutEnabled)} onClick={exportPlt}>Export cut PLT</button>
+          <button disabled={!file || busy || !valid || !placements.length || !placementsFit || !!contourError || !contours.length} onClick={exportPlt}>Export cut PLT</button>
           <p className="skycut-status">{contourError || status}</p>
-          <p className="skycut-warning">Alpha-transparent artwork is cut around its visible pixels, including enclosed transparent areas. Opaque JPGs produce a rectangular outline. Positive contour offset expands the path; negative offset insets it. X/Y scale is applied around each sticker centre, and X/Y offsets shift the cut only. Print PDF contains artwork and four inward-facing L registration marks. The C24 manual specifies four corner marks, 15 mm default size, 1 mm thickness and a 0.75 mm minimum; the default 40 mm A4 layout uses 15 mm marks, 1 mm thickness, a 5 mm offset and 20 mm sheet margins; this preserves 24 stickers and places the marks 15 mm from the paper edge. Mark size and offset remain adjustable. Design-reference marks follow the actual enabled cut-path bounds; mark size and offset are independent settings. Page-bound marks use the paper dimensions; the app does not yet read a printer driver's printable-area bounds. Cut Preview displays independent Kiss Cut and Die Cut paths. PLT uses the SCAL command structure (TB25, CT1, PA, P0, U/D, @) and 1041 units/inch, matching the newer A4 reference header (8607 × 12172) and the SCUT6 mat_f value; the older v2 PLT reference uses 600 units/inch. PLT coordinates use the SCAL top-left origin, matching the print PDF and preview. Both enabled cut layers are combined into one single-tool PLT; enable only one layer to export it separately, and the filename identifies Kiss or Die. Separate blade-force/depth commands are not encoded. Camera recognition and physical cutting still require a controlled C24 test.</p>
+          <p className="skycut-warning">Alpha-transparent artwork is cut around its visible pixels, including enclosed transparent areas. Opaque JPGs produce a rectangular outline. Positive contour offset expands the path; negative offset insets it. X/Y scale is applied around each sticker centre, and X/Y offsets shift the cut only. Print PDF contains artwork and four inward-facing L registration marks. The C24 manual specifies four corner marks, 15 mm default size, 1 mm thickness and a 0.75 mm minimum; the default 40 mm A4 layout uses 15 mm marks, 1 mm thickness, a 5 mm offset and 20 mm sheet margins; this preserves 24 stickers and places the marks 15 mm from the paper edge. Mark size and offset remain adjustable. Design-reference marks follow the actual enabled cut-path bounds; mark size and offset are independent settings. Page-bound marks use the paper dimensions; the app does not yet read a printer driver's printable-area bounds. Cut Preview displays one generated cutting path per detected contour. The Skycut machine controls blade depth and pressure; the app exports geometry only. PLT uses the SCAL command structure (TB25, CT1, PA, P0, U/D, @) and 1041 units/inch, matching the newer A4 reference header (8607 × 12172) and the SCUT6 mat_f value; the older v2 PLT reference uses 600 units/inch. PLT coordinates use the SCAL top-left origin, matching the print PDF and preview. Speed, pressure and blade settings are not encoded. Camera recognition and physical cutting still require a controlled C24 test.</p>
         </aside>
         <section className="skycut-preview-area">
           <div className="skycut-zoom-controls">
@@ -1395,8 +1371,7 @@ export function SkycutCameraCut({ onClose }: { onClose: () => void }) {
             {imageUrl && showArtwork && (multiArtworkMode ? orderedPlacements.map((p, index) => { const id = getPlacementId(p, index); const artwork = artworks.find(item => item.id === p.artworkId); const stats = objectCutStats.get(id) || { points: 0, bezierSegments: 0 }; const name = artwork?.name || 'Artwork'; return <div key={id} title={`${name}\n${stats.bezierSegments.toLocaleString()} cubic Bézier segments\n${stats.points.toLocaleString()} cut points`} onPointerDown={event => handlePlacementPointerDown(event, id)} className={`skycut-sticker draggable ${selectedPlacementId === id ? 'selected' : ''}`} style={{ left: p.x / dimensions.width * sheetStyle.width, top: p.y / dimensions.height * sheetStyle.height, width: p.width / dimensions.width * sheetStyle.width, height: p.height / dimensions.height * sheetStyle.height, backgroundImage: artwork ? 'url("' + artwork.dataUrl + '")' : 'none', backgroundSize: 'contain', backgroundPosition: 'center', backgroundColor: 'transparent', transform: `rotate(${p.rotationDeg || 0}deg)` }} /> }) : printCutPairs.map((pair, index) => { const p = pair.print; const id = getPlacementId(p, index); const stats = objectCutStats.get(id) || { points: 0, bezierSegments: 0 }; const name = file?.name || 'Artwork'; return <div key={id} title={`${name}\n${stats.bezierSegments.toLocaleString()} cubic Bézier segments\n${stats.points.toLocaleString()} cut points`} onPointerDown={event => handlePlacementPointerDown(event, id)} className={`skycut-sticker ${layoutMode === 'custom' ? 'draggable' : ''} ${selectedPlacementId === id ? 'selected' : ''}`} style={{ left: p.x / dimensions.width * sheetStyle.width, top: p.y / dimensions.height * sheetStyle.height, width: p.width / dimensions.width * sheetStyle.width, height: p.height / dimensions.height * sheetStyle.height, backgroundImage: 'url("' + imageUrl + '")', backgroundSize: 'contain', backgroundPosition: 'center', backgroundColor: 'transparent', transform: `rotate(${p.rotationDeg || 0}deg)` }} /> }))}
             {imageUrl && previewMode === 'cut' && <svg className="skycut-cut-overlay" viewBox={'0 0 ' + dimensions.width + ' ' + dimensions.height} preserveAspectRatio="none">
               {showOutline && outlinePaths.map((path, index) => <polygon key={'outline-' + index} data-placement-id={path.placementId} points={path.points.map(point => point.x + ',' + point.y).join(' ')} fill="none" stroke="#64748b" strokeWidth="0.16" strokeDasharray="0.7 0.5" vectorEffect="non-scaling-stroke" />)}
-              {showKissCut && kissCutPaths.map((path, index) => <polygon key={'kiss-' + index} data-placement-id={path.placementId} points={path.points.map(point => point.x + ',' + point.y).join(' ')} fill="none" stroke={colorSeparationEnabled && path.colorId ? colorRegions.find(region => region.id === path.colorId)?.color || '#ff0000' : '#ff0000'} strokeWidth="0.6" vectorEffect="non-scaling-stroke" />)}
-              {showDieCut && dieCutPaths.map((path, index) => <polygon key={'die-' + index} data-placement-id={path.placementId} points={path.points.map(point => point.x + ',' + point.y).join(' ')} fill="none" stroke={colorSeparationEnabled && path.colorId ? colorRegions.find(region => region.id === path.colorId)?.color || '#2563eb' : '#2563eb'} strokeWidth="0.2" vectorEffect="non-scaling-stroke" />)}
+              {showCutPath && cutPaths.map((path, index) => <polygon key={'cut-' + index} data-placement-id={path.placementId} points={path.points.map(point => point.x + ',' + point.y).join(' ')} fill="none" stroke={colorSeparationEnabled && path.colorId ? colorRegions.find(region => region.id === path.colorId)?.color || '#ff2020' : '#ff2020'} strokeWidth="0.45" vectorEffect="non-scaling-stroke" />)}
               {activeCutPaths.filter(path => path.operation === 'weeding').map((path, index) => <polyline key={'weed-' + index} points={path.points.map(point => point.x + ',' + point.y).join(' ')} fill="none" stroke="#16a34a" strokeWidth="0.35" strokeDasharray="1 0.5" vectorEffect="non-scaling-stroke" />)}
             </svg>}
             {imageUrl && registrationMarksEnabled && showRegistrationMarks && <svg className="skycut-registration-overlay" viewBox={'0 0 ' + dimensions.width + ' ' + dimensions.height} preserveAspectRatio="none">{registrationLines.map((line, index) => <line key={'reg-' + index} x1={line.x1} y1={line.y1} x2={line.x2} y2={line.y2} stroke="#000000" strokeWidth={markThickness} strokeLinecap="square" />)}</svg>}
@@ -1415,15 +1390,15 @@ export function SkycutCameraCut({ onClose }: { onClose: () => void }) {
             <button disabled={!file || !valid || !placements.length || !placementsFit || !activeCutPaths.length} onClick={restartPlaybackPreview}>Restart</button>
             <small>Preview follows the generated PLT cutting-path order, showing pen-up travel between contours and pen-down cutting movements. Registration scanning is not shown.</small>
           </div>
-          <small>{dimensions.label} · {placements.length} placed object(s) · {contours.length} artwork contours · {kissCutPaths.length} kiss paths · {dieCutPaths.length} die paths · {cutPointCount.toLocaleString()} cut points · {bezierSegmentCount.toLocaleString()} cubic Bézier segments (flattened for PLT) · {registrationLines.length / 2} registration marks · 300 DPI</small>
+          <small>{dimensions.label} · {placements.length} placed object(s) · {contours.length} artwork contours · {cutPaths.length} cut paths · {cutPointCount.toLocaleString()} cut points · {bezierSegmentCount.toLocaleString()} cubic Bézier segments (flattened for PLT) · {registrationLines.length / 2} registration marks · 300 DPI</small>
         </section>
         <aside className="skycut-layers-dock">
           <div className="skycut-layers-title"><strong>Layers</strong><small>{placements.length} object(s) · {layerOrder.length} layers</small></div>
           <div className="skycut-layer-tree">
             {layerOrder.map(layer => {
-              const visible = layer === 'artwork' ? showArtwork : layer === 'outline' ? showOutline : layer === 'registration' ? showRegistrationMarks : layer === 'kiss' ? showKissCut : showDieCut
-              const setVisible = layer === 'artwork' ? setShowArtwork : layer === 'outline' ? setShowOutline : layer === 'registration' ? setShowRegistrationMarks : layer === 'kiss' ? setShowKissCut : setShowDieCut
-              const count = layer === 'artwork' ? placements.length : layer === 'outline' ? outlinePaths.length : layer === 'registration' ? registrationLines.length / 2 : layer === 'kiss' ? kissCutPaths.length : dieCutPaths.length
+              const visible = layer === 'artwork' ? showArtwork : layer === 'outline' ? showOutline : layer === 'registration' ? showRegistrationMarks : showCutPath
+              const setVisible = layer === 'artwork' ? setShowArtwork : layer === 'outline' ? setShowOutline : layer === 'registration' ? setShowRegistrationMarks : setShowCutPath
+              const count = layer === 'artwork' ? placements.length : layer === 'outline' ? outlinePaths.length : layer === 'registration' ? registrationLines.length / 2 : cutPaths.length
               const isCollapsed = collapsedLayers.includes(layer)
               return <div className="skycut-layer-group" key={layer}
                 draggable={!lockedLayers.includes(layer)}
@@ -1466,12 +1441,11 @@ export function SkycutCameraCut({ onClose }: { onClose: () => void }) {
                       <label>Height (mm)<input type="number" min="1" step="0.5" value={selected.height} onChange={event => updatePlacement(selectedPlacementId, { height: Number(event.target.value) })} /></label>
                       <label>Rotation (°)<input type="number" step="1" value={selected.rotationDeg || 0} onChange={event => updatePlacement(selectedPlacementId, { rotationDeg: Number(event.target.value) })} /></label>
                     </div>}
-                    <label>Cut operation<select value={settings.operation} onChange={event => updateSettings({ operation: event.target.value as ObjectCutSettings['operation'] })}><option value="both">Kiss + Die</option><option value="kiss">Kiss Cut only</option><option value="die">Die Cut only</option><option value="none">No cutting</option></select></label>
                     <div className="skycut-fields"><label>Passes<input type="number" min="1" max="10" value={settings.passes} onChange={event => updateSettings({ passes: event.target.value })} /></label><label>Speed note<input type="number" min="1" value={settings.speed} onChange={event => updateSettings({ speed: event.target.value })} /></label><label>Pressure note<input type="number" min="1" value={settings.pressure} onChange={event => updateSettings({ pressure: event.target.value })} /></label><label>Blade offset (mm)<input type="number" min="0" step="0.01" value={settings.bladeOffset} onChange={event => updateSettings({ bladeOffset: event.target.value })} /></label></div>
                     <small>Pass count affects generated paths. Speed, pressure and blade offset are saved as object settings only; no verified C24 command mapping is available yet.</small>
                   </div>
                 })()}
-                {!isCollapsed && layer !== 'artwork' && <div className="skycut-layer-detail">{layer === 'outline' ? 'Detected artwork contours' : layer === 'registration' ? 'Four camera registration marks' : layer === 'kiss' ? 'Kiss-cut tool paths · red' : 'Die-cut tool paths · blue'}</div>}
+                {!isCollapsed && layer !== 'artwork' && <div className="skycut-layer-detail">{layer === 'outline' ? 'Detected artwork contours' : layer === 'registration' ? 'Four camera registration marks' : 'Single generated cutting path per contour'}</div>}
               </div>
             })}
           </div>
