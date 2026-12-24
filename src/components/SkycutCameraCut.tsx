@@ -864,7 +864,7 @@ export function SkycutCameraCut({ onClose }: { onClose: () => void }) {
     const drawH = image.naturalHeight * scale
     context.drawImage(image, (canvas.width - drawW) / 2, (canvas.height - drawH) / 2, drawW, drawH)
     return canvas
-  }, [imageUrl, w, h, multiArtworkMode, artworks, dimensions.width, dimensions.height])
+  }, [imageUrl, w, h, multiArtworkMode, artworks, placements, dimensions.width, dimensions.height])
 
   useEffect(() => {
     let cancelled = false
