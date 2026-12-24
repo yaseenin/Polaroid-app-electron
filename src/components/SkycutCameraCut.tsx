@@ -726,6 +726,17 @@ export function SkycutCameraCut({ onClose }: { onClose: () => void }) {
     ...(kissCutEnabled ? kissCutPaths : []),
     ...(dieCutEnabled ? dieCutPaths : []),
   ].reduce((sum, path) => sum + (path.bezierCurveCount || 0), 0)
+  const objectCutStats = useMemo(() => {
+    const stats = new Map<number, { points: number; bezierSegments: number }>()
+    for (const path of [...kissCutPaths, ...dieCutPaths]) {
+      if (path.placementId == null) continue
+      const current = stats.get(path.placementId) || { points: 0, bezierSegments: 0 }
+      current.points += path.points.length + (path.closed === false ? 0 : 1)
+      current.bezierSegments += path.bezierCurveCount || 0
+      stats.set(path.placementId, current)
+    }
+    return stats
+  }, [kissCutPaths, dieCutPaths])
   const fitPreviewScale = Math.min(420 / dimensions.width, 520 / dimensions.height)
   const previewScale = fitPreviewScale * sheetZoom / 100
   const sheetStyle = { width: dimensions.width * previewScale, height: dimensions.height * previewScale }
@@ -969,11 +980,19 @@ export function SkycutCameraCut({ onClose }: { onClose: () => void }) {
     drag.currentY = nextY
     drag.element.style.left = `${nextX * previewScale}px`
     drag.element.style.top = `${nextY * previewScale}px`
+    const sheet = drag.element.closest('.skycut-sheet')
+    const shiftX = nextX - drag.startX
+    const shiftY = nextY - drag.startY
+    sheet?.querySelectorAll<SVGElement>(`[data-placement-id="${drag.id}"]`).forEach(path => {
+      path.setAttribute('transform', `translate(${shiftX} ${shiftY})`)
+    })
   }
   const handlePlacementPointerUp = () => {
     const drag = dragRef.current
     if (!drag) return
     dragRef.current = null
+    const sheet = drag.element.closest('.skycut-sheet')
+    sheet?.querySelectorAll<SVGElement>(`[data-placement-id="${drag.id}"]`).forEach(path => path.removeAttribute('transform'))
     if (drag.currentX === drag.startX && drag.currentY === drag.startY) return
     const base = layoutMode === 'custom' ? customPlacements : placements.map((item, index) => ({ ...item, id: getPlacementId(item, index) }))
     setCustomPlacements(base.map((item, index) => getPlacementId(item, index) === drag.id ? { ...item, x: drag.currentX, y: drag.currentY } : item))
@@ -1373,11 +1392,11 @@ export function SkycutCameraCut({ onClose }: { onClose: () => void }) {
           <div className="skycut-sheet" style={sheetStyle} onPointerMove={handlePlacementPointerMove} onPointerUp={handlePlacementPointerUp} onPointerCancel={handlePlacementPointerUp}>
             <div className="skycut-margin-guide" style={{ left: `${mLeft / dimensions.width * 100}%`, top: `${mTop / dimensions.height * 100}%`, width: `${(dimensions.width - mLeft - mRight) / dimensions.width * 100}%`, height: `${(dimensions.height - mTop - mBottom) / dimensions.height * 100}%` }} />
             {tilingEnabled && activeTile && <div className="skycut-tile-guide" style={{ left: `${activeTile.left / dimensions.width * 100}%`, top: `${activeTile.top / dimensions.height * 100}%`, width: `${activeTile.width / dimensions.width * 100}%`, height: `${activeTile.height / dimensions.height * 100}%` }}><span>Tile {activeTile.index}</span></div>}
-            {imageUrl && showArtwork && (multiArtworkMode ? orderedPlacements.map((p, index) => { const id = getPlacementId(p, index); const artwork = artworks.find(item => item.id === p.artworkId); return <div key={id} onPointerDown={event => handlePlacementPointerDown(event, id)} className={`skycut-sticker draggable ${selectedPlacementId === id ? 'selected' : ''}`} style={{ left: p.x / dimensions.width * sheetStyle.width, top: p.y / dimensions.height * sheetStyle.height, width: p.width / dimensions.width * sheetStyle.width, height: p.height / dimensions.height * sheetStyle.height, backgroundImage: artwork ? 'url("' + artwork.dataUrl + '")' : 'none', backgroundSize: 'contain', backgroundPosition: 'center', backgroundColor: 'transparent', transform: `rotate(${p.rotationDeg || 0}deg)` }} /> }) : printCutPairs.map((pair, index) => { const p = pair.print; const id = getPlacementId(p, index); return <div key={id} onPointerDown={event => handlePlacementPointerDown(event, id)} className={`skycut-sticker ${layoutMode === 'custom' ? 'draggable' : ''} ${selectedPlacementId === id ? 'selected' : ''}`} style={{ left: p.x / dimensions.width * sheetStyle.width, top: p.y / dimensions.height * sheetStyle.height, width: p.width / dimensions.width * sheetStyle.width, height: p.height / dimensions.height * sheetStyle.height, backgroundImage: 'url("' + imageUrl + '")', backgroundSize: 'contain', backgroundPosition: 'center', backgroundColor: 'transparent', transform: `rotate(${p.rotationDeg || 0}deg)` }} /> }))}
+            {imageUrl && showArtwork && (multiArtworkMode ? orderedPlacements.map((p, index) => { const id = getPlacementId(p, index); const artwork = artworks.find(item => item.id === p.artworkId); const stats = objectCutStats.get(id) || { points: 0, bezierSegments: 0 }; const name = artwork?.name || 'Artwork'; return <div key={id} title={`${name}\n${stats.bezierSegments.toLocaleString()} cubic Bézier segments\n${stats.points.toLocaleString()} cut points`} onPointerDown={event => handlePlacementPointerDown(event, id)} className={`skycut-sticker draggable ${selectedPlacementId === id ? 'selected' : ''}`} style={{ left: p.x / dimensions.width * sheetStyle.width, top: p.y / dimensions.height * sheetStyle.height, width: p.width / dimensions.width * sheetStyle.width, height: p.height / dimensions.height * sheetStyle.height, backgroundImage: artwork ? 'url("' + artwork.dataUrl + '")' : 'none', backgroundSize: 'contain', backgroundPosition: 'center', backgroundColor: 'transparent', transform: `rotate(${p.rotationDeg || 0}deg)` }} /> }) : printCutPairs.map((pair, index) => { const p = pair.print; const id = getPlacementId(p, index); const stats = objectCutStats.get(id) || { points: 0, bezierSegments: 0 }; const name = file?.name || 'Artwork'; return <div key={id} title={`${name}\n${stats.bezierSegments.toLocaleString()} cubic Bézier segments\n${stats.points.toLocaleString()} cut points`} onPointerDown={event => handlePlacementPointerDown(event, id)} className={`skycut-sticker ${layoutMode === 'custom' ? 'draggable' : ''} ${selectedPlacementId === id ? 'selected' : ''}`} style={{ left: p.x / dimensions.width * sheetStyle.width, top: p.y / dimensions.height * sheetStyle.height, width: p.width / dimensions.width * sheetStyle.width, height: p.height / dimensions.height * sheetStyle.height, backgroundImage: 'url("' + imageUrl + '")', backgroundSize: 'contain', backgroundPosition: 'center', backgroundColor: 'transparent', transform: `rotate(${p.rotationDeg || 0}deg)` }} /> }))}
             {imageUrl && previewMode === 'cut' && <svg className="skycut-cut-overlay" viewBox={'0 0 ' + dimensions.width + ' ' + dimensions.height} preserveAspectRatio="none">
-              {showOutline && outlinePaths.map((path, index) => <polygon key={'outline-' + index} points={path.points.map(point => point.x + ',' + point.y).join(' ')} fill="none" stroke="#64748b" strokeWidth="0.16" strokeDasharray="0.7 0.5" vectorEffect="non-scaling-stroke" />)}
-              {showKissCut && kissCutPaths.map((path, index) => <polygon key={'kiss-' + index} points={path.points.map(point => point.x + ',' + point.y).join(' ')} fill="none" stroke={colorSeparationEnabled && path.colorId ? colorRegions.find(region => region.id === path.colorId)?.color || '#ff0000' : '#ff0000'} strokeWidth="0.6" vectorEffect="non-scaling-stroke" />)}
-              {showDieCut && dieCutPaths.map((path, index) => <polygon key={'die-' + index} points={path.points.map(point => point.x + ',' + point.y).join(' ')} fill="none" stroke={colorSeparationEnabled && path.colorId ? colorRegions.find(region => region.id === path.colorId)?.color || '#2563eb' : '#2563eb'} strokeWidth="0.2" vectorEffect="non-scaling-stroke" />)}
+              {showOutline && outlinePaths.map((path, index) => <polygon key={'outline-' + index} data-placement-id={path.placementId} points={path.points.map(point => point.x + ',' + point.y).join(' ')} fill="none" stroke="#64748b" strokeWidth="0.16" strokeDasharray="0.7 0.5" vectorEffect="non-scaling-stroke" />)}
+              {showKissCut && kissCutPaths.map((path, index) => <polygon key={'kiss-' + index} data-placement-id={path.placementId} points={path.points.map(point => point.x + ',' + point.y).join(' ')} fill="none" stroke={colorSeparationEnabled && path.colorId ? colorRegions.find(region => region.id === path.colorId)?.color || '#ff0000' : '#ff0000'} strokeWidth="0.6" vectorEffect="non-scaling-stroke" />)}
+              {showDieCut && dieCutPaths.map((path, index) => <polygon key={'die-' + index} data-placement-id={path.placementId} points={path.points.map(point => point.x + ',' + point.y).join(' ')} fill="none" stroke={colorSeparationEnabled && path.colorId ? colorRegions.find(region => region.id === path.colorId)?.color || '#2563eb' : '#2563eb'} strokeWidth="0.2" vectorEffect="non-scaling-stroke" />)}
               {activeCutPaths.filter(path => path.operation === 'weeding').map((path, index) => <polyline key={'weed-' + index} points={path.points.map(point => point.x + ',' + point.y).join(' ')} fill="none" stroke="#16a34a" strokeWidth="0.35" strokeDasharray="1 0.5" vectorEffect="non-scaling-stroke" />)}
             </svg>}
             {imageUrl && registrationMarksEnabled && showRegistrationMarks && <svg className="skycut-registration-overlay" viewBox={'0 0 ' + dimensions.width + ' ' + dimensions.height} preserveAspectRatio="none">{registrationLines.map((line, index) => <line key={'reg-' + index} x1={line.x1} y1={line.y1} x2={line.x2} y2={line.y2} stroke="#000000" strokeWidth={markThickness} strokeLinecap="square" />)}</svg>}
