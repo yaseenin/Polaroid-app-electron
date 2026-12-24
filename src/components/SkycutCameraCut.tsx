@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type PointerEvent } from 'react'
 import { getBridge } from '../lib/bridge'
 import { fitClosedCutContour, simplifyClosedCutContour } from '../lib/skycutBezier'
+import ClipperLib from 'clipper-lib'
 import { buildSkycutWeedingPaths, clipSkycutPathsToTile, createSkycutTiles, perforateSkycutPaths, repeatSkycutPaths, sortSkycutPaths, type CutSortMode, type SkycutPath } from '../lib/skycutProduction'
 import './SkycutCameraCut.css'
 
@@ -184,11 +185,18 @@ function buildCutBoundsPlacement(paths: CutPath[]): Placement[] {
 }
 
 function buildPlacements(
-  stickerW: number, stickerH: number, gap: number, marginTop: number, marginLeft: number, rows: number, cols: number,
+  sheetW: number, sheetH: number, stickerW: number, stickerH: number, gap: number,
+  marginTop: number, marginRight: number, marginBottom: number, marginLeft: number, rows: number, cols: number,
 ): Placement[] {
   const placements: Placement[] = []
-  for (let row = 0; row < rows; row += 1) {
-    for (let col = 0; col < cols; col += 1) {
+  const availableW = sheetW - marginLeft - marginRight
+  const availableH = sheetH - marginTop - marginBottom
+  const maxCols = stickerW > 0 && gap >= 0 ? Math.max(0, Math.floor((availableW + gap) / (stickerW + gap))) : 0
+  const maxRows = stickerH > 0 && gap >= 0 ? Math.max(0, Math.floor((availableH + gap) / (stickerH + gap))) : 0
+  const fittedCols = Math.min(cols, maxCols)
+  const fittedRows = Math.min(rows, maxRows)
+  for (let row = 0; row < fittedRows; row += 1) {
+    for (let col = 0; col < fittedCols; col += 1) {
       placements.push({ id: placements.length + 1, x: marginLeft + col * (stickerW + gap), y: marginTop + row * (stickerH + gap), width: stickerW, height: stickerH, rotationDeg: 0 })
     }
   }
@@ -391,37 +399,31 @@ function polygonArea(points: Point[]): number {
   }, 0) / 2
 }
 
-function offsetPolygon(points: Point[], distance: number): Point[] {
-  if (points.length < 3 || Math.abs(distance) < 1e-6) return points
-  const result: Point[] = []
-  for (let i = 0; i < points.length; i += 1) {
-    const previous = points[(i + points.length - 1) % points.length]
-    const current = points[i]
-    const next = points[(i + 1) % points.length]
-    const d1 = { x: current.x - previous.x, y: current.y - previous.y }
-    const d2 = { x: next.x - current.x, y: next.y - current.y }
-    const l1 = Math.hypot(d1.x, d1.y)
-    const l2 = Math.hypot(d2.x, d2.y)
-    if (!l1 || !l2) {
-      result.push(current)
-      continue
-    }
-    const n1 = { x: d1.y / l1, y: -d1.x / l1 }
-    const n2 = { x: d2.y / l2, y: -d2.x / l2 }
-    const p1 = { x: current.x + n1.x * distance, y: current.y + n1.y * distance }
-    const p2 = { x: current.x + n2.x * distance, y: current.y + n2.y * distance }
-    const cross = d1.x * d2.y - d1.y * d2.x
-    if (Math.abs(cross) < 1e-8) {
-      result.push({ x: (p1.x + p2.x) / 2, y: (p1.y + p2.y) / 2 })
-      continue
-    }
-    const t = ((p2.x - p1.x) * d2.y - (p2.y - p1.y) * d2.x) / cross
-    const intersection = { x: p1.x + d1.x * t, y: p1.y + d1.y * t }
-    const miter = Math.hypot(intersection.x - current.x, intersection.y - current.y)
-    if (miter <= Math.abs(distance) * 8 + 0.01) result.push(intersection)
-    else result.push(p1, p2)
+function offsetPolygon(points: Point[], distance: number): Point[][] {
+  if (points.length < 3) return []
+  if (Math.abs(distance) < 1e-6) return [points]
+  const scale = 10000
+  const path: Array<{ X: number; Y: number }> = []
+  for (const point of points) {
+    if (!Number.isFinite(point.x) || !Number.isFinite(point.y)) return []
+    const next = { X: Math.round(point.x * scale), Y: Math.round(point.y * scale) }
+    const previous = path[path.length - 1]
+    if (!previous || previous.X !== next.X || previous.Y !== next.Y) path.push(next)
   }
-  return result.length >= 3 ? result : points
+  if (path.length > 1 && path[0].X === path[path.length - 1].X && path[0].Y === path[path.length - 1].Y) path.pop()
+  if (path.length < 3) return []
+  try {
+    const offsetter = new ClipperLib.ClipperOffset(2, 0.05 * scale)
+    if (!offsetter.AddPath(path, ClipperLib.JoinType.jtRound, ClipperLib.EndType.etClosedPolygon)) return []
+    const solution: Array<Array<{ X: number; Y: number }>> = []
+    offsetter.Execute(solution, distance * scale)
+    return solution
+      .filter(contour => contour.length >= 3)
+      .map(contour => contour.map(point => ({ x: point.X / scale, y: point.Y / scale })))
+      .filter(contour => Math.abs(polygonArea(contour)) > 1e-6)
+  } catch {
+    return []
+  }
 }
 
 function buildCutPaths(contours: Point[][], pairs: PrintCutPair[], offsetMm: number, scaleX: number, scaleY: number, offsetX: number, offsetY: number, sourceWidthPx: number, sourceHeightPx: number, colorId?: number): CutPath[] {
@@ -436,13 +438,15 @@ function buildCutPaths(contours: Point[][], pairs: PrintCutPair[], offsetMm: num
     for (const contour of contours) {
       const localMm = contour.map(point => ({ x: point.x / sourceWidthPx * placement.width, y: point.y / sourceHeightPx * placement.height }))
       const cleaned = simplifyClosedCutContour(localMm, 0.06)
-      const adjusted = offsetPolygon(cleaned, offsetMm)
-      const points = adjusted.map(point => {
-        const sxPt = (point.x - placement.width / 2) * scaleX
-        const syPt = (point.y - placement.height / 2) * scaleY
-        return { x: cx + sxPt * cos - syPt * sin + offsetX, y: cy + sxPt * sin + syPt * cos + offsetY }
-      })
-      if (points.length >= 3 && Math.abs(polygonArea(points)) > 0.01) paths.push({ points, placementId: pair.id, closed: true, colorId })
+      const adjustedContours = offsetPolygon(cleaned, offsetMm)
+      for (const adjusted of adjustedContours) {
+        const points = adjusted.map(point => {
+          const sxPt = (point.x - placement.width / 2) * scaleX
+          const syPt = (point.y - placement.height / 2) * scaleY
+          return { x: cx + sxPt * cos - syPt * sin + offsetX, y: cy + sxPt * sin + syPt * cos + offsetY }
+        })
+        if (points.length >= 3 && Math.abs(polygonArea(points)) > 0.01) paths.push({ points, placementId: pair.id, closed: true, colorId })
+      }
     }
   }
   return paths
@@ -599,8 +603,8 @@ export function SkycutCameraCut({ onClose }: { onClose: () => void }) {
   const placements = useMemo(() => {
     if (!valid) return []
     if (layoutMode === 'custom') return customPlacements.map((item, index) => ({ ...item, id: getPlacementId(item, index) }))
-    return buildPlacements(w, h, g, mTop, mLeft, layoutMode === 'array' ? rows : 1, layoutMode === 'array' ? columns : 1)
-  }, [valid, layoutMode, customPlacements, w, h, g, mTop, mLeft, rows, columns])
+    return buildPlacements(dimensions.width, dimensions.height, w, h, g, mTop, mRight, mBottom, mLeft, layoutMode === 'array' ? rows : 1, layoutMode === 'array' ? columns : 1)
+  }, [valid, layoutMode, customPlacements, dimensions.width, dimensions.height, w, h, g, mTop, mRight, mBottom, mLeft, rows, columns])
   const placementsRef = useRef<Placement[]>(placements)
   placementsRef.current = placements
   const placementsFit = placements.length > 0 && placements.every(item => {
@@ -910,6 +914,7 @@ export function SkycutCameraCut({ onClose }: { onClose: () => void }) {
     return () => {
       removeFileListener?.()
       removeErrorListener?.()
+      void bridge?.stopSkycutHotFolder?.()
     }
   }, [])
 
