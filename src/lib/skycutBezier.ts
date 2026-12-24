@@ -285,10 +285,7 @@ function collectClosedSegment(points: Point[], start: number, end: number): Poin
 function tryFitCircleContour(points: Point[]): { points: Point[]; curveCount: number } | null {
   if (points.length < 12) return null
 
-  const centre = points.reduce(
-    (sum, point) => ({ x: sum.x + point.x / points.length, y: sum.y + point.y / points.length }),
-    { x: 0, y: 0 },
-  )
+  const centre = polygonCentroid(points)
   const radii = points.map(point => length(subtract(point, centre)))
   const radius = radii.reduce((sum, value) => sum + value, 0) / radii.length
   if (!Number.isFinite(radius) || radius < 1) return null
