@@ -29,6 +29,8 @@ type PrintCutPair = { id: number; print: Placement; cut: Placement }
 type CutPath = SkycutPath
 type RegistrationLine = { x1: number; y1: number; x2: number; y2: number }
 
+const getPlacementId = (placement: Placement, index: number) => placement.id ?? index + 1
+
 async function readEmbeddedDpi(file: File): Promise<{ x: number; y: number }> {
   const buffer = await file.arrayBuffer()
   const view = new DataView(buffer)
@@ -100,7 +102,11 @@ async function readEmbeddedDpi(file: File): Promise<{ x: number; y: number }> {
       const type = view.getUint32(offset, false)
       const size = view.getUint32(offset + 4, true)
       const data = offset + 8
-      if (type === 0x45584946) { const dpi = readTiff(data, size); if (dpi) return dpi }
+      if (type === 0x45584946 && data + size <= buffer.byteLength) {
+        const hasExifHeader = size >= 6 && view.getUint32(data, false) === 0x45786966 && view.getUint16(data + 4, false) === 0
+        const dpi = readTiff(hasExifHeader ? data + 6 : data, hasExifHeader ? size - 6 : size)
+        if (dpi) return dpi
+      }
       offset = data + size + (size & 1)
     }
   }
@@ -122,10 +128,18 @@ function getRegistrationBounds(
   let bottom = sheetH - offsetMm
   if (reference === 'design') {
     if (!placements.length) return null
-    left = Math.min(...placements.map(item => item.x)) - offsetMm
-    top = Math.min(...placements.map(item => item.y)) - offsetMm
-    right = Math.max(...placements.map(item => item.x + item.width)) + offsetMm
-    bottom = Math.max(...placements.map(item => item.y + item.height)) + offsetMm
+    const boxes = placements.map(item => {
+      const angle = (item.rotationDeg || 0) * Math.PI / 180
+      const rotW = Math.abs(Math.cos(angle)) * item.width + Math.abs(Math.sin(angle)) * item.height
+      const rotH = Math.abs(Math.sin(angle)) * item.width + Math.abs(Math.cos(angle)) * item.height
+      const cx = item.x + item.width / 2
+      const cy = item.y + item.height / 2
+      return { left: cx - rotW / 2, top: cy - rotH / 2, right: cx + rotW / 2, bottom: cy + rotH / 2 }
+    })
+    left = Math.min(...boxes.map(b => b.left)) - offsetMm
+    top = Math.min(...boxes.map(b => b.top)) - offsetMm
+    right = Math.max(...boxes.map(b => b.right)) + offsetMm
+    bottom = Math.max(...boxes.map(b => b.bottom)) + offsetMm
   }
   if (left < 0 || top < 0 || right > sheetW || bottom > sheetH || right <= left || bottom <= top) return null
   return { left, top, right, bottom }
@@ -198,8 +212,6 @@ function extractAlphaContours(canvas: HTMLCanvasElement, threshold = 16, thresho
   const context = canvas.getContext('2d', { willReadFrequently: true })
   if (!context) throw new Error('Canvas is unavailable for contour detection.')
   const { data, width, height } = context.getImageData(0, 0, canvas.width, canvas.height)
-  // Alpha mode follows transparency. Brightness mode follows dark artwork on a light background.
-  // Both retain anti-aliased edge values so marching squares can interpolate the boundary.
   const sampleAt = (x: number, y: number) => {
     if (x < 0 || y < 0 || x >= width || y >= height) return 0
     const index = (y * width + x) * 4
@@ -221,12 +233,7 @@ function extractAlphaContours(canvas: HTMLCanvasElement, threshold = 16, thresho
 
   for (let y = -1; y < height; y += 1) {
     for (let x = -1; x < width; x += 1) {
-      const values = [
-        sampleAt(x, y),
-        sampleAt(x + 1, y),
-        sampleAt(x + 1, y + 1),
-        sampleAt(x, y + 1),
-      ]
+      const values = [sampleAt(x, y), sampleAt(x + 1, y), sampleAt(x + 1, y + 1), sampleAt(x, y + 1)]
       const high = values.map(value => value >= threshold)
       const code = (high[0] ? 1 : 0) | (high[1] ? 2 : 0) | (high[2] ? 4 : 0) | (high[3] ? 8 : 0)
       if (code === 0 || code === 15) continue
@@ -250,7 +257,6 @@ function extractAlphaContours(canvas: HTMLCanvasElement, threshold = 16, thresho
       if (crossed.length === 2) {
         pairs.push([crossed[0], crossed[1]])
       } else if (crossed.length === 4) {
-        // Resolve diagonal pixel patterns from the cell's interpolated centre.
         const centreHigh = values.reduce((sum, value) => sum + value, 0) / 4 >= threshold
         if (code === 5) {
           if (centreHigh) pairs.push([0, 1], [2, 3])
@@ -294,21 +300,23 @@ function extractAlphaContours(canvas: HTMLCanvasElement, threshold = 16, thresho
       loop.push(currentPoint)
       const candidates = (outgoing.get(currentKey) || []).filter(index => !segments[index].used)
       if (!candidates.length) break
-      // At a contour junction, continue along the smoothest boundary instead
-      // of taking the first segment in insertion order. This prevents separate
-      // bitmap boundaries from being stitched together by a diagonal bridge.
       const incoming = { x: currentPoint.x - previousPoint.x, y: currentPoint.y - previousPoint.y }
       const incomingLength = Math.hypot(incoming.x, incoming.y) || 1
-      const nextIndex = candidates.reduce((best, candidate) => {
+      let bestIndex = -1
+      let bestContinuity = -Infinity
+      for (const candidate of candidates) {
         const segment = segments[candidate]
         const endpoint = pointKey(segment.a) === currentKey ? segment.b : segment.a
         const outgoingVector = { x: endpoint.x - currentPoint.x, y: endpoint.y - currentPoint.y }
         const outgoingLength = Math.hypot(outgoingVector.x, outgoingVector.y) || 1
         const continuity = (incoming.x * outgoingVector.x + incoming.y * outgoingVector.y) / (incomingLength * outgoingLength)
-        if (best === null || continuity > best.continuity) return { index: candidate, continuity }
-        return best
-      }, null as { index: number; continuity: number } | null)!.index
-      const next = segments[nextIndex]
+        if (continuity > bestContinuity) {
+          bestContinuity = continuity
+          bestIndex = candidate
+        }
+      }
+      if (bestIndex < 0) break
+      const next = segments[bestIndex]
       next.used = true
       currentPoint = pointKey(next.a) === currentKey ? next.b : next.a
       currentKey = pointKey(currentPoint)
@@ -322,6 +330,7 @@ function extractAlphaContours(canvas: HTMLCanvasElement, threshold = 16, thresho
   }
   return loops
 }
+
 function extractColorRegions(canvas: HTMLCanvasElement): Array<{ id: number; color: string; contours: Point[][]; touchesEdge: boolean }> {
   const context = canvas.getContext('2d', { willReadFrequently: true })
   if (!context) throw new Error('Canvas is unavailable for color separation.')
@@ -353,9 +362,13 @@ function extractColorRegions(canvas: HTMLCanvasElement): Array<{ id: number; col
     })
     return best
   }
+  const maskCanvas = document.createElement('canvas')
+  maskCanvas.width = canvas.width; maskCanvas.height = canvas.height
+  const maskContext = maskCanvas.getContext('2d', { willReadFrequently: true })
+  if (!maskContext) return []
   const regions: Array<{ id: number; color: string; contours: Point[][]; touchesEdge: boolean }> = []
   for (let paletteIndex = 0; paletteIndex < palette.length; paletteIndex += 1) {
-    const mask = context.createImageData(canvas.width, canvas.height)
+    const mask = maskContext.createImageData(canvas.width, canvas.height)
     let touchesEdge = false
     for (let y = 0; y < canvas.height; y += 1) for (let x = 0; x < canvas.width; x += 1) {
       const index = (y * canvas.width + x) * 4
@@ -364,10 +377,6 @@ function extractColorRegions(canvas: HTMLCanvasElement): Array<{ id: number; col
       mask.data[index] = 255; mask.data[index + 1] = 255; mask.data[index + 2] = 255; mask.data[index + 3] = alpha
       if (x === 0 || y === 0 || x === canvas.width - 1 || y === canvas.height - 1) touchesEdge = true
     }
-    const maskCanvas = document.createElement('canvas')
-    maskCanvas.width = canvas.width; maskCanvas.height = canvas.height
-    const maskContext = maskCanvas.getContext('2d', { willReadFrequently: true })
-    if (!maskContext) continue
     maskContext.putImageData(mask, 0, 0)
     const contours = extractAlphaContours(maskCanvas)
     if (contours.length) regions.push({ id: palette[paletteIndex].id, color: palette[paletteIndex].color, contours, touchesEdge })
@@ -383,7 +392,7 @@ function polygonArea(points: Point[]): number {
 }
 
 function offsetPolygon(points: Point[], distance: number): Point[] {
-  if (Math.abs(distance) < 1e-6) return points
+  if (points.length < 3 || Math.abs(distance) < 1e-6) return points
   const result: Point[] = []
   for (let i = 0; i < points.length; i += 1) {
     const previous = points[(i + points.length - 1) % points.length]
@@ -393,7 +402,10 @@ function offsetPolygon(points: Point[], distance: number): Point[] {
     const d2 = { x: next.x - current.x, y: next.y - current.y }
     const l1 = Math.hypot(d1.x, d1.y)
     const l2 = Math.hypot(d2.x, d2.y)
-    if (!l1 || !l2) continue
+    if (!l1 || !l2) {
+      result.push(current)
+      continue
+    }
     const n1 = { x: d1.y / l1, y: -d1.x / l1 }
     const n2 = { x: d2.y / l2, y: -d2.x / l2 }
     const p1 = { x: current.x + n1.x * distance, y: current.y + n1.y * distance }
@@ -416,17 +428,19 @@ function buildCutPaths(contours: Point[][], pairs: PrintCutPair[], offsetMm: num
   const paths: CutPath[] = []
   for (const pair of pairs) {
     const placement = pair.cut
+    const angle = (placement.rotationDeg || 0) * Math.PI / 180
+    const cos = Math.cos(angle)
+    const sin = Math.sin(angle)
+    const cx = placement.x + placement.width / 2
+    const cy = placement.y + placement.height / 2
     for (const contour of contours) {
       const localMm = contour.map(point => ({ x: point.x / sourceWidthPx * placement.width, y: point.y / sourceHeightPx * placement.height }))
       const cleaned = simplifyClosedCutContour(localMm, 0.06)
       const adjusted = offsetPolygon(cleaned, offsetMm)
-      const angle = (placement.rotationDeg || 0) * Math.PI / 180
-      const cos = Math.cos(angle)
-      const sin = Math.sin(angle)
       const points = adjusted.map(point => {
-        const localX = (point.x - placement.width / 2) * scaleX + offsetX
-        const localY = (point.y - placement.height / 2) * scaleY + offsetY
-        return { x: placement.x + placement.width / 2 + localX * cos - localY * sin, y: placement.y + placement.height / 2 + localX * sin + localY * cos }
+        const sxPt = (point.x - placement.width / 2) * scaleX
+        const syPt = (point.y - placement.height / 2) * scaleY
+        return { x: cx + sxPt * cos - syPt * sin + offsetX, y: cy + sxPt * sin + syPt * cos + offsetY }
       })
       if (points.length >= 3 && Math.abs(polygonArea(points)) > 0.01) paths.push({ points, placementId: pair.id, closed: true, colorId })
     }
@@ -439,11 +453,7 @@ function buildScalPlt(
   sheetW: number,
   sheetH: number,
 ): string {
-  // SCAL's SkyCut PLT coordinates are transposed from the print page:
-  // PLT X follows page Y, and PLT Y follows page X. The job is cropped to
-  // the cut-path bounds with the small origin margin used by SCAL exports.
   const margin = 72
-  // Paths are already smoothed by buildArtworkPaths; export those exact points.
   const pltPaths = paths
   let minX = Infinity
   let minY = Infinity
@@ -588,9 +598,11 @@ export function SkycutCameraCut({ onClose }: { onClose: () => void }) {
   const columns = Math.max(1, Math.min(100, Math.floor(Number(arrayColumns) || 1)))
   const placements = useMemo(() => {
     if (!valid) return []
-    if (layoutMode === 'custom') return customPlacements
+    if (layoutMode === 'custom') return customPlacements.map((item, index) => ({ ...item, id: getPlacementId(item, index) }))
     return buildPlacements(w, h, g, mTop, mLeft, layoutMode === 'array' ? rows : 1, layoutMode === 'array' ? columns : 1)
   }, [valid, layoutMode, customPlacements, w, h, g, mTop, mLeft, rows, columns])
+  const placementsRef = useRef<Placement[]>(placements)
+  placementsRef.current = placements
   const placementsFit = placements.length > 0 && placements.every(item => {
     const angle = (item.rotationDeg || 0) * Math.PI / 180
     const rotatedW = Math.abs(Math.cos(angle)) * item.width + Math.abs(Math.sin(angle)) * item.height
@@ -632,15 +644,19 @@ export function SkycutCameraCut({ onClose }: { onClose: () => void }) {
       const angle = (owner.rotationDeg || 0) * Math.PI / 180
       const anchorX = owner.x + owner.width / 2
       const anchorY = owner.y + owner.height / 2
-      return { ...path, placementId: owner.id ?? path.placementId, points: path.points.map(point => {
-        const dx = point.x - anchorX
-        const dy = point.y - anchorY
-        const localX = dx * Math.cos(angle) + dy * Math.sin(angle)
-        const localY = -dx * Math.sin(angle) + dy * Math.cos(angle)
-        const scaledX = localX * sx + ox
-        const scaledY = localY * sy + oy
-        return { x: anchorX + scaledX * Math.cos(angle) - scaledY * Math.sin(angle), y: anchorY + scaledX * Math.sin(angle) + scaledY * Math.cos(angle) }
-      }) }
+      return {
+        ...path,
+        placementId: owner.id ?? path.placementId,
+        points: path.points.map(point => {
+          const dx = point.x - anchorX
+          const dy = point.y - anchorY
+          const localX = dx * Math.cos(angle) + dy * Math.sin(angle)
+          const localY = -dx * Math.sin(angle) + dy * Math.cos(angle)
+          const scaledX = localX * sx
+          const scaledY = localY * sy
+          return { x: anchorX + scaledX * Math.cos(angle) - scaledY * Math.sin(angle) + ox, y: anchorY + scaledX * Math.sin(angle) + scaledY * Math.cos(angle) + oy }
+        }),
+      }
     })
     return smoothArtworkPaths(transformedPaths)
   }
@@ -775,7 +791,7 @@ export function SkycutCameraCut({ onClose }: { onClose: () => void }) {
     }
   }
 
-  const handleFile = (selected: File | undefined) => { if (selected) void handleFiles([selected]) }
+  const handleFile = (selected: File | undefined) => (selected ? handleFiles([selected]) : Promise.resolve())
 
   const selectAndStartHotFolder = async () => {
     const bridge = getBridge()
@@ -798,7 +814,7 @@ export function SkycutCameraCut({ onClose }: { onClose: () => void }) {
     if (!result?.ok || !result.dataUrl) { setStatus(result?.error || 'Unable to load Hot Folder artwork.'); return }
     const response = await fetch(result.dataUrl)
     const blob = await response.blob()
-    handleFile(new File([blob], result.fileName || 'Hot-Folder-Artwork.png', { type: blob.type || 'image/png' }))
+    await handleFile(new File([blob], result.fileName || 'Hot-Folder-Artwork.png', { type: blob.type || 'image/png' }))
     setHotFolderFiles(current => current.filter(item => item.filePath !== filePath))
   }
 
@@ -810,8 +826,9 @@ export function SkycutCameraCut({ onClose }: { onClose: () => void }) {
     const context = canvas.getContext('2d')
     if (!context) throw new Error('Canvas is unavailable.')
     if (multiArtworkMode) {
+      const currentPlacements = placementsRef.current
       for (const artwork of artworks) {
-        const placement = placements.find(item => item.artworkId === artwork.id)
+        const placement = currentPlacements.find(item => item.artworkId === artwork.id)
         if (!placement) continue
         const image = new Image()
         image.src = artwork.dataUrl
@@ -835,7 +852,7 @@ export function SkycutCameraCut({ onClose }: { onClose: () => void }) {
     const drawH = image.naturalHeight * scale
     context.drawImage(image, (canvas.width - drawW) / 2, (canvas.height - drawH) / 2, drawW, drawH)
     return canvas
-  }, [imageUrl, w, h, multiArtworkMode, artworks, placements, dimensions.width, dimensions.height])
+  }, [imageUrl, w, h, multiArtworkMode, artworks, dimensions.width, dimensions.height])
 
   useEffect(() => {
     let cancelled = false
@@ -893,18 +910,17 @@ export function SkycutCameraCut({ onClose }: { onClose: () => void }) {
     return () => {
       removeFileListener?.()
       removeErrorListener?.()
-      void bridge?.stopSkycutHotFolder?.()
     }
   }, [])
 
-  const updatePlacement = (id: number, patch: Partial<Placement>) => setCustomPlacements(current => current.map((item, index) => (item.id ?? index + 1) === id ? { ...item, ...patch } : item))
+  const updatePlacement = (id: number, patch: Partial<Placement>) => setCustomPlacements(current => current.map((item, index) => getPlacementId(item, index) === id ? { ...item, id: getPlacementId(item, index), ...patch } : item))
 
   const duplicateSelected = () => {
-    const source = placements.find((item, index) => (item.id ?? index + 1) === selectedPlacementId) || placements[placements.length - 1]
+    const source = placements.find((item, index) => getPlacementId(item, index) === selectedPlacementId) || placements[placements.length - 1]
     if (!source) return
-    const id = Math.max(0, ...placements.map(item => item.id || 0), ...customPlacements.map(item => item.id || 0)) + 1
+    const id = Math.max(0, ...placements.map((item, index) => getPlacementId(item, index)), ...customPlacements.map((item, index) => getPlacementId(item, index))) + 1
     const copy = { ...source, id, x: source.x + 5, y: source.y + 5 }
-    setCustomPlacements(current => current.length ? [...current, copy] : [...placements.map((item, index) => ({ ...item, id: item.id ?? index + 1 })), copy])
+    setCustomPlacements(current => current.length ? [...current, copy] : [...placements.map((item, index) => ({ ...item, id: getPlacementId(item, index) })), copy])
     setLayoutMode('custom')
     setSelectedPlacementId(id)
   }
@@ -922,7 +938,9 @@ export function SkycutCameraCut({ onClose }: { onClose: () => void }) {
     const deltaX = (event.clientX - drag.x) / previewScale
     const deltaY = (event.clientY - drag.y) / previewScale
     dragRef.current = { ...drag, x: event.clientX, y: event.clientY }
-    updatePlacement(drag.id, { x: (placements.find(item => item.id === drag.id)?.x || 0) + deltaX, y: (placements.find(item => item.id === drag.id)?.y || 0) + deltaY })
+    const current = placements.find((item, index) => getPlacementId(item, index) === drag.id)
+    if (!current) return
+    updatePlacement(drag.id, { x: current.x + deltaX, y: current.y + deltaY })
   }
   const handlePlacementPointerUp = () => { dragRef.current = null }
 
@@ -940,22 +958,23 @@ export function SkycutCameraCut({ onClose }: { onClose: () => void }) {
   }
   const reorderObject = (target: number) => {
     if (draggedObject === null || draggedObject === target || lockedLayers.includes('artwork') || lockedObjects.includes(draggedObject) || lockedObjects.includes(target)) return
-    const ids = orderedPlacements.map((item, index) => item.id ?? index + 1)
+    const ids = orderedPlacements.map((item, index) => getPlacementId(item, index))
     setObjectOrder(moveItem(ids, ids.indexOf(draggedObject), ids.indexOf(target)))
     setDraggedObject(null)
   }
   const duplicateLayerObject = (id: number) => {
-    const source = orderedPlacements.find(item => (item.id ?? 0) === id)
+    if (lockedLayers.includes('artwork') || lockedObjects.includes(id)) return
+    const source = orderedPlacements.find((item, index) => getPlacementId(item, index) === id)
     if (!source) return
-    const nextId = Math.max(0, ...orderedPlacements.map(item => item.id || 0)) + 1
+    const nextId = Math.max(0, ...orderedPlacements.map((item, index) => getPlacementId(item, index))) + 1
     const copy = { ...source, id: nextId, x: source.x + 5, y: source.y + 5 }
     setCustomPlacements(current => [...(layoutMode === 'custom' ? current : orderedPlacements), copy])
     setLayoutMode('custom')
     setSelectedPlacementId(nextId)
   }
   const deleteLayerObject = (id: number) => {
-    if (orderedPlacements.length <= 1) return
-    setCustomPlacements(current => (layoutMode === 'custom' ? current : orderedPlacements).filter(item => (item.id ?? 0) !== id))
+    if (orderedPlacements.length <= 1 || lockedLayers.includes('artwork') || lockedObjects.includes(id)) return
+    setCustomPlacements(current => (layoutMode === 'custom' ? current : orderedPlacements).filter((item, index) => getPlacementId(item, index) !== id))
     setLayoutMode('custom')
     setSelectedPlacementId(null)
   }
@@ -977,15 +996,24 @@ export function SkycutCameraCut({ onClose }: { onClose: () => void }) {
     if (result.error) { setStatus(result.error); return }
     const project = result.project as { app?: string; fileName?: string; sourceDataUrl?: string; artworks?: Array<{ id: number; name: string; dataUrl: string; pixelWidth?: number; pixelHeight?: number; dpiX?: number; dpiY?: number; widthMm?: number; heightMm?: number }>; settings?: Record<string, unknown> } | undefined
     if (!project || project.app !== 'SkycutCameraCut' || !project.sourceDataUrl || !project.settings) { setStatus('This file is not a valid Skycut Camera Cut project.'); return }
+    let blob: Blob
+    try {
+      const response = await fetch(project.sourceDataUrl)
+      if (!response.ok) throw new Error('Failed to decode project artwork.')
+      blob = await response.blob()
+    } catch (error) {
+      setStatus(error instanceof Error ? error.message : 'Unable to restore project artwork.')
+      return
+    }
     const settings = project.settings
     const setString = (key: string, setter: (value: string) => void) => { if (typeof settings[key] === 'string') setter(settings[key] as string) }
     const setBool = (key: string, setter: (value: boolean) => void) => { if (typeof settings[key] === 'boolean') setter(settings[key] as boolean) }
     setString('paper', value => setPaper(value as PaperKey)); setString('stickerWidth', setStickerWidth); setString('stickerHeight', setStickerHeight); setString('gap', setGap)
     setString('marginTop', setMarginTop); setString('marginRight', setMarginRight); setString('marginBottom', setMarginBottom); setString('marginLeft', setMarginLeft); setBool('linkedMargins', setLinkedMargins)
-    if (Array.isArray(settings.jobQueue)) setJobQueue(settings.jobQueue.filter((job): job is SkycutQueueJob => !!job && typeof job === 'object' && typeof (job as SkycutQueueJob).content === 'string' && typeof (job as SkycutQueueJob).name === 'string'));
-    setBool('colorSeparationEnabled', setColorSeparationEnabled); if (settings.colorOperations && typeof settings.colorOperations === 'object') setColorOperations(settings.colorOperations as Record<number, ColorCutOperation>);
-    setString('selectedTile', setSelectedTile); if (settings.objectCutSettings && typeof settings.objectCutSettings === 'object') setObjectCutSettings(settings.objectCutSettings as Record<number, ObjectCutSettings>);
-    setString('cutSortMode', value => setCutSortMode(value as CutSortMode)); setString('cutPasses', setCutPasses); setBool('perforationEnabled', setPerforationEnabled); setString('perforationCutLength', setPerforationCutLength); setString('perforationGapLength', setPerforationGapLength); setBool('weedingEnabled', setWeedingEnabled); setString('weedingHorizontal', setWeedingHorizontal); setString('weedingVertical', setWeedingVertical); setString('customWeedingX', setCustomWeedingX); setString('customWeedingY', setCustomWeedingY); if (Array.isArray(settings.customWeedingLinesX)) setCustomWeedingLinesX(settings.customWeedingLinesX.filter((item): item is number => Number.isFinite(item))); if (Array.isArray(settings.customWeedingLinesY)) setCustomWeedingLinesY(settings.customWeedingLinesY.filter((item): item is number => Number.isFinite(item))); setBool('tilingEnabled', setTilingEnabled); setString('tileWidth', setTileWidth); setString('tileHeight', setTileHeight); setString('tileOverlap', setTileOverlap);
+    if (Array.isArray(settings.jobQueue)) setJobQueue(settings.jobQueue.filter((job): job is SkycutQueueJob => !!job && typeof job === 'object' && typeof (job as SkycutQueueJob).content === 'string' && typeof (job as SkycutQueueJob).name === 'string'))
+    setBool('colorSeparationEnabled', setColorSeparationEnabled); if (settings.colorOperations && typeof settings.colorOperations === 'object') setColorOperations(settings.colorOperations as Record<number, ColorCutOperation>)
+    setString('selectedTile', setSelectedTile); if (settings.objectCutSettings && typeof settings.objectCutSettings === 'object') setObjectCutSettings(settings.objectCutSettings as Record<number, ObjectCutSettings>)
+    setString('cutSortMode', value => setCutSortMode(value as CutSortMode)); setString('cutPasses', setCutPasses); setBool('perforationEnabled', setPerforationEnabled); setString('perforationCutLength', setPerforationCutLength); setString('perforationGapLength', setPerforationGapLength); setBool('weedingEnabled', setWeedingEnabled); setString('weedingHorizontal', setWeedingHorizontal); setString('weedingVertical', setWeedingVertical); setString('customWeedingX', setCustomWeedingX); setString('customWeedingY', setCustomWeedingY); if (Array.isArray(settings.customWeedingLinesX)) setCustomWeedingLinesX(settings.customWeedingLinesX.filter((item): item is number => Number.isFinite(item))); if (Array.isArray(settings.customWeedingLinesY)) setCustomWeedingLinesY(settings.customWeedingLinesY.filter((item): item is number => Number.isFinite(item))); setBool('tilingEnabled', setTilingEnabled); setString('tileWidth', setTileWidth); setString('tileHeight', setTileHeight); setString('tileOverlap', setTileOverlap)
     setString('contourOffset', setContourOffset); setBool('kissCutEnabled', setKissCutEnabled); setBool('dieCutEnabled', setDieCutEnabled); setString('previewMode', value => setPreviewMode(value as 'print' | 'cut'))
     setBool('showArtwork', setShowArtwork); setBool('showOutline', setShowOutline); setBool('showRegistrationMarks', setShowRegistrationMarks); setBool('registrationMarksEnabled', setRegistrationMarksEnabled)
     setString('registrationMarkSize', setRegistrationMarkSize); setString('registrationMarkThickness', setRegistrationMarkThickness); setString('registrationMarkOffset', setRegistrationMarkOffset); setString('registrationMarkReference', value => setRegistrationMarkReference(value as 'design' | 'page'))
@@ -998,8 +1026,6 @@ export function SkycutCameraCut({ onClose }: { onClose: () => void }) {
     if (Array.isArray(settings.lockedObjects)) setLockedObjects(settings.lockedObjects.filter((item): item is number => Number.isFinite(item)))
     if (Array.isArray(settings.collapsedLayers)) setCollapsedLayers(settings.collapsedLayers.filter((item): item is string => typeof item === 'string'))
     if (settings.layerNames && typeof settings.layerNames === 'object') setLayerNames(settings.layerNames as Record<string, string>)
-    const response = await fetch(project.sourceDataUrl)
-    const blob = await response.blob()
     const restored = new File([blob], project.fileName || 'Skycut-artwork.png', { type: blob.type || 'image/png' })
     if (imageUrl) URL.revokeObjectURL(imageUrl)
     setFile(restored); setSourceDataUrl(project.sourceDataUrl); setArtworks(Array.isArray(project.artworks) && project.artworks.length ? project.artworks : [{ id: 1, name: restored.name, dataUrl: project.sourceDataUrl }]); setImageUrl(URL.createObjectURL(restored)); setSelectedPlacementId(null); setProjectPath(result.filePath || '')
@@ -1064,13 +1090,11 @@ export function SkycutCameraCut({ onClose }: { onClose: () => void }) {
     const sheetHeight = px(dimensions.height)
     const images = multiArtworkMode ? [{ buffer, x: 0, y: 0, width: sheetWidth, height: sheetHeight }] : printCutPairs.map(pair => pair.print).map(p => ({ buffer, x: px(p.x), y: px(p.y), width: px(p.width), height: px(p.height), rotationDeg: p.rotationDeg || 0 }))
     const lines: Array<{ x1: number; y1: number; x2: number; y2: number; width: number; color?: string; lineCap?: 'square' }> = []
-    // Print PDF keeps cut paths separate; it contains artwork and four Skycut-style L registration marks.
     if (registrationMarksEnabled && showRegistrationMarks) {
       for (const line of registrationLines) {
         lines.push({ x1: px(line.x1), y1: px(line.y1), x2: px(line.x2), y2: px(line.y2), width: Math.max(1, px(markThickness)), color: '#000000', lineCap: 'square' })
       }
     }
-
     return { width: sheetWidth, height: sheetHeight, images, lines }
   }
 
@@ -1146,8 +1170,6 @@ export function SkycutCameraCut({ onClose }: { onClose: () => void }) {
     try {
       if (!valid || !placements.length || !placementsFit) throw new Error('The artwork must fit inside the sheet margins. Adjust the layout or margins.')
       if (tilingEnabled && !activeTile) throw new Error('Tile settings are invalid. Check tile width, height and overlap.')
-      // Export the exact paths already used by the cut preview and playback.
-      // This avoids a second canvas contour extraction producing different geometry.
       const exportKissPaths = activeCutPaths.filter(path => path.operation === 'kiss')
       const exportDiePaths = activeCutPaths.filter(path => path.operation === 'die')
       if (!exportKissPaths.length && !exportDiePaths.length) throw new Error('Enable at least one cut layer and ensure valid contour paths are detected.')
@@ -1182,7 +1204,7 @@ export function SkycutCameraCut({ onClose }: { onClose: () => void }) {
             <small>{hotFolderPath || 'No folder selected'}</small>
             <div className="skycut-fields"><button onClick={selectAndStartHotFolder} disabled={hotFolderWatching}>Select &amp; Start</button><button onClick={stopHotFolder} disabled={!hotFolderWatching}>Stop</button></div>
             <small>{hotFolderWatching ? 'Watching for PNG, JPG, JPEG and WebP files.' : 'Folder watcher is stopped.'} · {hotFolderFiles.length} pending file(s)</small>
-            {hotFolderFiles.map(item => <div className="skycut-hotfolder-file" key={item.filePath}><span>{item.fileName}</span><button onClick={() => loadHotFolderArtwork(item.filePath)}>Load</button></div>)}
+            {hotFolderFiles.map(item => <div className="skycut-hotfolder-file" key={item.filePath}><span>{item.fileName}</span><button onClick={() => void loadHotFolderArtwork(item.filePath)}>Load</button></div>)}
           </div>
           <div className="skycut-layer-panel skycut-sheet-panel">
             <strong>Sheet &amp; preview</strong>
@@ -1276,13 +1298,16 @@ export function SkycutCameraCut({ onClose }: { onClose: () => void }) {
           </div>
           <div className="skycut-layer-panel">
             <strong>Imposition</strong>
-            <label>Layout mode<select value={layoutMode} onChange={event => { const mode = event.target.value as 'single' | 'array' | 'custom'; if (mode === 'custom' && !customPlacements.length) setCustomPlacements(placements.map((item, index) => ({ ...item, id: index + 1 }))); setLayoutMode(mode) }}><option value="single">Single artwork</option><option value="array">Array</option><option value="custom">Custom layout</option></select></label>
+            <label>Layout mode<select value={layoutMode} onChange={event => { const mode = event.target.value as 'single' | 'array' | 'custom'; if (mode === 'custom' && !customPlacements.length) setCustomPlacements(placements.map((item, index) => ({ ...item, id: getPlacementId(item, index) }))); setLayoutMode(mode) }}><option value="single">Single artwork</option><option value="array">Array</option><option value="custom">Custom layout</option></select></label>
             {layoutMode === 'array' && <div className="skycut-fields"><label>Rows<input type="number" min="1" max="100" value={arrayRows} onChange={event => setArrayRows(event.target.value)} /></label><label>Columns<input type="number" min="1" max="100" value={arrayColumns} onChange={event => setArrayColumns(event.target.value)} /></label></div>}
-            {layoutMode === 'custom' && <><button onClick={duplicateSelected} disabled={!placements.length}>Duplicate selected</button><button onClick={() => { setCustomPlacements(items => items.filter(item => item.id !== selectedPlacementId)); setSelectedPlacementId(null) }} disabled={customPlacements.length <= 1 || selectedPlacementId === null}>Delete selected</button>
-              {customPlacements.map((item, index) => <div className={`skycut-object-editor ${selectedPlacementId === item.id ? 'selected' : ''}`} key={item.id ?? index}>
-                <button onClick={() => setSelectedPlacementId(item.id ?? index + 1)}>Object {index + 1}</button>
-                <div className="skycut-fields"><label>X<input type="number" step="0.5" value={item.x} onChange={event => updatePlacement(item.id ?? index + 1, { x: Number(event.target.value) })} /></label><label>Y<input type="number" step="0.5" value={item.y} onChange={event => updatePlacement(item.id ?? index + 1, { y: Number(event.target.value) })} /></label><label>Width<input type="number" min="1" step="0.5" value={item.width} onChange={event => updatePlacement(item.id ?? index + 1, { width: Number(event.target.value) })} /></label><label>Height<input type="number" min="1" step="0.5" value={item.height} onChange={event => updatePlacement(item.id ?? index + 1, { height: Number(event.target.value) })} /></label><label>Rotation °<input type="number" step="1" value={item.rotationDeg || 0} onChange={event => updatePlacement(item.id ?? index + 1, { rotationDeg: Number(event.target.value) })} /></label></div>
-              </div>)}</>}
+            {layoutMode === 'custom' && <><button onClick={duplicateSelected} disabled={!placements.length}>Duplicate selected</button><button onClick={() => { if (selectedPlacementId === null || lockedLayers.includes('artwork') || lockedObjects.includes(selectedPlacementId)) return; setCustomPlacements(items => items.filter((item, index) => getPlacementId(item, index) !== selectedPlacementId)); setSelectedPlacementId(null) }} disabled={customPlacements.length <= 1 || selectedPlacementId === null || lockedLayers.includes('artwork') || lockedObjects.includes(selectedPlacementId)}>Delete selected</button>
+              {customPlacements.map((item, index) => {
+                const id = getPlacementId(item, index)
+                return <div className={`skycut-object-editor ${selectedPlacementId === id ? 'selected' : ''}`} key={id}>
+                  <button onClick={() => setSelectedPlacementId(id)}>Object {index + 1}</button>
+                  <div className="skycut-fields"><label>X<input type="number" step="0.5" value={item.x} onChange={event => updatePlacement(id, { x: Number(event.target.value) })} /></label><label>Y<input type="number" step="0.5" value={item.y} onChange={event => updatePlacement(id, { y: Number(event.target.value) })} /></label><label>Width<input type="number" min="1" step="0.5" value={item.width} onChange={event => updatePlacement(id, { width: Number(event.target.value) })} /></label><label>Height<input type="number" min="1" step="0.5" value={item.height} onChange={event => updatePlacement(id, { height: Number(event.target.value) })} /></label><label>Rotation °<input type="number" step="1" value={item.rotationDeg || 0} onChange={event => updatePlacement(id, { rotationDeg: Number(event.target.value) })} /></label></div>
+                </div>
+              })}</>}
           </div>
           <div className="skycut-layer-panel skycut-cut-alignment-panel">
             <strong>Cut alignment &amp; offset</strong>
@@ -1319,7 +1344,7 @@ export function SkycutCameraCut({ onClose }: { onClose: () => void }) {
           <div className="skycut-sheet" style={sheetStyle} onPointerMove={handlePlacementPointerMove} onPointerUp={handlePlacementPointerUp} onPointerCancel={handlePlacementPointerUp}>
             <div className="skycut-margin-guide" style={{ left: `${mLeft / dimensions.width * 100}%`, top: `${mTop / dimensions.height * 100}%`, width: `${(dimensions.width - mLeft - mRight) / dimensions.width * 100}%`, height: `${(dimensions.height - mTop - mBottom) / dimensions.height * 100}%` }} />
             {tilingEnabled && activeTile && <div className="skycut-tile-guide" style={{ left: `${activeTile.left / dimensions.width * 100}%`, top: `${activeTile.top / dimensions.height * 100}%`, width: `${activeTile.width / dimensions.width * 100}%`, height: `${activeTile.height / dimensions.height * 100}%` }}><span>Tile {activeTile.index}</span></div>}
-            {imageUrl && showArtwork && (multiArtworkMode ? orderedPlacements.map((p, index) => { const id = p.id ?? index + 1; const artwork = artworks.find(item => item.id === p.artworkId); return <div key={id} onPointerDown={event => handlePlacementPointerDown(event, id)} className={`skycut-sticker draggable ${selectedPlacementId === id ? 'selected' : ''}`} style={{ left: p.x / dimensions.width * sheetStyle.width, top: p.y / dimensions.height * sheetStyle.height, width: p.width / dimensions.width * sheetStyle.width, height: p.height / dimensions.height * sheetStyle.height, backgroundImage: artwork ? 'url("' + artwork.dataUrl + '")' : 'none', backgroundSize: 'contain', backgroundPosition: 'center', backgroundColor: 'transparent', transform: `rotate(${p.rotationDeg || 0}deg)` }} /> }) : printCutPairs.map((pair, index) => { const p = pair.print; const id = p.id ?? index + 1; return <div key={id} onPointerDown={event => handlePlacementPointerDown(event, id)} className={`skycut-sticker ${layoutMode === 'custom' ? 'draggable' : ''} ${selectedPlacementId === id ? 'selected' : ''}`} style={{ left: p.x / dimensions.width * sheetStyle.width, top: p.y / dimensions.height * sheetStyle.height, width: p.width / dimensions.width * sheetStyle.width, height: p.height / dimensions.height * sheetStyle.height, backgroundImage: 'url("' + imageUrl + '")', backgroundSize: 'contain', backgroundPosition: 'center', backgroundColor: 'transparent', transform: `rotate(${p.rotationDeg || 0}deg)` }} /> }))}
+            {imageUrl && showArtwork && (multiArtworkMode ? orderedPlacements.map((p, index) => { const id = getPlacementId(p, index); const artwork = artworks.find(item => item.id === p.artworkId); return <div key={id} onPointerDown={event => handlePlacementPointerDown(event, id)} className={`skycut-sticker draggable ${selectedPlacementId === id ? 'selected' : ''}`} style={{ left: p.x / dimensions.width * sheetStyle.width, top: p.y / dimensions.height * sheetStyle.height, width: p.width / dimensions.width * sheetStyle.width, height: p.height / dimensions.height * sheetStyle.height, backgroundImage: artwork ? 'url("' + artwork.dataUrl + '")' : 'none', backgroundSize: 'contain', backgroundPosition: 'center', backgroundColor: 'transparent', transform: `rotate(${p.rotationDeg || 0}deg)` }} /> }) : printCutPairs.map((pair, index) => { const p = pair.print; const id = getPlacementId(p, index); return <div key={id} onPointerDown={event => handlePlacementPointerDown(event, id)} className={`skycut-sticker ${layoutMode === 'custom' ? 'draggable' : ''} ${selectedPlacementId === id ? 'selected' : ''}`} style={{ left: p.x / dimensions.width * sheetStyle.width, top: p.y / dimensions.height * sheetStyle.height, width: p.width / dimensions.width * sheetStyle.width, height: p.height / dimensions.height * sheetStyle.height, backgroundImage: 'url("' + imageUrl + '")', backgroundSize: 'contain', backgroundPosition: 'center', backgroundColor: 'transparent', transform: `rotate(${p.rotationDeg || 0}deg)` }} /> }))}
             {imageUrl && previewMode === 'cut' && <svg className="skycut-cut-overlay" viewBox={'0 0 ' + dimensions.width + ' ' + dimensions.height} preserveAspectRatio="none">
               {showOutline && outlinePaths.map((path, index) => <polygon key={'outline-' + index} points={path.points.map(point => point.x + ',' + point.y).join(' ')} fill="none" stroke="#64748b" strokeWidth="0.16" strokeDasharray="0.7 0.5" vectorEffect="non-scaling-stroke" />)}
               {showKissCut && kissCutPaths.map((path, index) => <polygon key={'kiss-' + index} points={path.points.map(point => point.x + ',' + point.y).join(' ')} fill="none" stroke={colorSeparationEnabled && path.colorId ? colorRegions.find(region => region.id === path.colorId)?.color || '#ff0000' : '#ff0000'} strokeWidth="0.6" vectorEffect="non-scaling-stroke" />)}
@@ -1366,7 +1391,7 @@ export function SkycutCameraCut({ onClose }: { onClose: () => void }) {
                   <button className={lockedLayers.includes(layer) ? 'is-locked' : 'skycut-layer-lock'} title={lockedLayers.includes(layer) ? 'Unlock layer' : 'Lock layer'} onClick={() => toggleLayerLock(layer)}>{lockedLayers.includes(layer) ? '🔒' : '🔓'}</button>
                 </div>
                 {!isCollapsed && layer === 'artwork' && orderedPlacements.map((item, index) => {
-                  const id = item.id ?? index + 1
+                  const id = getPlacementId(item, index)
                   return <div key={id} className={`skycut-object-row ${selectedPlacementId === id ? 'selected' : ''}`}
                     draggable={!lockedLayers.includes('artwork') && !lockedObjects.includes(id)}
                     onDragStart={event => { event.stopPropagation(); setDraggedObject(id) }}
@@ -1376,8 +1401,8 @@ export function SkycutCameraCut({ onClose }: { onClose: () => void }) {
                     <button onClick={() => setSelectedPlacementId(id)} title="Select object">▧</button>
                     <span onClick={() => setSelectedPlacementId(id)}>Object {index + 1}</span>
                     <small>{item.width.toFixed(1)} × {item.height.toFixed(1)} mm</small>
-                    <button title="Duplicate object" onClick={() => duplicateLayerObject(id)}>＋</button>
-                    <button title="Delete object" disabled={orderedPlacements.length <= 1} onClick={() => deleteLayerObject(id)}>×</button>
+                    <button title="Duplicate object" disabled={lockedLayers.includes('artwork') || lockedObjects.includes(id)} onClick={() => duplicateLayerObject(id)}>＋</button>
+                    <button title="Delete object" disabled={orderedPlacements.length <= 1 || lockedLayers.includes('artwork') || lockedObjects.includes(id)} onClick={() => deleteLayerObject(id)}>×</button>
                     <button title={lockedObjects.includes(id) ? 'Unlock object' : 'Lock object'} onClick={() => toggleObjectLock(id)}>{lockedObjects.includes(id) ? '🔒' : '🔓'}</button>
                   </div>
                 })}
