@@ -282,6 +282,60 @@ function collectClosedSegment(points: Point[], start: number, end: number): Poin
   return result
 }
 
+function tryFitCircleContour(points: Point[]): { points: Point[]; curveCount: number } | null {
+  if (points.length < 12) return null
+
+  const centre = points.reduce(
+    (sum, point) => ({ x: sum.x + point.x / points.length, y: sum.y + point.y / points.length }),
+    { x: 0, y: 0 },
+  )
+  const radii = points.map(point => length(subtract(point, centre)))
+  const radius = radii.reduce((sum, value) => sum + value, 0) / radii.length
+  if (!Number.isFinite(radius) || radius < 1) return null
+
+  const rmsError = Math.sqrt(radii.reduce((sum, value) => sum + (value - radius) ** 2, 0) / radii.length)
+  const maximumError = Math.max(...radii.map(value => Math.abs(value - radius)))
+  if (rmsError > Math.max(0.08, radius * 0.0025) || maximumError > Math.max(0.20, radius * 0.006)) return null
+
+  const kappa = 4 * (Math.SQRT2 - 1) / 3
+  const curves: CubicBezier[] = []
+  for (let quarter = 0; quarter < 4; quarter += 1) {
+    const startAngle = quarter * Math.PI / 2
+    const endAngle = (quarter + 1) * Math.PI / 2
+    const start = { x: centre.x + Math.cos(startAngle) * radius, y: centre.y + Math.sin(startAngle) * radius }
+    const end = { x: centre.x + Math.cos(endAngle) * radius, y: centre.y + Math.sin(endAngle) * radius }
+    const startTangent = { x: -Math.sin(startAngle), y: Math.cos(startAngle) }
+    const endTangent = { x: -Math.sin(endAngle), y: Math.cos(endAngle) }
+    curves.push({
+      p0: start,
+      p1: add(start, multiply(startTangent, radius * kappa)),
+      p2: subtract(end, multiply(endTangent, radius * kappa)),
+      p3: end,
+    })
+  }
+
+  let sourceArea = 0
+  for (let index = 0; index < points.length; index += 1) {
+    const current = points[index]
+    const next = points[(index + 1) % points.length]
+    sourceArea += current.x * next.y - next.x * current.y
+  }
+
+  const fitted: Point[] = [curves[0].p0]
+  curves.forEach((curve, index) => {
+    const flattened: Point[] = []
+    flattenBezier(curve, 0.04, flattened)
+    flattened.forEach((point, pointIndex) => {
+      if (index === 3 && pointIndex === flattened.length - 1) return
+      const previous = fitted[fitted.length - 1]
+      if (Math.hypot(point.x - previous.x, point.y - previous.y) > 1e-5) fitted.push(point)
+    })
+  })
+
+  if (sourceArea < 0) fitted.reverse()
+  return { points: fitted, curveCount: 4 }
+}
+
 /**
  * Fits closed cut contours with cubic Bezier segments, then adaptively flattens
  * them to the straight-line PLT commands used by the supplied SCAL/SkyCut files.
@@ -289,6 +343,9 @@ function collectClosedSegment(points: Point[], start: number, end: number): Poin
  */
 export function fitClosedCutContourWithStats(points: Point[]): { points: Point[]; curveCount: number } {
   if (points.length < 8) return { points, curveCount: 0 }
+
+  const circleFit = tryFitCircleContour(points)
+  if (circleFit) return circleFit
 
   const corners = getCornerAnchors(points)
   const anchors = corners.length >= 2 ? corners : getQuarterAnchors(points)
