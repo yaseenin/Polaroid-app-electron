@@ -1,7 +1,8 @@
 import { useEffect, useMemo, useRef, useState, type ChangeEvent, type PointerEvent } from 'react'
 import { PDFDocument } from 'pdf-lib'
-import type { Photo, CropApplied } from '../types'
+import type { Photo, CropApplied, CloneStampStroke } from '../types'
 import { createCroppedCanvas } from '../lib/canvasUtils'
+import { applyCloneStampStrokes } from '../lib/cloneStamp'
 import type { AdjustmentSettings } from '../engine/polaroidEngine'
 import { NEUTRAL_SETTINGS } from '../lib/editorConstants'
 import { renderProcessedImageAsync } from '../engine/renderProcessed'
@@ -542,7 +543,7 @@ function PerspectiveCropDialog({ side, cardWidthMm, cardHeightMm, onCancel, onAp
   </div>
 }
 
-export function IDCardStudio({ photos, settingsByPhoto, cropAppliedByPhoto, onClose }: { photos: Photo[]; settingsByPhoto: Record<number, AdjustmentSettings>; cropAppliedByPhoto: Record<number, CropApplied | null>; onClose: () => void }) {
+export function IDCardStudio({ photos, settingsByPhoto, cropAppliedByPhoto, cloneStrokesByPhoto, onClose }: { photos: Photo[]; settingsByPhoto: Record<number, AdjustmentSettings>; cropAppliedByPhoto: Record<number, CropApplied | null>; cloneStrokesByPhoto: Record<number, CloneStampStroke[]>; onClose: () => void }) {
   const inputRef = useRef<HTMLInputElement>(null)
   const sideInputRef = useRef<HTMLInputElement>(null)
   const dualSideInputRef = useRef<HTMLInputElement>(null)
@@ -611,6 +612,8 @@ export function IDCardStudio({ photos, settingsByPhoto, cropAppliedByPhoto, onCl
           )
           const appliedCrop = cropAppliedByPhoto[photo.id] ?? null
           const cropped = appliedCrop ? createCroppedCanvas(processed, appliedCrop) : processed
+          const cloneStrokes = cloneStrokesByPhoto[photo.id] ?? []
+          if (cloneStrokes.length) applyCloneStampStrokes(cropped, cloneStrokes)
           const dataUrl = cropped.toDataURL('image/png')
           if (cropped !== processed) {
             cropped.width = 0
@@ -637,7 +640,7 @@ export function IDCardStudio({ photos, settingsByPhoto, cropAppliedByPhoto, onCl
     }
     void importMainScreenPhotos()
     return () => { cancelled = true }
-  }, [photos, settingsByPhoto, cropAppliedByPhoto])
+  }, [photos, settingsByPhoto, cropAppliedByPhoto, cloneStrokesByPhoto])
 
   useEffect(() => {
     if (previousCardsRef.current === cards) return
