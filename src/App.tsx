@@ -2097,7 +2097,7 @@ function App() {
   ) : showBookletMaker ? (
     <BookletMaker onClose={() => setShowBookletMaker(false)} />
   ) : showIDCardStudio ? (
-    <IDCardStudio photos={photos} settingsByPhoto={settingsByPhoto} cropAppliedByPhoto={cropAppliedByPhoto} onClose={() => setShowIDCardStudio(false)} />
+    <IDCardStudio photos={photos} settingsByPhoto={settingsByPhoto} cropAppliedByPhoto={cropAppliedByPhoto} cloneStrokesByPhoto={cloneStrokesByPhoto} onClose={() => setShowIDCardStudio(false)} />
   ) : showPassportStudio ? (
     <PassportStudio photos={photos} settingsByPhoto={settingsByPhoto} cloneStrokesByPhoto={cloneStrokesByPhoto} onAddPhotos={appendFiles} onClose={() => setShowPassportStudio(false)} />
   ) : showCollageEditor ? (
