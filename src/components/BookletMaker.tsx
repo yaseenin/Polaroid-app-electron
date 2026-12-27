@@ -3,6 +3,7 @@ import { PDFDocument, degrees } from 'pdf-lib'
 import * as pdfjsLib from 'pdfjs-dist/legacy/build/pdf.mjs'
 import { getBridge } from '../lib/bridge'
 import './BookletMaker.css'
+import { ProgressBar } from './ProgressBar'
 
 ;(pdfjsLib as unknown as { GlobalWorkerOptions: { workerSrc: string } }).GlobalWorkerOptions.workerSrc =
   new URL('pdfjs-dist/legacy/build/pdf.worker.min.mjs', import.meta.url).toString()
@@ -524,17 +525,11 @@ export function BookletMaker({ onClose }: { onClose: () => void }) {
       </main>
       <footer className="booklet-footer">
         {isImporting ? (
-          <div className="booklet-progress" role="status" aria-label="PDF import progress">
-            <small>{importProgress === null ? 'Reading PDF…' : `Importing pages… ${importProgress}%`}</small>
-            <div className="booklet-progress-track">
-              <div
-                className={`booklet-progress-fill${importProgress === null ? ' indeterminate' : ''}`}
-                style={importProgress === null ? undefined : { width: `${importProgress}%` }}
-              />
-            </div>
-          </div>
+          <ProgressBar message={importProgress === null ? 'Reading PDF…' : `Importing pages… ${importProgress}%`} value={importProgress} />
+        ) : busy ? (
+          <ProgressBar message="Working…" />
         ) : (
-          <span role="status">{busy ? 'Working…' : status}</span>
+          <span role="status">{status}</span>
         )}
         <div className="booklet-export-options">
           <label className="booklet-export-switch">
