@@ -2736,7 +2736,7 @@ function App() {
           <div className="processing-dialog">
             <h3>Processing...</h3>
             <p>{status}</p>
-            <ProgressBar message={status} />
+            <ProgressBar message={status} showMessage={false} />
           </div>
         </div>
       ) : null}
