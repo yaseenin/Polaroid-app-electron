@@ -48,6 +48,7 @@ import { IDCardStudio } from './components/IDCardStudio'
 import { BookletMaker } from './components/BookletMaker'
 import { SkycutCameraCut } from './components/SkycutCameraCut'
 import { SliderControl } from './components/SliderControl'
+import { ProgressBar } from './components/ProgressBar'
 
 import { useAutosave } from './hooks/useAutosave'
 import { useCrop } from './hooks/useCrop'
@@ -2735,7 +2736,7 @@ function App() {
           <div className="processing-dialog">
             <h3>Processing...</h3>
             <p>{status}</p>
-            <div className="loading-spinner"></div>
+            <ProgressBar message={status} />
           </div>
         </div>
       ) : null}
