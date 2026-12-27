@@ -1643,8 +1643,8 @@ function createPrintPreviewHtml(payload: PrintPreviewPayload): string {
           </div>
           <div id="size-options" class="subgroup">
             <div class="radio-row">
-              <label><input type="radio" name="size-mode" value="fit" checked onchange="updateSizeMode()"> Fit</label>
-              <label><input type="radio" name="size-mode" value="actual" onchange="updateSizeMode()"> Actual size</label>
+              <label><input type="radio" name="size-mode" value="fit" onchange="updateSizeMode()"> Fit</label>
+              <label><input type="radio" name="size-mode" value="actual" checked onchange="updateSizeMode()"> Actual size</label>
               <label><input type="radio" name="size-mode" value="shrink" onchange="updateSizeMode()"> Shrink oversized pages</label>
               <label><input type="radio" name="size-mode" value="custom" onchange="updateSizeMode()"> Custom scale</label>
             </div>
@@ -1693,7 +1693,7 @@ function createPrintPreviewHtml(payload: PrintPreviewPayload): string {
     let paperWidth = originalWidthMm
     let paperHeight = originalHeightMm
     let scale = 100
-    let sizeMode = 'fit'
+    let sizeMode = 'actual'
     let layoutMode = 'size'
     let orientationMode = 'auto'
     let zoom = 0
