@@ -9,6 +9,7 @@ import { detectPupilCenters, type PupilCenters } from '../lib/passportFaceDetect
 import { composePhotoWithBackground, createPersonMask, eraseConnectedColorFromMask } from '../lib/passportBackgroundRemoval'
 import { refinePortraitMatte } from '../lib/passportHairRefinement'
 import './PassportStudio.css'
+import { ProgressBar } from './ProgressBar'
 
 const PRESETS = [
   { id: 'india', label: 'India Passport · 35 × 45 mm', country: 'India', width: 35, height: 45, note: 'Physical-photo size for centres that request an attached photo. Passport Seva Kendra / POPSK applications generally capture the photo at the centre.', source: 'https://passportindia.gov.in/AppOnlineProject/pdf/ApplicationformInstructionBooklet-V3.0.pdf' },
@@ -772,6 +773,7 @@ export function PassportStudio({photos,settingsByPhoto,cloneStrokesByPhoto,onAdd
         <section className="passport-background-tools">
           <h2><span>03</span> Background removal</h2>
           <button className="passport-primary" disabled={!image||backgroundBusy} onClick={()=>void removeActiveBackground()}>{backgroundBusy?'Removing background…':'Remove background'}</button>
+          {backgroundBusy&&<ProgressBar message="Removing background…" />}
           <button className="passport-secondary" disabled={!image||!backgroundMasks.has(photoId??-1)} onClick={resetActiveBackground}>Restore original background</button>
           {backgroundMasks.has(photoId??-1)&&<>
             <button className="passport-secondary" disabled={backgroundBusy} onClick={()=>void improveActiveMask()}>Improve mask</button>
@@ -804,7 +806,7 @@ export function PassportStudio({photos,settingsByPhoto,cloneStrokesByPhoto,onAdd
         <div className="passport-panel-title"><div><h2>Photo preparation</h2><p>Crop preview · Manual face positioning</p></div>{image&&<span className="passport-loaded">● Photo loaded</span>}</div>
         <div className="passport-crop-stage" ref={cropStageRef}>
           {loading ? (
-            <div className="passport-empty">Loading photo…</div>
+            <div className="passport-empty"><ProgressBar message="Loading photo…" /></div>
           ) : image ? (
             <div
               className="passport-crop-frame"
@@ -886,6 +888,6 @@ export function PassportStudio({photos,settingsByPhoto,cloneStrokesByPhoto,onAdd
         <p className="passport-help">Copies are grouped by source photo (111, 222, 333). Edge-to-edge keeps photos touching and places short crop marks only around the outside of the photo array. Remaining copies continue onto additional pages automatically.</p>
       </aside>
     </div>
-    <footer className="passport-status"><span>{status}</span><span>Passport &amp; Visa Studio</span></footer>
+    <footer className="passport-status">{busy?<ProgressBar message={status || 'Working…'} />:<span>{status}</span>}<span>Passport &amp; Visa Studio</span></footer>
   </div>
 }
