@@ -2561,11 +2561,10 @@ ipcMain.handle('print-preview-page', async (event, options: PrintJobOptions) => 
       color: options.color,
       collate: options.collate,
       duplexMode: options.duplexMode,
-      landscape: options.paperWidth > options.paperHeight,
       margins: { marginType: 'none' },
       pageSize: {
-        width: Math.round(Math.min(options.paperWidth, options.paperHeight) * 1000),
-        height: Math.round(Math.max(options.paperWidth, options.paperHeight) * 1000),
+        width: Math.round(options.paperWidth * 1000),
+        height: Math.round(options.paperHeight * 1000),
       },
     }, (success, failureReason) => {
       resolve(success ? { ok: true } : { ok: false, error: failureReason || 'Printing was cancelled.' })
