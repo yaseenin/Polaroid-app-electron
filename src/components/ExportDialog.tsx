@@ -14,6 +14,7 @@ import {
 } from '../engine/polaroidEngine'
 import { NEUTRAL_SETTINGS } from '../lib/editorConstants'
 import type { BuildCard, ExportFormat, ExportOrientation, Photo } from '../types'
+import { ProgressBar } from './ProgressBar'
 
 type ExportDialogProps = {
   photos: Photo[]
@@ -511,8 +512,7 @@ export function ExportDialog({
               </div>
               {previewLoading && (
                 <div className="export-preview-loading" role="status" aria-live="polite">
-                  <div className="loading-spinner" />
-                  <span>Updating preview…</span>
+                  <ProgressBar message="Updating preview…" />
                 </div>
               )}
             </div>
