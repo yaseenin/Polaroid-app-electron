@@ -773,7 +773,7 @@ export function PassportStudio({photos,settingsByPhoto,cloneStrokesByPhoto,onAdd
         <section className="passport-background-tools">
           <h2><span>03</span> Background removal</h2>
           <button className="passport-primary" disabled={!image||backgroundBusy} onClick={()=>void removeActiveBackground()}>{backgroundBusy?'Removing background…':'Remove background'}</button>
-          {backgroundBusy&&<ProgressBar message="Removing background…" />}
+          {backgroundBusy&&<ProgressBar message="Removing background…" showMessage={false} />}
           <button className="passport-secondary" disabled={!image||!backgroundMasks.has(photoId??-1)} onClick={resetActiveBackground}>Restore original background</button>
           {backgroundMasks.has(photoId??-1)&&<>
             <button className="passport-secondary" disabled={backgroundBusy} onClick={()=>void improveActiveMask()}>Improve mask</button>
