@@ -4,6 +4,7 @@ import { fitClosedCutContourWithStats, simplifyClosedCutContour } from '../lib/s
 import ClipperLib from 'clipper-lib'
 import { buildSkycutWeedingPaths, clipSkycutPathsToTile, createSkycutTiles, perforateSkycutPaths, repeatSkycutPaths, sortSkycutPaths, type CutSortMode, type SkycutPath } from '../lib/skycutProduction'
 import './SkycutCameraCut.css'
+import { ProgressBar } from './ProgressBar'
 
 type PaperKey = 'a4' | 'a3' | '4x6' | '12x18' | '13x19'
 const PAPERS: Record<PaperKey, { label: string; width: number; height: number }> = {
@@ -1347,7 +1348,7 @@ export function SkycutCameraCut({ onClose }: { onClose: () => void }) {
           {!placementsFit && <p className="skycut-status skycut-fit-warning">One or more objects cross the sheet margin guides. Move or resize them before exporting.</p>}
           <button disabled={!file || busy || !valid || !placements.length || !placementsFit || !!contourError || !contours.length} onClick={exportPdf}>Export print PDF</button>
           <button disabled={!file || busy || !valid || !placements.length || !placementsFit || !!contourError || !contours.length} onClick={exportPlt}>Export cut PLT</button>
-          <p className="skycut-status">{contourError || status}</p>
+          {busy?<ProgressBar message={status || 'Working…'} />:<p className="skycut-status">{contourError || status}</p>}
           <p className="skycut-warning">Alpha-transparent artwork is cut around its visible pixels, including enclosed transparent areas. Opaque JPGs produce a rectangular outline. Positive contour offset expands the path; negative offset insets it. X/Y scale is applied around each sticker centre, and X/Y offsets shift the cut only. Print PDF contains artwork and four inward-facing L registration marks. The C24 manual specifies four corner marks, 15 mm default size, 1 mm thickness and a 0.75 mm minimum; the default 40 mm A4 layout uses 15 mm marks, 1 mm thickness, a 5 mm offset and 20 mm sheet margins; this preserves 24 stickers and places the marks 15 mm from the paper edge. Mark size and offset remain adjustable. Design-reference marks follow the actual enabled cut-path bounds; mark size and offset are independent settings. Page-bound marks use the paper dimensions; the app does not yet read a printer driver's printable-area bounds. Cut Preview displays one generated cutting path per detected contour. The Skycut machine controls blade depth and pressure; the app exports geometry only. PLT uses the SCAL command structure (TB25, CT1, PA, P0, U/D, @) and 1041 units/inch, matching the newer A4 reference header (8607 × 12172) and the SCUT6 mat_f value; the older v2 PLT reference uses 600 units/inch. PLT coordinates use the SCAL top-left origin, matching the print PDF and preview. Speed, pressure and blade settings are not encoded. Camera recognition and physical cutting still require a controlled C24 test.</p>
         </aside>
         <section className="skycut-preview-area">
