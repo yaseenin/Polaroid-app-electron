@@ -99,7 +99,9 @@ export function PDFMerge({ onClose }: { onClose: () => void }) {
   const filesInput = useRef<HTMLInputElement>(null)
   const folderInput = useRef<HTMLInputElement>(null)
   const queueInput = useRef<HTMLInputElement>(null)
+  const draggedQueueId = useRef<string | null>(null)
   const [queue, setQueue] = useState<QueueFile[]>([])
+  const [viewMode, setViewMode] = useState<'thumbnails' | 'list'>('thumbnails')
   const [selectedId, setSelectedId] = useState<string | null>(null)
   const [previewPages, setPreviewPages] = useState<PreviewPage[]>([])
   const [previewBusy, setPreviewBusy] = useState(false)
@@ -192,6 +194,15 @@ export function PDFMerge({ onClose }: { onClose: () => void }) {
     setQueue(current => current.filter(item => item.id !== id))
     if (selectedId === id) setSelectedId(queue.find(item => item.id !== id)?.id || null)
   }
+  const reorderFile = (sourceId: string, targetId: string) => setQueue(current => {
+    const from = current.findIndex(item => item.id === sourceId)
+    const to = current.findIndex(item => item.id === targetId)
+    if (from < 0 || to < 0 || from === to) return current
+    const next = [...current]
+    const [moved] = next.splice(from, 1)
+    next.splice(to, 0, moved)
+    return next
+  })
   const moveFile = (id: string, offset: number) => setQueue(current => {
     const index = current.findIndex(item => item.id === id)
     const target = index + offset
@@ -392,6 +403,8 @@ export function PDFMerge({ onClose }: { onClose: () => void }) {
       <div className="pdf-merge-toolbar">
         <button onClick={() => filesInput.current?.click()} disabled={busy}>＋ Add PDFs</button>
         <button onClick={() => folderInput.current?.click()} disabled={busy}>▣ Add Folder</button>
+        <button className={viewMode === 'thumbnails' ? 'active' : ''} onClick={() => setViewMode('thumbnails')}>▦ Thumbnails</button>
+        <button className={viewMode === 'list' ? 'active' : ''} onClick={() => setViewMode('list')}>≡ List</button>
         <button onClick={() => saveQueue(true)} disabled={!queue.length || busy}>Save Queue</button>
         <button onClick={() => queueInput.current?.click()} disabled={busy}>Load Queue</button>
         <button onClick={() => saveQueue(false)} disabled={!queue.length || busy}>Export Queue (no passwords)</button>
