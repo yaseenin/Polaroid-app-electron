@@ -78,6 +78,7 @@ async function readPdf(file: File): Promise<DocumentPage[]> {
 export function DocumentStudio({ onClose }: { onClose: () => void }) {
   const inputRef = useRef<HTMLInputElement>(null)
   const previewViewportRef = useRef<HTMLDivElement>(null)
+  const lastPreviewWheel = useRef(0)
   const nextId = useRef(1)
   const [pages, setPages] = useState<DocumentPage[]>([])
   const [busy, setBusy] = useState(false)
@@ -485,6 +486,16 @@ export function DocumentStudio({ onClose }: { onClose: () => void }) {
     })
   }
 
+  const handlePreviewWheel = (event: React.WheelEvent<HTMLDivElement>) => {
+    event.preventDefault()
+    if (Math.abs(event.deltaY) < 15 || Date.now() - lastPreviewWheel.current < 450) return
+    const currentIndex = pages.findIndex(page => page.id === selected?.id)
+    const nextIndex = currentIndex + (event.deltaY > 0 ? 1 : -1)
+    if (nextIndex < 0 || nextIndex >= pages.length) return
+    lastPreviewWheel.current = Date.now()
+    selectPage(pages[nextIndex].id)
+  }
+
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
       if (!(event.ctrlKey || event.metaKey) || event.altKey) return
@@ -609,7 +620,7 @@ export function DocumentStudio({ onClose }: { onClose: () => void }) {
               <small>Exports every page in the queue, in its current order.</small>
             </div>
           </div>
-          <div className="document-studio-preview-image" ref={previewViewportRef}>
+          <div className="document-studio-preview-image" ref={previewViewportRef} onWheel={handlePreviewWheel}>
             <div
               className="document-studio-corner-stage"
               style={{
