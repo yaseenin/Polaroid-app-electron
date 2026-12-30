@@ -439,3 +439,63 @@
   .document-studio-preview-image { min-height: 260px; padding: 16px; }
   .document-studio-footer { padding: 8px 14px; }
 }
+
+
+/* Keep the workspace within the viewport; scroll the page queue independently. */
+.document-studio {
+  height: 100vh;
+  min-height: 0;
+  overflow: hidden;
+}
+.document-studio-header,
+.document-studio-toolbar,
+.document-studio-footer {
+  flex: 0 0 auto;
+}
+.document-studio-dropzone {
+  flex: 1 1 0;
+  min-height: 0;
+  overflow: hidden;
+}
+.document-studio-queue {
+  min-height: 0;
+  overflow-x: hidden;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+.document-studio-queue-title {
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  background: #202426;
+}
+.document-studio-preview {
+  flex: 1 1 0;
+  min-height: 0;
+  overflow: hidden;
+}
+.document-studio-preview-image {
+  flex: 1 1 0;
+  min-height: 0;
+  overflow: auto;
+  overscroll-behavior: contain;
+}
+@media (max-width: 760px) {
+  .document-studio-dropzone {
+    min-height: 0;
+    overflow: hidden;
+  }
+  .document-studio-queue {
+    flex: 0 1 30vh;
+    min-height: 110px;
+    max-height: 30vh;
+    overflow-y: auto;
+  }
+  .document-studio-preview {
+    flex: 1 1 0;
+    min-height: 0;
+  }
+  .document-studio-preview-image {
+    min-height: 0;
+  }
+}
