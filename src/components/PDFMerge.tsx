@@ -33,10 +33,19 @@ const formatTime = (value: number) => {
   return [Math.floor(seconds / 3600), Math.floor((seconds % 3600) / 60), seconds % 60]
     .map(part => String(part).padStart(2, '0')).join(':')
 }
-const signedPdf = (bytes: Uint8Array) => {
-  const sample = new TextDecoder('latin1').decode(bytes)
-  return /\/FT\s*\/Sig\b|\/Type\s*\/Sig\b|\/ByteRange\s*\[/.test(sample)
+const containsAscii = (bytes: Uint8Array, marker: string) => {
+  for (let start = 0; start <= bytes.length - marker.length; start += 1) {
+    let matched = true
+    for (let offset = 0; offset < marker.length; offset += 1) {
+      if (bytes[start + offset] !== marker.charCodeAt(offset)) { matched = false; break }
+    }
+    if (matched) return true
+  }
+  return false
 }
+const signedPdf = (bytes: Uint8Array) =>
+  containsAscii(bytes, '/ByteRange') || (containsAscii(bytes, '/FT') && containsAscii(bytes, '/Sig'))
+const encryptedPdf = (bytes: Uint8Array) => containsAscii(bytes, '/Encrypt')
 const fileAsBase64 = (file: File) => new Promise<string>((resolve, reject) => {
   const reader = new FileReader()
   reader.onload = () => {
@@ -76,7 +85,7 @@ async function renderPage(document: Awaited<ReturnType<typeof openPdf>>['documen
 async function getPassword(file: File, initial = ''): Promise<{ password: string; protected: boolean }> {
   let password = initial
   const bytes = new Uint8Array(await file.arrayBuffer())
-  const protectedPdf = /\/Encrypt\b/.test(new TextDecoder('latin1').decode(bytes))
+  const protectedPdf = encryptedPdf(bytes)
   for (let attempt = 0; attempt < 3; attempt += 1) {
     try {
       const task = pdfjsLib.getDocument({ data: bytes.slice(), password: password || undefined, useSystemFonts: true })
@@ -291,7 +300,7 @@ export function PDFMerge({ onClose }: { onClose: () => void }) {
         const pdf = fileFromBase64(record.name, record.data)
         const password = record.password || ''
         const bytes = new Uint8Array(await pdf.arrayBuffer())
-        const passwordProtected = /\/Encrypt\b/.test(new TextDecoder('latin1').decode(bytes))
+        const passwordProtected = encryptedPdf(bytes)
         const { document } = await openPdf(pdf, password)
         const first = await renderPage(document, 1, 0.22)
         restored.push({
