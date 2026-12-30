@@ -361,21 +361,24 @@ export function PDFMerge({ onClose }: { onClose: () => void }) {
         } else {
           const source = await PDFDocument.load(bytes)
           const indexes = Array.from({ length: source.getPageCount() }, (_, index) => index).filter(index => !item.removedPages.includes(index))
-          const copied = await output.copyPages(source, indexes)
-          copied.forEach((page, copiedIndex) => {
-            const originalIndex = indexes[copiedIndex]
+          let lastWidth = 595.28
+          let lastHeight = 841.89
+          for (const originalIndex of indexes) {
+            if (cancelRef.current) throw new Error('Cancelled by user.')
+            const [page] = await output.copyPages(source, [originalIndex])
             const extraRotation = ((item.rotations[originalIndex] || 0) + rotation) % 360
             if (extraRotation) page.setRotation(degrees((page.getRotation().angle + extraRotation) % 360))
-            output!.addPage(page)
+            lastWidth = page.getWidth()
+            lastHeight = page.getHeight()
+            output.addPage(page)
             processed += 1
-          })
-          if (addBlank && copied.length % 2 === 1) {
-            const last = copied[copied.length - 1]
-            output.addPage([last.getWidth(), last.getHeight()]); processed += 1
+            const elapsedSeconds = (Date.now() - started) / 1000
+            const speed = processed / Math.max(elapsedSeconds, 0.001)
+            setProgress(total ? Math.round(processed / total * 100) : 100)
+            setElapsed(elapsedSeconds)
+            setStatus(`Merging ${item.file.name} · page ${processed}/${total} · ${speed.toFixed(1)} pages/s · ETA ${formatTime((total - processed) / Math.max(speed, 0.001))}`)
           }
-          setProgress(total ? Math.round(processed / total * 100) : 100)
-          setElapsed((Date.now() - started) / 1000)
-          setStatus(`Merging ${item.file.name} · ${processed}/${total} pages`)
+          if (addBlank && indexes.length % 2 === 1) { output.addPage([lastWidth, lastHeight]); processed += 1 }
         }
         if (embedOriginals) {
           try { await output.attach(bytes, item.file.name, { mimeType: 'application/pdf' }) }
