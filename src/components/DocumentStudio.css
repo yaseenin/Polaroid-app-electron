@@ -837,3 +837,14 @@
 .document-studio-enhancement-tools { justify-content:space-between; }
 .document-studio-batch-mode { display:none; }
 @media (max-width:1050px) { .document-studio-enhancement-switches { flex-basis:100%; } }
+
+
+.document-studio-edit-toolbar .document-studio-secondary-action {
+  border-color: #53636b;
+  color: #d5e0e4;
+  background: #303a3f;
+}
+.document-studio-edit-toolbar .document-studio-secondary-action:disabled {
+  opacity: .45;
+  cursor: not-allowed;
+}
