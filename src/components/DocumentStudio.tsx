@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type DragEvent, type PointerEvent } from 'react'
-import { correctDocumentPerspective, detectDocumentCorners, enhanceDocumentImage, type DocumentCorner, type DocumentEnhancement } from '../lib/documentProcessing'
+import { correctDocumentPerspective, detectDocumentCorners, enhanceDocumentImage, rotateDocumentImage, type DocumentCorner, type DocumentEnhancement } from '../lib/documentProcessing'
 import * as pdfjsLib from 'pdfjs-dist/legacy/build/pdf.mjs'
 import './DocumentStudio.css'
 import { ProgressBar } from './ProgressBar'
@@ -91,6 +91,7 @@ export function DocumentStudio({ onClose }: { onClose: () => void }) {
   const [corners, setCorners] = useState<DocumentCorner[]>([{ x: 0.04, y: 0.04 }, { x: 0.96, y: 0.04 }, { x: 0.96, y: 0.96 }, { x: 0.04, y: 0.96 }])
   const [activeCorner, setActiveCorner] = useState<number | null>(null)
   const [previewZoom, setPreviewZoom] = useState(1)
+  const [detectionSensitivity, setDetectionSensitivity] = useState(50)
   const [previewFitScale, setPreviewFitScale] = useState(1)
   const [correcting, setCorrecting] = useState(false)
   const [enhancements, setEnhancements] = useState<Record<DocumentEnhancement, boolean>>(() => {
@@ -148,7 +149,7 @@ export function DocumentStudio({ onClose }: { onClose: () => void }) {
         for (const page of loaded) {
           let detectedCorners: DocumentCorner[]
           try {
-            detectedCorners = await detectDocumentCorners(page.dataUrl)
+            detectedCorners = await detectDocumentCorners(page.dataUrl, detectionSensitivity)
           } catch {
             detectedCorners = [{ x: 0.04, y: 0.04 }, { x: 0.96, y: 0.04 }, { x: 0.96, y: 0.96 }, { x: 0.04, y: 0.96 }]
           }
@@ -206,7 +207,7 @@ export function DocumentStudio({ onClose }: { onClose: () => void }) {
     setCorrecting(true)
     setStatus('Detecting document edges…')
     try {
-      const detected = await detectDocumentCorners(selected.dataUrl)
+      const detected = await detectDocumentCorners(selected.dataUrl, detectionSensitivity)
       setCorners(detected)
       setPages(current => current.map(page => page.id === selected.id ? { ...page, corners: detected, detectedCorners: detected, cropApplied: false } : page))
       setStatus('Four document edges detected. Adjust any blue corner if needed, then apply correction.')
@@ -215,6 +216,22 @@ export function DocumentStudio({ onClose }: { onClose: () => void }) {
     } finally {
       setCorrecting(false)
     }
+  }
+
+  const rotateSelectedPage = async (degrees: 90 | -90) => {
+    if (!selected || busy || correcting) return
+    setCorrecting(true)
+    setStatus(degrees === 90 ? 'Rotating page clockwise…' : 'Rotating page counter-clockwise…')
+    try {
+      const rotated = await rotateDocumentImage(selected.dataUrl, degrees)
+      rememberPage(selected)
+      const resetCorners = [{ x: 0.02, y: 0.02 }, { x: 0.98, y: 0.02 }, { x: 0.98, y: 0.98 }, { x: 0.02, y: 0.98 }]
+      setPages(current => current.map(page => page.id === selected.id ? { ...page, dataUrl: rotated.dataUrl, width: rotated.width, height: rotated.height, corners: resetCorners, detectedCorners: resetCorners, cropApplied: false } : page))
+      setCorners(resetCorners)
+      setStatus('Page rotated. Use Detect edges to find the document boundary again.')
+    } catch (error) {
+      setStatus(error instanceof Error ? error.message : 'Page rotation failed.')
+    } finally { setCorrecting(false) }
   }
 
   const applyCorrection = async () => {
@@ -576,6 +593,9 @@ export function DocumentStudio({ onClose }: { onClose: () => void }) {
             <button type="button" onClick={() => undoRedoPage('undo')} disabled={busy || correcting || !(pageHistory.current.get(selected.id)?.undo.length)} title="Undo (Ctrl+Z)">Undo</button>
             <button type="button" onClick={() => undoRedoPage('redo')} disabled={busy || correcting || !(pageHistory.current.get(selected.id)?.redo.length)} title="Redo (Ctrl+Y or Ctrl+Shift+Z)">Redo</button>
             <button type="button" onClick={() => void detectEdges()} disabled={correcting || busy}>Detect edges</button>
+            <label className="document-studio-sensitivity">Edge sensitivity <input type="range" min="1" max="100" value={detectionSensitivity} disabled={correcting || busy} onChange={event => setDetectionSensitivity(Number(event.target.value))} /><span>{detectionSensitivity}</span></label>
+            <button type="button" onClick={() => void rotateSelectedPage(-90)} disabled={correcting || busy} title="Rotate counter-clockwise">↶ 90°</button>
+            <button type="button" onClick={() => void rotateSelectedPage(90)} disabled={correcting || busy} title="Rotate clockwise">↷ 90°</button>
             <button type="button" onClick={() => { const reset = selected.detectedCorners ?? [{ x: 0.04, y: 0.04 }, { x: 0.96, y: 0.04 }, { x: 0.96, y: 0.96 }, { x: 0.04, y: 0.96 }]; rememberPage(selected); setCorners(reset); setPages(current => current.map(page => page.id === selected.id ? { ...page, corners: reset, cropApplied: false } : page)) }} disabled={correcting || busy}>Reset corners</button>
             <button type="button" className="document-studio-primary-action" onClick={() => void applyCorrection()} disabled={correcting || busy}>Apply correction</button>
             <button type="button" className="document-studio-secondary-action" onClick={() => void applyCorrectionToAll()} disabled={correcting || busy || pages.length === 0 || pages.every(page => page.cropApplied)}>Apply correction to all pages ({pages.filter(page => !page.cropApplied).length})</button>
