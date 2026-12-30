@@ -129,6 +129,11 @@ export function PDFMerge({ onClose }: { onClose: () => void }) {
   const log = useCallback((message: string) => setLogs(current => [...current.slice(-299), `${new Date().toLocaleTimeString()}  ${message}`]), [])
 
   useEffect(() => {
+    folderInput.current?.setAttribute('webkitdirectory', '')
+    folderInput.current?.setAttribute('directory', '')
+  }, [])
+
+  useEffect(() => {
     if (!selected) { setPreviewPages([]); return }
     let active = true
     setPreviewBusy(true)
@@ -438,7 +443,7 @@ export function PDFMerge({ onClose }: { onClose: () => void }) {
         <button onClick={() => setShowLog(value => !value)}>Log</button>
         <span className="pdf-merge-count">{queue.length} files · {totalPages} output pages</span>
         <input ref={filesInput} type="file" accept="application/pdf,.pdf" multiple hidden onChange={event => { void addFiles(Array.from(event.target.files || [])); event.target.value = '' }} />
-        <input ref={folderInput} type="file" accept="application/pdf,.pdf" multiple hidden {...{ webkitdirectory: '', directory: '' } as object} onChange={event => { void addFiles(Array.from(event.target.files || [])); event.target.value = '' }} />
+        <input ref={folderInput} type="file" accept="application/pdf,.pdf" multiple hidden onChange={event => { void addFiles(Array.from(event.target.files || [])); event.target.value = '' }} />
         <input ref={queueInput} type="file" accept=".json,application/json" hidden onChange={event => { void loadQueue(event.target.files?.[0]); }} />
       </div>
       <div className={`pdf-merge-workspace ${dragging ? 'is-dragging' : ''}`}
