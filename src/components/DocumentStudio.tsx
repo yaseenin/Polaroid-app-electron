@@ -19,6 +19,7 @@ type DocumentPage = {
   paperHeightMm?: number
   originalDataUrl?: string
   corners?: DocumentCorner[]
+  detectedCorners?: DocumentCorner[]
   batchStatus?: 'processing' | 'done' | 'failed'
   batchError?: string
 }
@@ -110,6 +111,10 @@ export function DocumentStudio({ onClose }: { onClose: () => void }) {
     return () => observer.disconnect()
   }, [selected?.id, selected?.width, selected?.height])
 
+  useEffect(() => {
+    setPreviewZoom(1)
+  }, [selected?.id])
+
   const importFiles = async (files: FileList | File[]) => {
     const supported = Array.from(files).filter(file => /^image\/(jpeg|png|webp)$/i.test(file.type) || /\.pdf$/i.test(file.name))
     if (!supported.length) {
@@ -133,7 +138,7 @@ export function DocumentStudio({ onClose }: { onClose: () => void }) {
           } catch {
             detectedCorners = [{ x: 0.04, y: 0.04 }, { x: 0.96, y: 0.04 }, { x: 0.96, y: 0.96 }, { x: 0.04, y: 0.96 }]
           }
-          identified.push({ ...page, id: nextId.current++, corners: detectedCorners })
+          identified.push({ ...page, id: nextId.current++, corners: detectedCorners, detectedCorners })
         }
         setPages(current => [...current, ...identified])
         if (identified.length) {
@@ -167,7 +172,7 @@ export function DocumentStudio({ onClose }: { onClose: () => void }) {
     try {
       const detected = await detectDocumentCorners(selected.dataUrl)
       setCorners(detected)
-      setPages(current => current.map(page => page.id === selected.id ? { ...page, corners: detected } : page))
+      setPages(current => current.map(page => page.id === selected.id ? { ...page, corners: detected, detectedCorners: detected } : page))
       setStatus('Four document edges detected. Adjust any blue corner if needed, then apply correction.')
     } catch (error) {
       setStatus(error instanceof Error ? error.message : 'Automatic edge detection failed.')
@@ -182,8 +187,9 @@ export function DocumentStudio({ onClose }: { onClose: () => void }) {
     setStatus('Correcting perspective…')
     try {
       const corrected = await correctDocumentPerspective(selected.dataUrl, corners)
-      setPages(current => current.map(page => page.id === selected.id ? { ...page, originalDataUrl: page.originalDataUrl ?? page.dataUrl, dataUrl: corrected.dataUrl, width: corrected.width, height: corrected.height, name: page.name.replace(/ · corrected$/, '') + ' · corrected' } : page))
-      setCorners([{ x: 0.02, y: 0.02 }, { x: 0.98, y: 0.02 }, { x: 0.98, y: 0.98 }, { x: 0.02, y: 0.98 }])
+      const resetCorners = [{ x: 0.02, y: 0.02 }, { x: 0.98, y: 0.02 }, { x: 0.98, y: 0.98 }, { x: 0.02, y: 0.98 }]
+      setPages(current => current.map(page => page.id === selected.id ? { ...page, originalDataUrl: page.originalDataUrl ?? page.dataUrl, dataUrl: corrected.dataUrl, width: corrected.width, height: corrected.height, corners: resetCorners, detectedCorners: resetCorners, name: page.name.replace(/ · corrected$/, '') + ' · corrected' } : page))
+      setCorners(resetCorners)
       setStatus('Perspective correction applied. Original page is retained and can be restored.')
     } catch (error) {
       setStatus(error instanceof Error ? error.message : 'Perspective correction failed.')
@@ -376,8 +382,9 @@ export function DocumentStudio({ onClose }: { onClose: () => void }) {
     const original = new Image()
     original.src = selected.originalDataUrl
     void original.decode().then(() => {
-      setPages(current => current.map(page => page.id === selected.id ? { ...page, dataUrl: selected.originalDataUrl!, width: original.naturalWidth, height: original.naturalHeight, originalDataUrl: undefined, name: page.name.replace(/ · corrected$/, '') } : page))
-      setCorners([{ x: 0.04, y: 0.04 }, { x: 0.96, y: 0.04 }, { x: 0.96, y: 0.96 }, { x: 0.04, y: 0.96 }])
+      const resetCorners = [{ x: 0.04, y: 0.04 }, { x: 0.96, y: 0.04 }, { x: 0.96, y: 0.96 }, { x: 0.04, y: 0.96 }]
+      setPages(current => current.map(page => page.id === selected.id ? { ...page, dataUrl: selected.originalDataUrl!, width: original.naturalWidth, height: original.naturalHeight, originalDataUrl: undefined, corners: resetCorners, detectedCorners: resetCorners, name: page.name.replace(/ · corrected$/, '') } : page))
+      setCorners(resetCorners)
       setStatus('Original page restored.')
     }).catch(() => setStatus('Unable to restore the original page.'))
   }
@@ -442,7 +449,7 @@ export function DocumentStudio({ onClose }: { onClose: () => void }) {
           <div className="document-studio-edit-toolbar">
           <div className="document-studio-correction-tools" aria-label="Document correction actions">
             <button type="button" onClick={() => void detectEdges()} disabled={correcting || busy}>Detect edges</button>
-            <button type="button" onClick={() => { const reset = selected.corners ?? [{ x: 0.04, y: 0.04 }, { x: 0.96, y: 0.04 }, { x: 0.96, y: 0.96 }, { x: 0.04, y: 0.96 }]; setCorners(reset); setPages(current => current.map(page => page.id === selected.id ? { ...page, corners: reset } : page)) }} disabled={correcting || busy}>Reset corners</button>
+            <button type="button" onClick={() => { const reset = selected.detectedCorners ?? [{ x: 0.04, y: 0.04 }, { x: 0.96, y: 0.04 }, { x: 0.96, y: 0.96 }, { x: 0.04, y: 0.96 }]; setCorners(reset); setPages(current => current.map(page => page.id === selected.id ? { ...page, corners: reset } : page)) }} disabled={correcting || busy}>Reset corners</button>
             <button type="button" className="document-studio-primary-action" onClick={() => void applyCorrection()} disabled={correcting || busy}>Apply correction</button>
             <button type="button" onClick={restoreOriginal} disabled={!selected.originalDataUrl || correcting || busy}>Restore original</button>
           </div>
