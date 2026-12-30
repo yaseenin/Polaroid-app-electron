@@ -509,15 +509,28 @@ export function DocumentStudio({ onClose }: { onClose: () => void }) {
 
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
-      if (!(event.ctrlKey || event.metaKey) || event.altKey) return
       const target = event.target as HTMLElement | null
       if (target && (target.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(target.tagName))) return
-      if (event.key.toLowerCase() === 'z') { event.preventDefault(); undoRedoPage(event.shiftKey ? 'redo' : 'undo') }
-      else if (event.key.toLowerCase() === 'y') { event.preventDefault(); undoRedoPage('redo') }
+      if ((event.ctrlKey || event.metaKey) && !event.altKey) {
+        if (event.key.toLowerCase() === 'z') { event.preventDefault(); undoRedoPage(event.shiftKey ? 'redo' : 'undo') }
+        else if (event.key.toLowerCase() === 'y') { event.preventDefault(); undoRedoPage('redo') }
+        return
+      }
+      if (event.altKey || busy || correcting || pages.length === 0) return
+      const currentIndex = pages.findIndex(page => page.id === selected?.id)
+      if (event.key === 'PageDown' || event.key === 'ArrowDown') {
+        if (currentIndex < pages.length - 1) { event.preventDefault(); selectPage(pages[currentIndex + 1].id) }
+      } else if (event.key === 'PageUp' || event.key === 'ArrowUp') {
+        if (currentIndex > 0) { event.preventDefault(); selectPage(pages[currentIndex - 1].id) }
+      } else if (event.key === 'Home') {
+        if (currentIndex > 0) { event.preventDefault(); selectPage(pages[0].id) }
+      } else if (event.key === 'End') {
+        if (currentIndex < pages.length - 1) { event.preventDefault(); selectPage(pages[pages.length - 1].id) }
+      }
     }
     window.addEventListener('keydown', onKeyDown)
     return () => window.removeEventListener('keydown', onKeyDown)
-  }, [selected, busy, correcting])
+  }, [selected, pages, busy, correcting])
 
   const handleDrop = (event: DragEvent<HTMLDivElement>) => {
     event.preventDefault()
