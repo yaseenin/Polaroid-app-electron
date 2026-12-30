@@ -1,0 +1,147 @@
+import { useRef, useState, type DragEvent } from 'react'
+import * as pdfjsLib from 'pdfjs-dist/legacy/build/pdf.mjs'
+import './DocumentStudio.css'
+import { ProgressBar } from './ProgressBar'
+
+;(pdfjsLib as unknown as { GlobalWorkerOptions: { workerSrc: string } }).GlobalWorkerOptions.workerSrc =
+  new URL('pdfjs-dist/legacy/build/pdf.worker.min.mjs', import.meta.url).toString()
+
+type DocumentPage = {
+  id: number
+  name: string
+  sourceName: string
+  dataUrl: string
+  width: number
+  height: number
+}
+
+async function readImage(file: File): Promise<DocumentPage> {
+  const dataUrl = await new Promise<string>((resolve, reject) => {
+    const reader = new FileReader()
+    reader.onload = () => typeof reader.result === 'string' ? resolve(reader.result) : reject(new Error('Unable to read image.'))
+    reader.onerror = () => reject(new Error('Unable to read ' + file.name + '.'))
+    reader.readAsDataURL(file)
+  })
+  const image = new Image()
+  image.src = dataUrl
+  await image.decode()
+  return { id: 0, name: file.name, sourceName: file.name, dataUrl, width: image.naturalWidth, height: image.naturalHeight }
+}
+
+async function readPdf(file: File): Promise<DocumentPage[]> {
+  const bytes = new Uint8Array(await file.arrayBuffer())
+  const document = await pdfjsLib.getDocument({ data: bytes, useSystemFonts: true }).promise
+  const pages: DocumentPage[] = []
+  try {
+    for (let number = 1; number <= document.numPages; number += 1) {
+      const page = await document.getPage(number)
+      const viewport = page.getViewport({ scale: 2 })
+      const canvas = document.createElement('canvas')
+      canvas.width = Math.max(1, Math.round(viewport.width))
+      canvas.height = Math.max(1, Math.round(viewport.height))
+      const context = canvas.getContext('2d')
+      if (!context) throw new Error('Unable to render page ' + number + ' from ' + file.name + '.')
+      await page.render({ canvasContext: context, viewport }).promise
+      pages.push({
+        id: 0,
+        name: file.name + ' · page ' + number,
+        sourceName: file.name,
+        dataUrl: canvas.toDataURL('image/png'),
+        width: canvas.width,
+        height: canvas.height,
+      })
+      canvas.width = 0
+      canvas.height = 0
+    }
+  } finally {
+    await document.destroy()
+  }
+  return pages
+}
+
+export function DocumentStudio({ onClose }: { onClose: () => void }) {
+  const inputRef = useRef<HTMLInputElement>(null)
+  const nextId = useRef(1)
+  const [pages, setPages] = useState<DocumentPage[]>([])
+  const [busy, setBusy] = useState(false)
+  const [progress, setProgress] = useState(0)
+  const [status, setStatus] = useState('Import photos or scanned PDFs to begin.')
+  const [selectedId, setSelectedId] = useState<number | null>(null)
+  const [dragging, setDragging] = useState(false)
+  const selected = pages.find(page => page.id === selectedId) ?? pages[0] ?? null
+
+  const importFiles = async (files: FileList | File[]) => {
+    const supported = Array.from(files).filter(file => /^image\\/(jpeg|png|webp)$/i.test(file.type) || /\\.pdf$/i.test(file.name))
+    if (!supported.length) {
+      setStatus('Choose JPG, PNG, WebP, or PDF files.')
+      return
+    }
+    setBusy(true)
+    setProgress(0)
+    let imported = 0
+    const errors: string[] = []
+    for (let index = 0; index < supported.length; index += 1) {
+      const file = supported[index]
+      setStatus('Importing ' + file.name + ' (' + (index + 1) + ' of ' + supported.length + ')')
+      try {
+        const loaded = /\\.pdf$/i.test(file.name) ? await readPdf(file) : [await readImage(file)]
+        const identified = loaded.map(page => ({ ...page, id: nextId.current++ }))
+        setPages(current => [...current, ...identified])
+        if (identified.length && selectedId === null) setSelectedId(identified[0].id)
+        imported += identified.length
+      } catch (error) {
+        errors.push(file.name + ': ' + (error instanceof Error ? error.message : String(error)))
+      }
+      setProgress(Math.round(((index + 1) / supported.length) * 100))
+    }
+    setBusy(false)
+    setStatus(errors.length
+      ? 'Imported ' + imported + ' page(s). ' + errors.length + ' file(s) failed: ' + errors.join(' | ')
+      : 'Imported ' + imported + ' page(s).')
+  }
+
+  const movePage = (id: number, direction: -1 | 1) => {
+    setPages(current => {
+      const index = current.findIndex(page => page.id === id)
+      const target = index + direction
+      if (index < 0 || target < 0 || target >= current.length) return current
+      const next = [...current]
+      ;[next[index], next[target]] = [next[target], next[index]]
+      return next
+    })
+  }
+
+  const handleDrop = (event: DragEvent<HTMLDivElement>) => {
+    event.preventDefault()
+    setDragging(false)
+    if (event.dataTransfer.files.length) void importFiles(event.dataTransfer.files)
+  }
+
+  return (
+    <div className="document-studio">
+      <header className="document-studio-header">
+        <div><span className="document-studio-eyebrow">POlAROID WORKSPACE</span><h1>Document Correction &amp; Batch Processing</h1><p>Import photographed documents and scanned PDF pages into one ordered queue.</p></div>
+        <button type="button" className="document-studio-close" onClick={onClose}>Back to Editor</button>
+      </header>
+      <div className="document-studio-toolbar">
+        <button type="button" onClick={() => inputRef.current?.click()} disabled={busy}>＋ Import files</button>
+        <button type="button" onClick={() => { setPages([]); setSelectedId(null); setStatus('Queue cleared. Import photos or scanned PDFs to begin.') }} disabled={busy || pages.length === 0}>Clear queue</button>
+        <span>{pages.length} page{pages.length === 1 ? '' : 's'} in queue</span>
+        <input ref={inputRef} type="file" accept="image/jpeg,image/png,image/webp,application/pdf,.pdf" multiple hidden onChange={event => { if (event.target.files?.length) void importFiles(event.target.files); event.target.value = '' }} />
+      </div>
+      <div className={'document-studio-dropzone' + (dragging ? ' is-dragging' : '')} onDragOver={event => { event.preventDefault(); setDragging(true) }} onDragLeave={() => setDragging(false)} onDrop={handleDrop}>
+        {pages.length === 0 ? <div className="document-studio-empty"><strong>Drop documents here</strong><span>JPG · PNG · WebP · multi-page PDF</span><button type="button" onClick={() => inputRef.current?.click()} disabled={busy}>Browse files</button></div> : (
+          <aside className="document-studio-queue">
+            <div className="document-studio-queue-title">Page queue <small>Use arrows to change order</small></div>
+            {pages.map((page, index) => <div key={page.id} className={'document-studio-page' + (selected?.id === page.id ? ' selected' : '')}>
+              <button type="button" className="document-studio-page-select" onClick={() => setSelectedId(page.id)}><img src={page.dataUrl} alt="" /><span><strong>{index + 1}. {page.name}</strong><small>{page.width} × {page.height}px</small></span></button>
+              <div className="document-studio-page-actions"><button type="button" title="Move up" aria-label={'Move ' + page.name + ' up'} disabled={busy || index === 0} onClick={() => movePage(page.id, -1)}>↑</button><button type="button" title="Move down" aria-label={'Move ' + page.name + ' down'} disabled={busy || index === pages.length - 1} onClick={() => movePage(page.id, 1)}>↓</button><button type="button" title="Remove page" aria-label={'Remove ' + page.name} disabled={busy} onClick={() => { setPages(current => current.filter(item => item.id !== page.id)); if (selectedId === page.id) setSelectedId(pages.find(item => item.id !== page.id)?.id ?? null) }}>×</button></div>
+            </div>)}
+          </aside>
+        )}
+        {selected && <main className="document-studio-preview"><div className="document-studio-preview-title">Page preview <span>{selected.name}</span></div><div className="document-studio-preview-image"><img src={selected.dataUrl} alt={selected.name} /></div></main>}
+      </div>
+      <footer className="document-studio-footer">{busy ? <ProgressBar message={status} value={progress} /> : <span role="status">{status}</span>}<span>Phase 1 · Import and page management</span></footer>
+    </div>
+  )
+}
