@@ -26,3 +26,5 @@
 .pdf-merge-file{cursor:grab}.pdf-merge-file:active{cursor:grabbing}
 .pdf-merge-file.list-view .pdf-merge-file-main img{display:none}
 .pdf-merge-file.list-view .pdf-merge-file-main strong{max-width:190px}
+
+.pdf-merge-select{display:flex;align-items:center;padding:0 3px}.pdf-merge-select input{accent-color:#3488d1}
