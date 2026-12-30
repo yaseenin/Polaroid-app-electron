@@ -430,7 +430,7 @@ export function PDFMerge({ onClose }: { onClose: () => void }) {
     <section className="pdf-merge">
       <header className="pdf-merge-header">
         <div><span className="pdf-merge-eyebrow">POLAROID · DOCUMENT TOOLS</span><h1>PDF Merge</h1><p>Combine, inspect and prepare PDF files for print.</p></div>
-        <button className="pdf-merge-close" onClick={onClose}>✕ Close</button>
+        <button className="pdf-merge-close" disabled={busy} onClick={onClose}>✕ Close</button>
       </header>
       <div className="pdf-merge-toolbar">
         <button onClick={() => filesInput.current?.click()} disabled={busy}>＋ Add PDFs</button>
