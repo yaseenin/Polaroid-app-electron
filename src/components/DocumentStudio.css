@@ -791,3 +791,34 @@
     margin-left: 0;
   }
 }
+
+
+.document-studio-batch-mode {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  color: #aeb9be;
+  font-size: 11px;
+  white-space: nowrap;
+}
+.document-studio-batch-mode select {
+  min-height: 32px;
+  min-width: 142px;
+  border: 1px solid rgba(226, 233, 237, .15);
+  border-radius: 8px;
+  padding: 6px 9px;
+  color: #e8edef;
+  background: #191d1f;
+  font-size: 12px;
+}
+.document-studio-toolbar {
+  align-items: center;
+}
+.document-studio-toolbar > span {
+  margin-left: auto;
+}
+@media (max-width: 1050px) {
+  .document-studio-toolbar > span {
+    margin-left: 0;
+  }
+}
