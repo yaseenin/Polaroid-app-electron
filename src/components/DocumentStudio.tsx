@@ -1,4 +1,4 @@
-import { useRef, useState, type DragEvent, type PointerEvent } from 'react'
+import { useEffect, useRef, useState, type DragEvent, type PointerEvent } from 'react'
 import { correctDocumentPerspective, detectDocumentCorners, enhanceDocumentImage, type DocumentCorner, type DocumentEnhancement } from '../lib/documentProcessing'
 import * as pdfjsLib from 'pdfjs-dist/legacy/build/pdf.mjs'
 import './DocumentStudio.css'
@@ -72,6 +72,7 @@ async function readPdf(file: File): Promise<DocumentPage[]> {
 
 export function DocumentStudio({ onClose }: { onClose: () => void }) {
   const inputRef = useRef<HTMLInputElement>(null)
+  const previewViewportRef = useRef<HTMLDivElement>(null)
   const nextId = useRef(1)
   const [pages, setPages] = useState<DocumentPage[]>([])
   const [busy, setBusy] = useState(false)
@@ -82,6 +83,7 @@ export function DocumentStudio({ onClose }: { onClose: () => void }) {
   const [corners, setCorners] = useState<DocumentCorner[]>([{ x: 0.04, y: 0.04 }, { x: 0.96, y: 0.04 }, { x: 0.96, y: 0.96 }, { x: 0.04, y: 0.96 }])
   const [activeCorner, setActiveCorner] = useState<number | null>(null)
   const [previewZoom, setPreviewZoom] = useState(1)
+  const [previewFitScale, setPreviewFitScale] = useState(1)
   const [correcting, setCorrecting] = useState(false)
   const [enhancement, setEnhancement] = useState<DocumentEnhancement>('deskew')
   const [batchSelectedIds, setBatchSelectedIds] = useState<number[]>([])
@@ -93,6 +95,20 @@ export function DocumentStudio({ onClose }: { onClose: () => void }) {
   const [exportColor, setExportColor] = useState<'color' | 'grayscale' | 'blackwhite'>('color')
   const [exportMode, setExportMode] = useState<'images' | 'pdf' | 'both'>('both')
   const selected = pages.find(page => page.id === selectedId) ?? pages[0] ?? null
+
+  useEffect(() => {
+    const viewport = previewViewportRef.current
+    if (!viewport || !selected) return
+    const updateFitScale = () => {
+      const availableWidth = Math.max(1, viewport.clientWidth - 48)
+      const availableHeight = Math.max(1, viewport.clientHeight - 48)
+      setPreviewFitScale(Math.min(availableWidth / selected.width, availableHeight / selected.height, 1))
+    }
+    updateFitScale()
+    const observer = new ResizeObserver(updateFitScale)
+    observer.observe(viewport)
+    return () => observer.disconnect()
+  }, [selected?.id, selected?.width, selected?.height])
 
   const importFiles = async (files: FileList | File[]) => {
     const supported = Array.from(files).filter(file => /^image\/(jpeg|png|webp)$/i.test(file.type) || /\.pdf$/i.test(file.name))
@@ -489,8 +505,14 @@ export function DocumentStudio({ onClose }: { onClose: () => void }) {
             <button type="button" onClick={() => void exportDocuments()} disabled={busy || correcting || pages.length === 0}>Export {pages.length} page(s)</button>
             <small>Exports every page in the queue, in its current order.</small>
           </div>
-          <div className="document-studio-preview-image">
-            <div className="document-studio-corner-stage" style={{ zoom: previewZoom }}>
+          <div className="document-studio-preview-image" ref={previewViewportRef}>
+            <div
+              className="document-studio-corner-stage"
+              style={{
+                width: Math.round(selected.width * previewFitScale * previewZoom),
+                height: Math.round(selected.height * previewFitScale * previewZoom),
+              }}
+            >
               <img src={selected.dataUrl} alt={selected.name} draggable={false} />
               <svg viewBox="0 0 1000 1000" preserveAspectRatio="none" onPointerMove={updateCorner} onPointerUp={() => setActiveCorner(null)} onPointerCancel={() => setActiveCorner(null)}>
                 <polygon points={corners.map(point => (point.x * 1000) + ',' + (point.y * 1000)).join(' ')} />
