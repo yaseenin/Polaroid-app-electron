@@ -134,3 +134,17 @@
   background: #202d3d;
 }
 .document-studio-enhancement-tools > span { color: #91a1b3; font-size: 11px; }
+
+.document-studio-page > input[type="checkbox"] {
+  flex: 0 0 auto;
+  width: 15px;
+  height: 15px;
+  accent-color: #55a9e8;
+  cursor: pointer;
+}
+.document-studio-page-select small { overflow-wrap: anywhere; }
+.document-studio-toolbar button { white-space: nowrap; }
+@media (max-width: 1050px) {
+  .document-studio-toolbar { flex-wrap: wrap; }
+  .document-studio-toolbar > span { margin-left: 0; }
+}
