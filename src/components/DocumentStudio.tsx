@@ -81,6 +81,7 @@ export function DocumentStudio({ onClose }: { onClose: () => void }) {
   const [dragging, setDragging] = useState(false)
   const [corners, setCorners] = useState<DocumentCorner[]>([{ x: 0.04, y: 0.04 }, { x: 0.96, y: 0.04 }, { x: 0.96, y: 0.96 }, { x: 0.04, y: 0.96 }])
   const [activeCorner, setActiveCorner] = useState<number | null>(null)
+  const [previewZoom, setPreviewZoom] = useState(1)
   const [correcting, setCorrecting] = useState(false)
   const [enhancement, setEnhancement] = useState<DocumentEnhancement>('deskew')
   const [batchSelectedIds, setBatchSelectedIds] = useState<number[]>([])
@@ -423,6 +424,12 @@ export function DocumentStudio({ onClose }: { onClose: () => void }) {
             <button type="button" onClick={() => void applyCorrection()} disabled={correcting || busy}>Apply perspective correction</button>
             <button type="button" onClick={restoreOriginal} disabled={!selected.originalDataUrl || correcting || busy}>Restore original</button>
           </div>
+          <div className="document-studio-view-tools" aria-label="Preview zoom controls">
+            <button type="button" onClick={() => setPreviewZoom(value => Math.max(0.5, Math.round((value - 0.25) * 100) / 100))} disabled={previewZoom <= 0.5} aria-label="Zoom out">−</button>
+            <span>{Math.round(previewZoom * 100)}%</span>
+            <button type="button" onClick={() => setPreviewZoom(value => Math.min(3, Math.round((value + 0.25) * 100) / 100))} disabled={previewZoom >= 3} aria-label="Zoom in">＋</button>
+            <button type="button" onClick={() => setPreviewZoom(1)}>Fit</button>
+          </div>
           <div className="document-studio-enhancement-tools">
             <label>Enhancement
               <select value={enhancement} disabled={correcting || busy} onChange={event => setEnhancement(event.target.value as DocumentEnhancement)}>
@@ -483,7 +490,7 @@ export function DocumentStudio({ onClose }: { onClose: () => void }) {
             <small>Exports every page in the queue, in its current order.</small>
           </div>
           <div className="document-studio-preview-image">
-            <div className="document-studio-corner-stage">
+            <div className="document-studio-corner-stage" style={{ zoom: previewZoom }}>
               <img src={selected.dataUrl} alt={selected.name} draggable={false} />
               <svg viewBox="0 0 1000 1000" preserveAspectRatio="none" onPointerMove={updateCorner} onPointerUp={() => setActiveCorner(null)} onPointerCancel={() => setActiveCorner(null)}>
                 <polygon points={corners.map(point => (point.x * 1000) + ',' + (point.y * 1000)).join(' ')} />
