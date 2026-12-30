@@ -591,3 +591,40 @@
     margin-left: 0;
   }
 }
+
+
+/* Keep the image and corner overlay on one naturally-proportioned rectangle. */
+.document-studio-preview-image {
+  box-sizing: border-box;
+  min-width: 0;
+  min-height: 0;
+  align-items: flex-start;
+  justify-content: flex-start;
+  overflow: auto;
+}
+.document-studio-corner-stage {
+  position: relative;
+  display: block;
+  flex: 0 0 auto;
+  max-width: none;
+  max-height: none;
+  min-width: 0;
+  min-height: 0;
+  margin: auto;
+  line-height: 0;
+}
+.document-studio-corner-stage img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  max-width: none;
+  max-height: none;
+  object-fit: fill;
+}
+.document-studio-corner-stage svg {
+  position: absolute;
+  inset: 0;
+  display: block;
+  width: 100%;
+  height: 100%;
+}
