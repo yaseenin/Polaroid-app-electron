@@ -95,7 +95,6 @@ export function DocumentStudio({ onClose }: { onClose: () => void }) {
     catch { return defaultEnhancements }
   })
   const pageHistory = useRef(new Map<number, { undo: DocumentPage[]; redo: DocumentPage[] }>())
-  const [historyVersion, setHistoryVersion] = useState(0)
   const activeEnhancements = enhancementModes.filter(mode => enhancements[mode])
   const [batchSelectedIds, setBatchSelectedIds] = useState<number[]>([])
   const [exportFormat, setExportFormat] = useState<'png' | 'jpeg'>('png')
@@ -183,7 +182,6 @@ export function DocumentStudio({ onClose }: { onClose: () => void }) {
     if (history.undo.length > 30) history.undo.shift()
     history.redo = []
     pageHistory.current.set(page.id, history)
-    setHistoryVersion(value => value + 1)
   }
 
   const undoRedoPage = (direction: 'undo' | 'redo') => {
@@ -198,7 +196,6 @@ export function DocumentStudio({ onClose }: { onClose: () => void }) {
     setPages(current => current.map(page => page.id === selected.id ? { ...previous } : page))
     setCorners(previous.corners ?? [{ x: 0.04, y: 0.04 }, { x: 0.96, y: 0.04 }, { x: 0.96, y: 0.96 }, { x: 0.04, y: 0.96 }])
     setStatus(direction === 'undo' ? 'Last document edit undone.' : 'Document edit redone.')
-    setHistoryVersion(value => value + 1)
   }
 
   const detectEdges = async () => {
