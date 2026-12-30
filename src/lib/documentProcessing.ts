@@ -21,7 +21,7 @@ function orderCorners(points: DocumentCorner[]): DocumentCorner[] {
   ]
 }
 
-export async function detectDocumentCorners(dataUrl: string): Promise<DocumentCorner[]> {
+export async function detectDocumentCorners(dataUrl: string, sensitivity = 50): Promise<DocumentCorner[]> {
   const cv = await getOpenCv()
   const image = new Image()
   image.src = dataUrl
@@ -43,7 +43,10 @@ export async function detectDocumentCorners(dataUrl: string): Promise<DocumentCo
   try {
     cv.cvtColor(src, gray, cv.COLOR_RGBA2GRAY)
     cv.GaussianBlur(gray, blurred, new cv.Size(5, 5), 0)
-    cv.Canny(blurred, edges, 45, 140)
+    const normalizedSensitivity = Math.max(1, Math.min(100, sensitivity))
+    const lowThreshold = Math.round(90 - normalizedSensitivity * 0.65)
+    const highThreshold = Math.round(220 - normalizedSensitivity * 0.8)
+    cv.Canny(blurred, edges, lowThreshold, Math.max(lowThreshold + 20, highThreshold))
     const kernel = cv.Mat.ones(3, 3, cv.CV_8U)
     try { cv.dilate(edges, edges, kernel) } finally { kernel.delete() }
     cv.findContours(edges, contours, hierarchy, cv.RETR_LIST, cv.CHAIN_APPROX_SIMPLE)
@@ -55,7 +58,7 @@ export async function detectDocumentCorners(dataUrl: string): Promise<DocumentCo
         const perimeter = cv.arcLength(contour, true)
         const area = Math.abs(cv.contourArea(contour))
         cv.approxPolyDP(contour, approximation, 0.02 * perimeter, true)
-        if (approximation.rows === 4 && area > source.width * source.height * 0.04 && area > bestArea && cv.isContourConvex(approximation)) {
+        if (approximation.rows === 4 && area > source.width * source.height * (0.02 + (100 - normalizedSensitivity) * 0.0004) && area > bestArea && cv.isContourConvex(approximation)) {
           if (best) best.delete()
           best = approximation.clone()
           bestArea = area
@@ -213,4 +216,23 @@ export async function enhanceDocumentImage(dataUrl: string, mode: DocumentEnhanc
     canvas.width = 0
     canvas.height = 0
   }
+}
+
+
+export async function rotateDocumentImage(dataUrl: string, degrees: 90 | -90): Promise<{ dataUrl: string; width: number; height: number }> {
+  const image = new Image()
+  image.src = dataUrl
+  await image.decode()
+  const canvas = document.createElement('canvas')
+  canvas.width = image.naturalHeight
+  canvas.height = image.naturalWidth
+  const context = canvas.getContext('2d')
+  if (!context) throw new Error('Unable to prepare the document for rotation.')
+  context.translate(canvas.width / 2, canvas.height / 2)
+  context.rotate(degrees * Math.PI / 180)
+  context.drawImage(image, -image.naturalWidth / 2, -image.naturalHeight / 2)
+  const result = { dataUrl: canvas.toDataURL('image/png'), width: canvas.width, height: canvas.height }
+  canvas.width = 0
+  canvas.height = 0
+  return result
 }
