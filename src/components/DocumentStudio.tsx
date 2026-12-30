@@ -15,6 +15,7 @@ type DocumentPage = {
   width: number
   height: number
   originalDataUrl?: string
+  corners?: DocumentCorner[]
 }
 
 async function readImage(file: File): Promise<DocumentPage> {
@@ -90,9 +91,20 @@ export function DocumentStudio({ onClose }: { onClose: () => void }) {
       setStatus('Importing ' + file.name + ' (' + (index + 1) + ' of ' + supported.length + ')')
       try {
         const loaded = /\.pdf$/i.test(file.name) ? await readPdf(file) : [await readImage(file)]
-        const identified = loaded.map(page => ({ ...page, id: nextId.current++ }))
+        const identified = await Promise.all(loaded.map(async page => {
+          let detectedCorners: DocumentCorner[]
+          try {
+            detectedCorners = await detectDocumentCorners(page.dataUrl)
+          } catch {
+            detectedCorners = [{ x: 0.04, y: 0.04 }, { x: 0.96, y: 0.04 }, { x: 0.96, y: 0.96 }, { x: 0.04, y: 0.96 }]
+          }
+          return { ...page, id: nextId.current++, corners: detectedCorners }
+        }))
         setPages(current => [...current, ...identified])
-        if (identified.length) setSelectedId(current => current ?? identified[0].id)
+        if (identified.length) {
+          setSelectedId(current => current ?? identified[0].id)
+          setCorners(current => pages.length === 0 && current.length === 4 ? identified[0].corners ?? current : current)
+        }
         imported += identified.length
       } catch (error) {
         errors.push(file.name + ': ' + (error instanceof Error ? error.message : String(error)))
@@ -108,7 +120,8 @@ export function DocumentStudio({ onClose }: { onClose: () => void }) {
 
   const selectPage = (id: number) => {
     setSelectedId(id)
-    setCorners([{ x: 0.04, y: 0.04 }, { x: 0.96, y: 0.04 }, { x: 0.96, y: 0.96 }, { x: 0.04, y: 0.96 }])
+    const page = pages.find(item => item.id === id)
+    setCorners(page?.corners ?? [{ x: 0.04, y: 0.04 }, { x: 0.96, y: 0.04 }, { x: 0.96, y: 0.96 }, { x: 0.04, y: 0.96 }])
     setActiveCorner(null)
   }
 
@@ -117,7 +130,9 @@ export function DocumentStudio({ onClose }: { onClose: () => void }) {
     setCorrecting(true)
     setStatus('Detecting document edges…')
     try {
-      setCorners(await detectDocumentCorners(selected.dataUrl))
+      const detected = await detectDocumentCorners(selected.dataUrl)
+      setCorners(detected)
+      setPages(current => current.map(page => page.id === selected.id ? { ...page, corners: detected } : page))
       setStatus('Four document edges detected. Adjust any blue corner if needed, then apply correction.')
     } catch (error) {
       setStatus(error instanceof Error ? error.message : 'Automatic edge detection failed.')
@@ -202,8 +217,7 @@ export function DocumentStudio({ onClose }: { onClose: () => void }) {
         {selected && <main className="document-studio-preview">
           <div className="document-studio-preview-title">Page preview <span>{selected.name}</span></div>
           <div className="document-studio-correction-tools">
-            <button type="button" onClick={() => void detectEdges()} disabled={correcting || busy}>Auto detect edges</button>
-            <button type="button" onClick={() => setCorners([{ x: 0.04, y: 0.04 }, { x: 0.96, y: 0.04 }, { x: 0.96, y: 0.96 }, { x: 0.04, y: 0.96 }])} disabled={correcting || busy}>Reset corners</button>
+            <button type="button" onClick={() => setCorners(selected.corners ?? [{ x: 0.04, y: 0.04 }, { x: 0.96, y: 0.04 }, { x: 0.96, y: 0.96 }, { x: 0.04, y: 0.96 }])} disabled={correcting || busy}>Reset corners</button>
             <button type="button" onClick={() => void applyCorrection()} disabled={correcting || busy}>Apply perspective correction</button>
             <button type="button" onClick={restoreOriginal} disabled={!selected.originalDataUrl || correcting || busy}>Restore original</button>
           </div>
