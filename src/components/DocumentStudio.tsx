@@ -488,7 +488,7 @@ export function DocumentStudio({ onClose }: { onClose: () => void }) {
 
   const handlePreviewWheel = (event: React.WheelEvent<HTMLDivElement>) => {
     event.preventDefault()
-    if (Math.abs(event.deltaY) < 15 || Date.now() - lastPreviewWheel.current < 450) return
+    if (Math.abs(event.deltaY) < 15 || Date.now() - lastPreviewWheel.current < 150) return
     const currentIndex = pages.findIndex(page => page.id === selected?.id)
     const nextIndex = currentIndex + (event.deltaY > 0 ? 1 : -1)
     if (nextIndex < 0 || nextIndex >= pages.length) return
