@@ -410,6 +410,12 @@ export function PDFMerge({ onClose }: { onClose: () => void }) {
       const message = error instanceof Error ? error.message : String(error)
       setStatus(message.includes('Cancelled') ? 'Merge cancelled.' : `Merge failed: ${message}`)
       log(`Merge failed: ${message}`)
+      const report = [...errors, message].join('\\n')
+      const blob = new Blob([report], { type: 'text/plain' })
+      const url = URL.createObjectURL(blob)
+      const anchor = window.document.createElement('a')
+      anchor.href = url; anchor.download = 'error_log.txt'; anchor.click()
+      URL.revokeObjectURL(url)
     } finally {
       setBusy(false); cancelRef.current = false; setProgress(0)
     }
