@@ -1,0 +1,66 @@
+.document-studio {
+  min-height: 100vh;
+  display: flex;
+  flex-direction: column;
+  color: #e7edf5;
+  background: #101722;
+  font-family: inherit;
+}
+.document-studio-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 24px;
+  padding: 22px 28px;
+  border-bottom: 1px solid #293648;
+}
+.document-studio-header h1 { margin: 5px 0; font-size: 22px; font-weight: 650; }
+.document-studio-header p { margin: 0; color: #9aabba; font-size: 13px; }
+.document-studio-eyebrow { color: #7faed8; font-size: 10px; letter-spacing: 1.5px; font-weight: 700; }
+.document-studio button {
+  border: 1px solid #40536a;
+  border-radius: 6px;
+  padding: 8px 12px;
+  color: #e7edf5;
+  background: #202d3d;
+  cursor: pointer;
+}
+.document-studio button:disabled { opacity: .4; cursor: not-allowed; }
+.document-studio-close { white-space: nowrap; }
+.document-studio-toolbar {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 12px 20px;
+  border-bottom: 1px solid #293648;
+}
+.document-studio-toolbar > span { margin-left: auto; color: #9aabba; font-size: 12px; }
+.document-studio-dropzone { flex: 1; min-height: 0; display: flex; gap: 18px; padding: 18px; }
+.document-studio-dropzone.is-dragging { outline: 2px dashed #6aa7db; outline-offset: -8px; background: #182638; }
+.document-studio-empty { flex: 1; min-height: 340px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 12px; border: 1px dashed #465a70; border-radius: 10px; color: #9aabba; }
+.document-studio-empty strong { color: #e7edf5; font-size: 18px; }
+.document-studio-queue { width: 340px; flex: 0 0 340px; overflow: auto; border: 1px solid #293648; border-radius: 8px; background: #151f2c; }
+.document-studio-queue-title { display: flex; justify-content: space-between; padding: 12px; font-weight: 650; border-bottom: 1px solid #293648; }
+.document-studio-queue-title small { color: #91a1b3; font-weight: 400; }
+.document-studio-page { display: flex; align-items: center; gap: 6px; padding: 8px; border-bottom: 1px solid #263344; }
+.document-studio-page.selected { background: #20344a; }
+.document-studio-page-select { flex: 1; min-width: 0; display: flex; align-items: center; gap: 10px; text-align: left; border: 0 !important; background: transparent !important; }
+.document-studio-page-select img { width: 48px; height: 58px; object-fit: contain; background: #fff; border-radius: 3px; }
+.document-studio-page-select span { min-width: 0; display: flex; flex-direction: column; gap: 5px; }
+.document-studio-page-select strong { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12px; }
+.document-studio-page-select small { color: #9aabba; font-size: 11px; }
+.document-studio-page-actions { display: flex; flex-direction: column; gap: 3px; }
+.document-studio-page-actions button { width: 28px; height: 25px; padding: 0; }
+.document-studio-preview { flex: 1; min-width: 0; display: flex; flex-direction: column; border: 1px solid #293648; border-radius: 8px; background: #151f2c; overflow: hidden; }
+.document-studio-preview-title { display: flex; justify-content: space-between; gap: 12px; padding: 12px; border-bottom: 1px solid #293648; font-weight: 650; }
+.document-studio-preview-title span { color: #9aabba; font-weight: 400; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.document-studio-preview-image { flex: 1; min-height: 300px; display: flex; align-items: center; justify-content: center; overflow: auto; padding: 18px; }
+.document-studio-preview-image img { max-width: 100%; max-height: 100%; width: auto; height: auto; object-fit: contain; background: #fff; box-shadow: 0 5px 24px #0008; }
+.document-studio-footer { display: flex; align-items: center; justify-content: space-between; gap: 18px; min-height: 48px; padding: 8px 20px; border-top: 1px solid #293648; color: #9aabba; font-size: 12px; }
+.document-studio-footer > :first-child { flex: 1; }
+@media (max-width: 760px) {
+  .document-studio-header { align-items: flex-start; flex-direction: column; }
+  .document-studio-dropzone { flex-direction: column; }
+  .document-studio-queue { width: 100%; flex-basis: auto; max-height: 35vh; }
+  .document-studio-footer { align-items: flex-start; flex-direction: column; }
+}
