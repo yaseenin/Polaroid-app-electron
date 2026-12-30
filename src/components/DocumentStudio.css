@@ -628,3 +628,166 @@
   width: 100%;
   height: 100%;
 }
+
+
+/* Final integrated workspace layout. Keep these rules last so the older
+   visual-pass declarations cannot override the editor geometry. */
+.document-studio-edit-toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+  padding: 7px 12px;
+  border-bottom: 1px solid rgba(226, 233, 237, .08);
+  background: #202426;
+}
+.document-studio-edit-toolbar .document-studio-correction-tools,
+.document-studio-edit-toolbar .document-studio-view-tools {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 7px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+}
+.document-studio-edit-toolbar .document-studio-primary-action,
+.document-studio-export-actions > button {
+  color: #172027;
+  border-color: #d7e2e7;
+  background: #d7e2e7;
+}
+.document-studio-view-tools span {
+  min-width: 92px;
+  color: #aeb9be;
+  font-size: 11px;
+  white-space: nowrap;
+}
+.document-studio-enhancement-tools {
+  min-height: 48px;
+  padding: 7px 12px;
+  background: #1e2224;
+}
+.document-studio-enhancement-tools label {
+  gap: 9px;
+  font-size: 12px;
+}
+.document-studio-enhancement-tools select,
+.document-studio-export-options select,
+.document-studio-export-options input {
+  min-height: 34px;
+  font-size: 12px;
+}
+.document-studio-export-tools {
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 8px 12px;
+  background: #202426;
+}
+.document-studio-export-settings {
+  min-width: 0;
+}
+.document-studio-export-settings summary {
+  padding: 7px 10px;
+  border: 1px solid rgba(226, 233, 237, .15);
+  border-radius: 8px;
+  color: #dce5e8;
+  background: #292e31;
+  cursor: pointer;
+  font-size: 12px;
+  user-select: none;
+}
+.document-studio-export-options {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 10px;
+  padding: 12px 2px 4px;
+}
+.document-studio-export-options > strong {
+  color: #e6edef;
+  font-size: 12px;
+  font-weight: 500;
+}
+.document-studio-export-options label {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  color: #aeb9be;
+  font-size: 11px;
+}
+.document-studio-export-actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin-left: auto;
+}
+.document-studio-export-actions small {
+  color: #89969c;
+  font-size: 11px;
+}
+.document-studio-preview-image {
+  flex: 1 1 0;
+  min-width: 0;
+  min-height: 0;
+  padding: 20px;
+  overflow: auto;
+  align-items: center;
+  justify-content: center;
+  background: #191c1e;
+}
+.document-studio-corner-stage {
+  position: relative;
+  display: block;
+  flex: 0 0 auto;
+  min-width: 0;
+  min-height: 0;
+  max-width: none;
+  max-height: none;
+  margin: auto;
+  line-height: 0;
+}
+.document-studio-corner-stage img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  max-width: none;
+  max-height: none;
+  object-fit: fill;
+}
+.document-studio-corner-stage svg {
+  position: absolute;
+  inset: 0;
+  display: block;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+}
+.document-studio select,
+.document-studio input[type="number"] {
+  color-scheme: dark;
+}
+@media (max-width: 900px) {
+  .document-studio-edit-toolbar {
+    align-items: flex-start;
+  }
+  .document-studio-export-tools {
+    align-items: flex-start;
+  }
+  .document-studio-export-options {
+    align-items: flex-start;
+  }
+}
+@media (max-width: 760px) {
+  .document-studio-edit-toolbar,
+  .document-studio-edit-toolbar .document-studio-correction-tools,
+  .document-studio-edit-toolbar .document-studio-view-tools {
+    justify-content: flex-start;
+  }
+  .document-studio-export-actions {
+    margin-left: 0;
+  }
+}
