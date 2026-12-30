@@ -228,7 +228,7 @@ export function PDFMerge({ onClose }: { onClose: () => void }) {
         password: includePasswords ? item.password : undefined,
         pageCount: item.pageCount, signed: item.signed,
         removedPages: item.removedPages, rotations: item.rotations,
-        data: includePasswords ? await fileAsBase64(item.file) : undefined,
+        data: await fileAsBase64(item.file),
       })))
       const payload = {
         app: 'PolaroidPDFMerge', version: 1,
@@ -347,7 +347,7 @@ export function PDFMerge({ onClose }: { onClose: () => void }) {
           catch (error) { errors.push(`Attachment failed for ${item.file.name}: ${String(error)}`) }
         }
       }
-      if (cancelRequested) throw new Error('Cancelled by user.')
+      if (cancelRef.current) throw new Error('Cancelled by user.')
       const resultBytes = await output.save({ useObjectStreams: false })
       const bridge = getBridge()
       if (!bridge?.saveBookletPdf) throw new Error('PDF save dialog is not available in this app build.')
