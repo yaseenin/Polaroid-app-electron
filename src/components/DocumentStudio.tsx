@@ -1,4 +1,5 @@
-import { useRef, useState, type DragEvent } from 'react'
+import { useRef, useState, type DragEvent, type PointerEvent } from 'react'
+import { correctDocumentPerspective, detectDocumentCorners, type DocumentCorner } from '../lib/documentProcessing'
 import * as pdfjsLib from 'pdfjs-dist/legacy/build/pdf.mjs'
 import './DocumentStudio.css'
 import { ProgressBar } from './ProgressBar'
@@ -13,6 +14,7 @@ type DocumentPage = {
   dataUrl: string
   width: number
   height: number
+  originalDataUrl?: string
 }
 
 async function readImage(file: File): Promise<DocumentPage> {
@@ -68,6 +70,9 @@ export function DocumentStudio({ onClose }: { onClose: () => void }) {
   const [status, setStatus] = useState('Import photos or scanned PDFs to begin.')
   const [selectedId, setSelectedId] = useState<number | null>(null)
   const [dragging, setDragging] = useState(false)
+  const [corners, setCorners] = useState<DocumentCorner[]>([{ x: 0.04, y: 0.04 }, { x: 0.96, y: 0.04 }, { x: 0.96, y: 0.96 }, { x: 0.04, y: 0.96 }])
+  const [activeCorner, setActiveCorner] = useState<number | null>(null)
+  const [correcting, setCorrecting] = useState(false)
   const selected = pages.find(page => page.id === selectedId) ?? pages[0] ?? null
 
   const importFiles = async (files: FileList | File[]) => {
@@ -98,6 +103,61 @@ export function DocumentStudio({ onClose }: { onClose: () => void }) {
     setStatus(errors.length
       ? 'Imported ' + imported + ' page(s). ' + errors.length + ' file(s) failed: ' + errors.join(' | ')
       : 'Imported ' + imported + ' page(s).')
+  }
+
+
+  const selectPage = (id: number) => {
+    setSelectedId(id)
+    setCorners([{ x: 0.04, y: 0.04 }, { x: 0.96, y: 0.04 }, { x: 0.96, y: 0.96 }, { x: 0.04, y: 0.96 }])
+    setActiveCorner(null)
+  }
+
+  const detectEdges = async () => {
+    if (!selected || busy || correcting) return
+    setCorrecting(true)
+    setStatus('Detecting document edges…')
+    try {
+      setCorners(await detectDocumentCorners(selected.dataUrl))
+      setStatus('Four document edges detected. Adjust any blue corner if needed, then apply correction.')
+    } catch (error) {
+      setStatus(error instanceof Error ? error.message : 'Automatic edge detection failed.')
+    } finally {
+      setCorrecting(false)
+    }
+  }
+
+  const applyCorrection = async () => {
+    if (!selected || busy || correcting) return
+    setCorrecting(true)
+    setStatus('Correcting perspective…')
+    try {
+      const corrected = await correctDocumentPerspective(selected.dataUrl, corners)
+      setPages(current => current.map(page => page.id === selected.id ? { ...page, originalDataUrl: page.originalDataUrl ?? page.dataUrl, dataUrl: corrected.dataUrl, width: corrected.width, height: corrected.height, name: page.name.replace(/ · corrected$/, '') + ' · corrected' } : page))
+      setCorners([{ x: 0.02, y: 0.02 }, { x: 0.98, y: 0.02 }, { x: 0.98, y: 0.98 }, { x: 0.02, y: 0.98 }])
+      setStatus('Perspective correction applied. Original page is retained and can be restored.')
+    } catch (error) {
+      setStatus(error instanceof Error ? error.message : 'Perspective correction failed.')
+    } finally {
+      setCorrecting(false)
+    }
+  }
+
+  const restoreOriginal = () => {
+    if (!selected?.originalDataUrl || correcting) return
+    const original = new Image()
+    original.src = selected.originalDataUrl
+    void original.decode().then(() => {
+      setPages(current => current.map(page => page.id === selected.id ? { ...page, dataUrl: selected.originalDataUrl!, width: original.naturalWidth, height: original.naturalHeight, originalDataUrl: undefined, name: page.name.replace(/ · corrected$/, '') } : page))
+      setCorners([{ x: 0.04, y: 0.04 }, { x: 0.96, y: 0.04 }, { x: 0.96, y: 0.96 }, { x: 0.04, y: 0.96 }])
+      setStatus('Original page restored.')
+    }).catch(() => setStatus('Unable to restore the original page.'))
+  }
+
+  const updateCorner = (event: PointerEvent<SVGSVGElement>) => {
+    if (activeCorner === null) return
+    const bounds = event.currentTarget.getBoundingClientRect()
+    const point = { x: Math.max(0, Math.min(1, (event.clientX - bounds.left) / bounds.width)), y: Math.max(0, Math.min(1, (event.clientY - bounds.top) / bounds.height)) }
+    setCorners(current => current.map((corner, index) => index === activeCorner ? point : corner))
   }
 
   const movePage = (id: number, direction: -1 | 1) => {
@@ -134,14 +194,31 @@ export function DocumentStudio({ onClose }: { onClose: () => void }) {
           <aside className="document-studio-queue">
             <div className="document-studio-queue-title">Page queue <small>Use arrows to change order</small></div>
             {pages.map((page, index) => <div key={page.id} className={'document-studio-page' + (selected?.id === page.id ? ' selected' : '')}>
-              <button type="button" className="document-studio-page-select" onClick={() => setSelectedId(page.id)}><img src={page.dataUrl} alt="" /><span><strong>{index + 1}. {page.name}</strong><small>{page.width} × {page.height}px</small></span></button>
+              <button type="button" className="document-studio-page-select" onClick={() => selectPage(page.id)}><img src={page.dataUrl} alt="" /><span><strong>{index + 1}. {page.name}</strong><small>{page.width} × {page.height}px</small></span></button>
               <div className="document-studio-page-actions"><button type="button" title="Move up" aria-label={'Move ' + page.name + ' up'} disabled={busy || index === 0} onClick={() => movePage(page.id, -1)}>↑</button><button type="button" title="Move down" aria-label={'Move ' + page.name + ' down'} disabled={busy || index === pages.length - 1} onClick={() => movePage(page.id, 1)}>↓</button><button type="button" title="Remove page" aria-label={'Remove ' + page.name} disabled={busy} onClick={() => { setPages(current => current.filter(item => item.id !== page.id)); if (selectedId === page.id) setSelectedId(pages.find(item => item.id !== page.id)?.id ?? null) }}>×</button></div>
             </div>)}
           </aside>
         )}
-        {selected && <main className="document-studio-preview"><div className="document-studio-preview-title">Page preview <span>{selected.name}</span></div><div className="document-studio-preview-image"><img src={selected.dataUrl} alt={selected.name} /></div></main>}
+        {selected && <main className="document-studio-preview">
+          <div className="document-studio-preview-title">Page preview <span>{selected.name}</span></div>
+          <div className="document-studio-correction-tools">
+            <button type="button" onClick={() => void detectEdges()} disabled={correcting || busy}>Auto detect edges</button>
+            <button type="button" onClick={() => setCorners([{ x: 0.04, y: 0.04 }, { x: 0.96, y: 0.04 }, { x: 0.96, y: 0.96 }, { x: 0.04, y: 0.96 }])} disabled={correcting || busy}>Reset corners</button>
+            <button type="button" onClick={() => void applyCorrection()} disabled={correcting || busy}>Apply perspective correction</button>
+            <button type="button" onClick={restoreOriginal} disabled={!selected.originalDataUrl || correcting || busy}>Restore original</button>
+          </div>
+          <div className="document-studio-preview-image">
+            <div className="document-studio-corner-stage">
+              <img src={selected.dataUrl} alt={selected.name} draggable={false} />
+              <svg viewBox="0 0 1000 1000" preserveAspectRatio="none" onPointerMove={updateCorner} onPointerUp={() => setActiveCorner(null)} onPointerCancel={() => setActiveCorner(null)}>
+                <polygon points={corners.map(point => (point.x * 1000) + ',' + (point.y * 1000)).join(' ')} />
+                {corners.map((point, index) => <circle key={index} cx={point.x * 1000} cy={point.y * 1000} r="15" onPointerDown={event => { event.preventDefault(); event.stopPropagation(); event.currentTarget.ownerSVGElement?.setPointerCapture(event.pointerId); setActiveCorner(index) }} />)}
+              </svg>
+            </div>
+          </div>
+        </main>}
       </div>
-      <footer className="document-studio-footer">{busy ? <ProgressBar message={status} value={progress} /> : <span role="status">{status}</span>}<span>Phase 1 · Import and page management</span></footer>
+      <footer className="document-studio-footer">{busy ? <ProgressBar message={status} value={progress} /> : <span role="status">{status}</span>}<span>Phase 2 · Edge detection and perspective correction</span></footer>
     </div>
   )
 }
