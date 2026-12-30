@@ -848,3 +848,8 @@
   opacity: .45;
   cursor: not-allowed;
 }
+
+
+.document-studio-sensitivity { display:inline-flex; align-items:center; gap:7px; color:#aeb9be; font-size:11px; white-space:nowrap; }
+.document-studio-sensitivity input { width:92px; accent-color:#72b4d9; }
+.document-studio-sensitivity span { min-width:22px; color:#e6edef; font-variant-numeric:tabular-nums; }
