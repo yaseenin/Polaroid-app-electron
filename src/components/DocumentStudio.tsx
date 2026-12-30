@@ -58,8 +58,8 @@ async function readPdf(file: File): Promise<DocumentPage[]> {
         dataUrl: canvas.toDataURL('image/png'),
         width: canvas.width,
         height: canvas.height,
-        paperWidthMm: pageSize.width / 96 * 25.4,
-        paperHeightMm: pageSize.height / 96 * 25.4,
+        paperWidthMm: pageSize.width / 72 * 25.4,
+        paperHeightMm: pageSize.height / 72 * 25.4,
       })
       canvas.width = 0
       canvas.height = 0
@@ -108,19 +108,20 @@ export function DocumentStudio({ onClose }: { onClose: () => void }) {
       setStatus('Importing ' + file.name + ' (' + (index + 1) + ' of ' + supported.length + ')')
       try {
         const loaded = /\.pdf$/i.test(file.name) ? await readPdf(file) : [await readImage(file)]
-        const identified = await Promise.all(loaded.map(async page => {
+        const identified: DocumentPage[] = []
+        for (const page of loaded) {
           let detectedCorners: DocumentCorner[]
           try {
             detectedCorners = await detectDocumentCorners(page.dataUrl)
           } catch {
             detectedCorners = [{ x: 0.04, y: 0.04 }, { x: 0.96, y: 0.04 }, { x: 0.96, y: 0.96 }, { x: 0.04, y: 0.96 }]
           }
-          return { ...page, id: nextId.current++, corners: detectedCorners }
-        }))
+          identified.push({ ...page, id: nextId.current++, corners: detectedCorners })
+        }
         setPages(current => [...current, ...identified])
         if (identified.length) {
           setSelectedId(current => current ?? identified[0].id)
-          setCorners(current => pages.length === 0 && current.length === 4 ? identified[0].corners ?? current : current)
+          if (pages.length === 0 && imported === 0) setCorners(identified[0].corners ?? corners)
         }
         imported += identified.length
       } catch (error) {
