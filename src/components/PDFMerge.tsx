@@ -114,6 +114,7 @@ export function PDFMerge({ onClose }: { onClose: () => void }) {
   const [queue, setQueue] = useState<QueueFile[]>([])
   const [viewMode, setViewMode] = useState<'thumbnails' | 'list'>('thumbnails')
   const [selectedId, setSelectedId] = useState<string | null>(null)
+  const [checkedIds, setCheckedIds] = useState<string[]>([])
   const [previewPages, setPreviewPages] = useState<PreviewPage[]>([])
   const [previewBusy, setPreviewBusy] = useState(false)
   const [busy, setBusy] = useState(false)
@@ -314,6 +315,7 @@ export function PDFMerge({ onClose }: { onClose: () => void }) {
       }
       setQueue(restored)
       setSelectedId(restored[0]?.id || null)
+      setCheckedIds([])
       const s = payload.settings || {}
       if (typeof s.recursive === 'boolean') setRecursive(s.recursive)
       if (s.mode === 'native' || s.mode === 'raster') setMode(s.mode)
@@ -468,6 +470,7 @@ export function PDFMerge({ onClose }: { onClose: () => void }) {
           <div className="pdf-merge-panel-title"><strong>PDF Queue</strong><span>{queue.length} files</span></div>
           {queue.length === 0 ? <div className="pdf-merge-empty"><strong>Drop PDF files here</strong><span>or use Add PDFs / Add Folder</span></div> : queue.map((item, index) => (
             <article key={item.id} draggable={!busy} onDragStart={event => { draggedQueueId.current = item.id; event.dataTransfer.effectAllowed = 'move'; event.dataTransfer.setData('text/plain', item.id) }} onDragOver={event => { event.preventDefault(); event.stopPropagation(); event.dataTransfer.dropEffect = 'move' }} onDrop={event => { event.preventDefault(); event.stopPropagation(); if (draggedQueueId.current) reorderFile(draggedQueueId.current, item.id); draggedQueueId.current = null }} onDragEnd={() => { draggedQueueId.current = null }} className={`pdf-merge-file ${viewMode === 'thumbnails' ? 'thumbnail-view' : 'list-view'} ${selectedId === item.id ? 'selected' : ''}`}>
+              <label className="pdf-merge-select"><input type="checkbox" aria-label={`Select ${item.file.name} for password actions`} checked={checkedIds.includes(item.id)} onChange={event => setCheckedIds(current => event.target.checked ? [...current, item.id] : current.filter(id => id !== item.id))} /></label>
               <button className="pdf-merge-file-main" onClick={() => setSelectedId(item.id)}>
                 <img src={item.thumbnail} alt="" />
                 <span><strong title={item.file.name}>{item.file.name}</strong><small>{item.pageCount} pages · {formatBytes(item.file.size)}{item.signed ? ' · Signature' : ''}</small></span>
@@ -480,24 +483,30 @@ export function PDFMerge({ onClose }: { onClose: () => void }) {
             </article>
           ))}
           <div className="pdf-merge-queue-footer">
-            <button disabled={!queue.length || busy} onClick={() => { setQueue([]); setSelectedId(null); setStatus('Queue cleared.') }}>Clear Queue</button>
+            <button disabled={!queue.length || busy} onClick={() => { setQueue([]); setSelectedId(null); setCheckedIds([]); setStatus('Queue cleared.') }}>Clear Queue</button>
             <label><input type="checkbox" checked={recursive} onChange={event => setRecursive(event.target.checked)} /> Scan subfolders</label>
           </div>
           <div className="pdf-merge-password-actions">
-            <button disabled={!selected || busy} onClick={async () => {
-              if (!selected) return
-              const entered = window.prompt('Password for ' + selected.file.name + ':', selected.password)
+            <button disabled={(!selected && !checkedIds.length) || busy} onClick={async () => {
+              const target = queue.find(item => item.id === (checkedIds[0] || selected?.id))
+              if (!target) return
+              const entered = window.prompt('Password for ' + target.file.name + ':', target.password)
               if (entered === null) return
-              try { const auth = await getPassword(selected.file, entered); setQueue(current => current.map(item => item.id === selected.id ? { ...item, password: auth.password, passwordProtected: auth.protected } : item)); setStatus('Password updated for ' + selected.file.name) }
+              try { const auth = await getPassword(target.file, entered); setQueue(current => current.map(item => item.id === target.id ? { ...item, password: auth.password, passwordProtected: auth.protected } : item)); setStatus('Password updated for ' + target.file.name) }
               catch (error) { setStatus(error instanceof Error ? error.message : String(error)) }
             }}>Edit Password</button>
-            <button disabled={!selected || busy} onClick={() => { if (selected) { setQueue(current => current.map(item => item.id === selected.id ? { ...item, password: '' } : item)); setStatus('Stored password cleared for ' + selected.file.name) } }}>Remove Password</button>
-            <button disabled={!queue.length || busy} onClick={() => {
-              const entered = window.prompt('Apply this password to all queued PDFs:')
+            <button disabled={(!selected && !checkedIds.length) || busy} onClick={() => {
+              const targets = checkedIds.length ? checkedIds : selected ? [selected.id] : []
+              setQueue(current => current.map(item => targets.includes(item.id) ? { ...item, password: '' } : item))
+              setStatus('Stored passwords cleared for ' + targets.length + ' selected PDF(s).')
+            }}>Remove Password</button>
+            <button disabled={(!selected && !checkedIds.length) || busy} onClick={() => {
+              const entered = window.prompt('Apply this password to the selected PDFs:')
               if (entered === null) return
-              setQueue(current => current.map(item => ({ ...item, password: entered })))
-              setStatus('Password applied to all queued PDFs.')
-            }}>Set Password for All</button>
+              const targets = checkedIds.length ? checkedIds : selected ? [selected.id] : []
+              setQueue(current => current.map(item => targets.includes(item.id) ? { ...item, password: entered } : item))
+              setStatus('Password applied to ' + targets.length + ' selected PDF(s).')
+            }}>Set Password for Selected</button>
           </div>
         </aside>
         <main className="pdf-merge-preview">
