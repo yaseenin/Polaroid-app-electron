@@ -116,3 +116,21 @@
   pointer-events: all;
 }
 .document-studio-corner-stage circle:active { cursor: grabbing; }
+
+.document-studio-enhancement-tools {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding: 10px 12px;
+  border-bottom: 1px solid #293648;
+}
+.document-studio-enhancement-tools label { display: flex; align-items: center; gap: 7px; color: #aab9c9; font-size: 11px; }
+.document-studio-enhancement-tools select {
+  border: 1px solid #40536a;
+  border-radius: 6px;
+  padding: 7px 9px;
+  color: #e7edf5;
+  background: #202d3d;
+}
+.document-studio-enhancement-tools > span { color: #91a1b3; font-size: 11px; }
