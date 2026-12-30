@@ -181,7 +181,11 @@ export async function enhanceDocumentImage(dataUrl: string, mode: DocumentEnhanc
     } else if (mode === 'contrast') {
       cv.convertScaleAbs(src, output, 1.25, 8)
     } else if (mode === 'denoise') {
-      cv.fastNlMeansDenoisingColored(src, output, 7, 7, 7, 21)
+      if (typeof cv.fastNlMeansDenoisingColored === 'function') {
+        cv.fastNlMeansDenoisingColored(src, output, 7, 7, 7, 21)
+      } else {
+        cv.medianBlur(src, output, 3)
+      }
     } else if (mode === 'grayscale') {
       gray = new cv.Mat()
       cv.cvtColor(src, gray, cv.COLOR_RGBA2GRAY)
