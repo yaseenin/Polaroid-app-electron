@@ -47,6 +47,7 @@ import { PassportStudio } from './components/PassportStudio'
 import { IDCardStudio } from './components/IDCardStudio'
 import { BookletMaker } from './components/BookletMaker'
 import { SkycutCameraCut } from './components/SkycutCameraCut'
+import { DocumentStudio } from './components/DocumentStudio'
 import { SliderControl } from './components/SliderControl'
 import { ProgressBar } from './components/ProgressBar'
 
@@ -324,6 +325,7 @@ function App() {
   const [showIDCardStudio, setShowIDCardStudio] = useState(false)
   const [showBookletMaker, setShowBookletMaker] = useState(false)
   const [showSkycutCameraCut, setShowSkycutCameraCut] = useState(false)
+  const [showDocumentStudio, setShowDocumentStudio] = useState(false)
 
   /* ---- Editor UI state ---- */
   const [showOriginalPreview, setShowOriginalPreview] = useState(false)
@@ -2093,7 +2095,9 @@ function App() {
   const operationSummary = buildAdjustmentOperations(activeSettings)
   const stageLabel = activePhoto ? `${photos.length} photo${photos.length === 1 ? '' : 's'} | ${activePhoto.name}` : ''
 
-  return showSkycutCameraCut ? (
+  return showDocumentStudio ? (
+    <DocumentStudio onClose={() => setShowDocumentStudio(false)} />
+  ) : showSkycutCameraCut ? (
     <SkycutCameraCut onClose={() => setShowSkycutCameraCut(false)} />
   ) : showBookletMaker ? (
     <BookletMaker onClose={() => setShowBookletMaker(false)} />
@@ -2175,6 +2179,9 @@ function App() {
               </button>
               <button title="ID Card Studio" className="tool-button" aria-label="ID Card Studio" onClick={() => setShowIDCardStudio(true)}>
                 <img className="tool-icon" src={idIcon} alt="" />
+              </button>
+              <button title="Document Correction & Batch Processing" className="tool-button" aria-label="Document Correction & Batch Processing" onClick={() => setShowDocumentStudio(true)}>
+                <span aria-hidden="true">▤</span>
               </button>
               <button title="Skycut Camera Cut (test)" className="tool-button" aria-label="Skycut Camera Cut" onClick={() => setShowSkycutCameraCut(true)}>
                 <span aria-hidden="true">✂</span>
