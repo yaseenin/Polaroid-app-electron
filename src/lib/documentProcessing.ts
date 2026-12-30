@@ -174,7 +174,7 @@ export async function enhanceDocumentImage(dataUrl: string, mode: DocumentEnhanc
       const equalized = new cv.Mat()
       try {
         cv.cvtColor(src, gray, cv.COLOR_RGBA2GRAY)
-        const clahe = new cv.CLAHE(2.5, new cv.Size(8, 8))
+        const clahe = cv.createCLAHE(2.5, new cv.Size(8, 8))
         try { clahe.apply(gray, equalized) } finally { clahe.delete() }
         cv.cvtColor(equalized, output, cv.COLOR_GRAY2RGBA)
       } finally { equalized.delete() }
