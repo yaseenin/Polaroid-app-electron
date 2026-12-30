@@ -19,3 +19,5 @@
 .pdf-merge-cancel{border-color:#8c5555!important}.pdf-merge-combine{background:#1765a5!important;border-color:#287fc2!important;font-weight:650;padding:10px 18px!important}
 @media(max-width:1050px){.pdf-merge-workspace{grid-template-columns:250px minmax(300px,1fr);}.pdf-merge-options{grid-column:1/-1;max-height:240px}.pdf-merge-options .pdf-merge-panel-title{position:sticky;top:0;background:#151f2c}}
 @media(max-width:700px){.pdf-merge-workspace{display:flex;flex-direction:column;overflow:auto}.pdf-merge-queue{max-height:230px;flex:none}.pdf-merge-preview{min-height:400px;flex:none}.pdf-merge-options{max-height:none;flex:none}.pdf-merge-header{padding:14px}.pdf-merge-footer{flex-wrap:wrap}.pdf-merge-progress{flex-basis:100%}}
+
+.pdf-merge-password-actions{display:flex;flex-wrap:wrap;gap:5px;padding:8px;border-top:1px solid #293648}.pdf-merge-password-actions button{font-size:10px;padding:6px 7px}
