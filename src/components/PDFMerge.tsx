@@ -12,6 +12,7 @@ type QueueFile = {
   file: File
   pageCount: number
   password: string
+  passwordProtected: boolean
   signed: boolean
   thumbnail: string
   removedPages: number[]
@@ -72,16 +73,17 @@ async function renderPage(document: Awaited<ReturnType<typeof openPdf>>['documen
   canvas.height = 0
   return result
 }
-async function getPassword(file: File, initial = ''): Promise<string> {
+async function getPassword(file: File, initial = ''): Promise<{ password: string; protected: boolean }> {
   let password = initial
+  const bytes = new Uint8Array(await file.arrayBuffer())
+  const protectedPdf = /\\/Encrypt\\b/.test(new TextDecoder('latin1').decode(bytes))
   for (let attempt = 0; attempt < 3; attempt += 1) {
     try {
-      const bytes = new Uint8Array(await file.arrayBuffer())
-      const task = pdfjsLib.getDocument({ data: bytes, password: password || undefined, useSystemFonts: true })
+      const task = pdfjsLib.getDocument({ data: bytes.slice(), password: password || undefined, useSystemFonts: true })
       const doc = await task.promise
       const count = doc.numPages
       await doc.destroy()
-      if (count > 0) return password
+      if (count > 0) return { password, protected: protectedPdf }
     } catch (error) {
       const code = (error as { name?: string }).name
       if (code !== 'PasswordException') throw error
@@ -159,12 +161,13 @@ export function PDFMerge({ onClose }: { onClose: () => void }) {
     for (const file of candidates) {
       if (queue.some(item => item.file.name === file.name && item.file.size === file.size && item.file.lastModified === file.lastModified)) continue
       try {
-        const password = await getPassword(file)
+        const auth = await getPassword(file)
+        const password = auth.password
         const { bytes, document } = await openPdf(file, password)
         if (!document.numPages) { await document.destroy(); continue }
         const first = await renderPage(document, 1, 0.22)
         const item: QueueFile = {
-          id: makeId(), file, pageCount: document.numPages, password,
+          id: makeId(), file, pageCount: document.numPages, password, passwordProtected: auth.protected,
           signed: signedPdf(bytes), thumbnail: first.image, removedPages: [], rotations: {},
         }
         await document.destroy()
@@ -258,10 +261,12 @@ export function PDFMerge({ onClose }: { onClose: () => void }) {
         if (!record.data) { log(`Queue entry ${record.name} has no embedded PDF data; re-add that file manually.`); continue }
         const pdf = fileFromBase64(record.name, record.data)
         const password = record.password || ''
-        const { bytes, document } = await openPdf(pdf, password)
+        const bytes = new Uint8Array(await pdf.arrayBuffer())
+        const passwordProtected = /\\/Encrypt\\b/.test(new TextDecoder('latin1').decode(bytes))
+        const { document } = await openPdf(pdf, password)
         const first = await renderPage(document, 1, 0.22)
         restored.push({
-          id: makeId(), file: pdf, password, pageCount: document.numPages,
+          id: makeId(), file: pdf, password, passwordProtected, pageCount: document.numPages,
           signed: signedPdf(bytes), thumbnail: first.image,
           removedPages: record.removedPages || [], rotations: record.rotations || {},
         })
@@ -298,7 +303,7 @@ export function PDFMerge({ onClose }: { onClose: () => void }) {
         const item = queue[fileIndex]
         if (cancelRef.current) throw new Error('Cancelled by user.')
         const bytes = new Uint8Array(await item.file.arrayBuffer())
-        const shouldRaster = forceRaster || mode === 'raster' || (autoRasterSigned && item.signed) || !!item.password
+        const shouldRaster = forceRaster || mode === 'raster' || (autoRasterSigned && item.signed) || item.passwordProtected
         const rotation = rotateAlternating && fileIndex % 2 === 1 ? 180 : 0
         if (shouldRaster) {
           const { document } = await openPdf(item.file, item.password)
@@ -424,7 +429,7 @@ export function PDFMerge({ onClose }: { onClose: () => void }) {
               if (!selected) return
               const entered = window.prompt('Password for ' + selected.file.name + ':', selected.password)
               if (entered === null) return
-              try { const valid = await getPassword(selected.file, entered); setQueue(current => current.map(item => item.id === selected.id ? { ...item, password: valid } : item)); setStatus('Password updated for ' + selected.file.name) }
+              try { const auth = await getPassword(selected.file, entered); setQueue(current => current.map(item => item.id === selected.id ? { ...item, password: auth.password, passwordProtected: auth.protected } : item)); setStatus('Password updated for ' + selected.file.name) }
               catch (error) { setStatus(error instanceof Error ? error.message : String(error)) }
             }}>Edit Password</button>
             <button disabled={!selected || busy} onClick={() => { if (selected) { setQueue(current => current.map(item => item.id === selected.id ? { ...item, password: '' } : item)); setStatus('Stored password cleared for ' + selected.file.name) } }}>Remove Password</button>
@@ -457,7 +462,7 @@ export function PDFMerge({ onClose }: { onClose: () => void }) {
         </main>
         <aside className="pdf-merge-options">
           <div className="pdf-merge-panel-title"><strong>Processing Options</strong></div>
-          <label className="pdf-merge-check"><input type="checkbox" checked={autoRasterSigned} onChange={event => setAutoRasterSigned(event.target.checked)} /> <span><strong>Auto-detect digitally signed PDFs</strong><small>Rasterize detected signed PDFs to preserve their visible appearance. Cryptographic signature validity is not retained.</small></span></label>
+          <label className="pdf-merge-check"><input type="checkbox" checked={autoRasterSigned} onChange={event => setAutoRasterSigned(event.target.checked)} /> <span><strong>Auto-detect digitally signed PDFs</strong><small>Rasterize detected signed PDFs to preserve their visible appearance. Encrypted PDFs are also rasterized for password-safe processing. Cryptographic signature validity is not retained.</small></span></label>
           <label className="pdf-merge-check"><input type="checkbox" checked={forceRaster} onChange={event => setForceRaster(event.target.checked)} /> <span><strong>Always rasterize</strong><small>Flatten every page into an image.</small></span></label>
           <label className="pdf-merge-field">Merge mode<select value={mode} onChange={event => setMode(event.target.value as MergeMode)}><option value="native">Native (keep PDF pages)</option><option value="raster">Rasterize (flatten pages)</option></select></label>
           <label className="pdf-merge-field">Raster DPI<select value={dpi} onChange={event => setDpi(Number(event.target.value))}><option value={300}>300 DPI</option><option value={600}>600 DPI</option></select></label>
