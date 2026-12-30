@@ -439,6 +439,7 @@ export function DocumentStudio({ onClose }: { onClose: () => void }) {
         )}
         {selected && <main className="document-studio-preview">
           <div className="document-studio-preview-title">Page preview <span>{selected.name}</span></div>
+          <div className="document-studio-edit-toolbar">
           <div className="document-studio-correction-tools" aria-label="Document correction actions">
             <button type="button" onClick={() => void detectEdges()} disabled={correcting || busy}>Detect edges</button>
             <button type="button" onClick={() => { const reset = selected.corners ?? [{ x: 0.04, y: 0.04 }, { x: 0.96, y: 0.04 }, { x: 0.96, y: 0.96 }, { x: 0.04, y: 0.96 }]; setCorners(reset); setPages(current => current.map(page => page.id === selected.id ? { ...page, corners: reset } : page)) }} disabled={correcting || busy}>Reset corners</button>
@@ -450,6 +451,7 @@ export function DocumentStudio({ onClose }: { onClose: () => void }) {
             <span>{Math.round(previewFitScale * previewZoom * 100)}% actual size</span>
             <button type="button" onClick={() => setPreviewZoom(value => Math.min(4, Math.round((value + 0.25) * 100) / 100))} disabled={previewZoom >= 4} aria-label="Zoom in">＋</button>
             <button type="button" onClick={() => setPreviewZoom(1)}>Fit</button>
+          </div>
           </div>
           <div className="document-studio-enhancement-tools" aria-label="Selected page enhancement">
             <label>Enhance this page
@@ -465,7 +467,10 @@ export function DocumentStudio({ onClose }: { onClose: () => void }) {
             <button type="button" onClick={() => void applyEnhancement(enhancement)} disabled={correcting || busy}>Apply to page</button>
           </div>
           <div className="document-studio-export-tools">
-            <strong>Batch export</strong>
+            <details className="document-studio-export-settings">
+              <summary>Export settings</summary>
+              <div className="document-studio-export-options">
+                <strong>Batch export</strong>
             <label>Output
               <select value={exportMode} disabled={busy || correcting} onChange={event => setExportMode(event.target.value as 'images' | 'pdf' | 'both')}>
                 <option value="images">Individual images</option>
@@ -506,8 +511,12 @@ export function DocumentStudio({ onClose }: { onClose: () => void }) {
                 <option value="blackwhite">Black &amp; white</option>
               </select>
             </label>
-            <button type="button" onClick={() => void exportDocuments()} disabled={busy || correcting || pages.length === 0}>Export {pages.length} page(s)</button>
-            <small>Exports every page in the queue, in its current order.</small>
+              </div>
+            </details>
+            <div className="document-studio-export-actions">
+              <button type="button" onClick={() => void exportDocuments()} disabled={busy || correcting || pages.length === 0}>Export {pages.length} page(s)</button>
+              <small>Exports every page in the queue, in its current order.</small>
+            </div>
           </div>
           <div className="document-studio-preview-image" ref={previewViewportRef}>
             <div
