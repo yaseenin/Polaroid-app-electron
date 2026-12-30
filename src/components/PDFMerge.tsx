@@ -421,7 +421,7 @@ export function PDFMerge({ onClose }: { onClose: () => void }) {
         <aside className="pdf-merge-queue">
           <div className="pdf-merge-panel-title"><strong>PDF Queue</strong><span>{queue.length} files</span></div>
           {queue.length === 0 ? <div className="pdf-merge-empty"><strong>Drop PDF files here</strong><span>or use Add PDFs / Add Folder</span></div> : queue.map((item, index) => (
-            <article key={item.id} className={`pdf-merge-file ${selectedId === item.id ? 'selected' : ''}`}>
+            <article key={item.id} draggable={!busy} onDragStart={() => { draggedQueueId.current = item.id }} onDragOver={event => event.preventDefault()} onDrop={event => { event.preventDefault(); if (draggedQueueId.current) reorderFile(draggedQueueId.current, item.id); draggedQueueId.current = null }} onDragEnd={() => { draggedQueueId.current = null }} className={`pdf-merge-file ${viewMode === 'thumbnails' ? 'thumbnail-view' : 'list-view'} ${selectedId === item.id ? 'selected' : ''}`}>
               <button className="pdf-merge-file-main" onClick={() => setSelectedId(item.id)}>
                 <img src={item.thumbnail} alt="" />
                 <span><strong title={item.file.name}>{item.file.name}</strong><small>{item.pageCount} pages · {formatBytes(item.file.size)}{item.signed ? ' · Signature' : ''}</small></span>
