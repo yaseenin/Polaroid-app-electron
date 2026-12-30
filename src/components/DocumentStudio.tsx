@@ -425,6 +425,16 @@ export function DocumentStudio({ onClose }: { onClose: () => void }) {
         <button type="button" onClick={() => inputRef.current?.click()} disabled={busy || correcting}>＋ Import files</button>
         <button type="button" onClick={() => { setPages([]); setSelectedId(null); setBatchSelectedIds([]); setStatus('Queue cleared. Import photos or scanned PDFs to begin.') }} disabled={busy || correcting || pages.length === 0}>Clear queue</button>
         <button type="button" onClick={() => setBatchSelectedIds(batchSelectedIds.length === pages.length ? [] : pages.map(page => page.id))} disabled={busy || correcting || pages.length === 0}>{batchSelectedIds.length === pages.length ? 'Deselect all' : 'Select all'}</button>
+        <label className="document-studio-batch-mode">Enhancement mode
+          <select value={enhancement} disabled={correcting || busy} onChange={event => setEnhancement(event.target.value as DocumentEnhancement)}>
+            <option value="deskew">Deskew</option>
+            <option value="shadows">Reduce shadows</option>
+            <option value="contrast">Improve contrast</option>
+            <option value="denoise">Remove noise</option>
+            <option value="grayscale">Grayscale</option>
+            <option value="blackwhite">Black &amp; white</option>
+          </select>
+        </label>
         <button type="button" onClick={() => void processBatch(enhancement, batchSelectedIds)} disabled={busy || correcting || batchSelectedIds.length === 0}>Process selected ({batchSelectedIds.length})</button>
         <button type="button" onClick={() => void processBatch(enhancement, pages.map(page => page.id))} disabled={busy || correcting || pages.length === 0}>Process all pages</button>
         <button type="button" onClick={() => void processBatch(enhancement, pages.filter(page => page.batchStatus === 'failed').map(page => page.id))} disabled={busy || correcting || !pages.some(page => page.batchStatus === 'failed')}>Retry failed</button>
@@ -459,16 +469,7 @@ export function DocumentStudio({ onClose }: { onClose: () => void }) {
           </div>
           </div>
           <div className="document-studio-enhancement-tools" aria-label="Selected page enhancement">
-            <label>Enhance this page
-              <select value={enhancement} disabled={correcting || busy} onChange={event => setEnhancement(event.target.value as DocumentEnhancement)}>
-                <option value="deskew">Deskew</option>
-                <option value="shadows">Reduce shadows</option>
-                <option value="contrast">Improve contrast</option>
-                <option value="denoise">Remove noise</option>
-                <option value="grayscale">Grayscale</option>
-                <option value="blackwhite">Black &amp; white</option>
-              </select>
-            </label>
+            <span>Apply the selected enhancement to this page:</span>
             <button type="button" onClick={() => void applyEnhancement(enhancement)} disabled={correcting || busy}>Apply to page</button>
           </div>
           <div className="document-studio-export-tools">
