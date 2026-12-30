@@ -393,11 +393,9 @@ export function DocumentStudio({ onClose }: { onClose: () => void }) {
     if (activeCorner === null) return
     const bounds = event.currentTarget.getBoundingClientRect()
     const point = { x: Math.max(0, Math.min(1, (event.clientX - bounds.left) / bounds.width)), y: Math.max(0, Math.min(1, (event.clientY - bounds.top) / bounds.height)) }
-    setCorners(current => {
-      const updated = current.map((corner, index) => index === activeCorner ? point : corner)
-      if (selected) setPages(items => items.map(page => page.id === selected.id ? { ...page, corners: updated } : page))
-      return updated
-    })
+    const updated = corners.map((corner, index) => index === activeCorner ? point : corner)
+    setCorners(updated)
+    if (selected) setPages(items => items.map(page => page.id === selected.id ? { ...page, corners: updated } : page))
   }
 
   const movePage = (id: number, direction: -1 | 1) => {
