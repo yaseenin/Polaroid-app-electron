@@ -499,3 +499,25 @@
     min-height: 0;
   }
 }
+
+
+/* Preserve the document's natural proportions and prevent the corner stage
+   from being compressed by the preview's flex layout. */
+.document-studio-preview-image {
+  min-width: 0;
+  min-height: 0;
+}
+.document-studio-corner-stage {
+  flex: 0 0 auto;
+  min-width: 0;
+  min-height: 0;
+  max-width: 100%;
+  max-height: 100%;
+}
+.document-studio-corner-stage img {
+  display: block;
+  width: auto;
+  height: auto;
+  max-width: 100%;
+  max-height: 100%;
+}
