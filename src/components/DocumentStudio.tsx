@@ -30,13 +30,13 @@ async function readImage(file: File): Promise<DocumentPage> {
 
 async function readPdf(file: File): Promise<DocumentPage[]> {
   const bytes = new Uint8Array(await file.arrayBuffer())
-  const document = await pdfjsLib.getDocument({ data: bytes, useSystemFonts: true }).promise
+  const pdfDocument = await pdfjsLib.getDocument({ data: bytes, useSystemFonts: true }).promise
   const pages: DocumentPage[] = []
   try {
-    for (let number = 1; number <= document.numPages; number += 1) {
-      const page = await document.getPage(number)
+    for (let number = 1; number <= pdfDocument.numPages; number += 1) {
+      const page = await pdfDocument.getPage(number)
       const viewport = page.getViewport({ scale: 2 })
-      const canvas = document.createElement('canvas')
+      const canvas = window.document.createElement('canvas')
       canvas.width = Math.max(1, Math.round(viewport.width))
       canvas.height = Math.max(1, Math.round(viewport.height))
       const context = canvas.getContext('2d')
@@ -54,7 +54,7 @@ async function readPdf(file: File): Promise<DocumentPage[]> {
       canvas.height = 0
     }
   } finally {
-    await document.destroy()
+    await pdfDocument.destroy()
   }
   return pages
 }
@@ -87,7 +87,7 @@ export function DocumentStudio({ onClose }: { onClose: () => void }) {
         const loaded = /\\.pdf$/i.test(file.name) ? await readPdf(file) : [await readImage(file)]
         const identified = loaded.map(page => ({ ...page, id: nextId.current++ }))
         setPages(current => [...current, ...identified])
-        if (identified.length && selectedId === null) setSelectedId(identified[0].id)
+        if (identified.length) setSelectedId(current => current ?? identified[0].id)
         imported += identified.length
       } catch (error) {
         errors.push(file.name + ': ' + (error instanceof Error ? error.message : String(error)))
@@ -120,7 +120,7 @@ export function DocumentStudio({ onClose }: { onClose: () => void }) {
   return (
     <div className="document-studio">
       <header className="document-studio-header">
-        <div><span className="document-studio-eyebrow">POlAROID WORKSPACE</span><h1>Document Correction &amp; Batch Processing</h1><p>Import photographed documents and scanned PDF pages into one ordered queue.</p></div>
+        <div><span className="document-studio-eyebrow">POLAROID WORKSPACE</span><h1>Document Correction &amp; Batch Processing</h1><p>Import photographed documents and scanned PDF pages into one ordered queue.</p></div>
         <button type="button" className="document-studio-close" onClick={onClose}>Back to Editor</button>
       </header>
       <div className="document-studio-toolbar">
