@@ -242,7 +242,7 @@ export function PDFMerge({ onClose }: { onClose: () => void }) {
       }
       const bridge = getBridge()
       if (!bridge?.saveBookletPdf) throw new Error('PDF save dialog is not available in this app build.')
-      const result = await bridge.saveBookletPdf({ bytes: await output.save(), defaultName: `${item.file.name.replace(/\\.pdf$/i, '')}-page-${pageIndex + 1}.pdf`, openAfterSave: false })
+      const result = await bridge.saveBookletPdf({ bytes: await output.save(), defaultName: `${item.file.name.replace(/\.pdf$/i, '')}-page-${pageIndex + 1}.pdf`, openAfterSave: false })
       if (!result.ok && !result.canceled) throw new Error(result.error || 'Unable to save page.')
       if (result.ok) setStatus(`Saved page ${pageIndex + 1}.`)
     } catch (error) { setStatus(`Save page failed: ${error instanceof Error ? error.message : String(error)}`) }
