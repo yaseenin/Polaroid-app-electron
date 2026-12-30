@@ -325,6 +325,7 @@ export function PDFMerge({ onClose }: { onClose: () => void }) {
       const total = queue.reduce((sum, item) => sum + item.pageCount - item.removedPages.length + (addBlank && (item.pageCount - item.removedPages.length) % 2 ? 1 : 0), 0)
       for (let fileIndex = 0; fileIndex < queue.length; fileIndex += 1) {
         const item = queue[fileIndex]
+        try {
         if (cancelRef.current) throw new Error('Cancelled by user.')
         const bytes = new Uint8Array(await item.file.arrayBuffer())
         const shouldRaster = forceRaster || mode === 'raster' || (autoRasterSigned && item.signed) || item.passwordProtected
@@ -375,8 +376,15 @@ export function PDFMerge({ onClose }: { onClose: () => void }) {
           try { await output.attach(bytes, item.file.name, { mimeType: 'application/pdf' }) }
           catch (error) { errors.push(`Attachment failed for ${item.file.name}: ${String(error)}`) }
         }
+        } catch (error) {
+          if (cancelRef.current) throw error
+          const detail = error instanceof Error ? error.message : String(error)
+          errors.push(`${item.file.name}: ${detail}`)
+          log(`Skipped ${item.file.name}: ${detail}`)
+        }
       }
       if (cancelRef.current) throw new Error('Cancelled by user.')
+      if (processed === 0) throw new Error('No PDF pages were successfully merged. Check the error log.')
       const resultBytes = await output.save({ useObjectStreams: false })
       const bridge = getBridge()
       if (!bridge?.saveBookletPdf) throw new Error('PDF save dialog is not available in this app build.')
