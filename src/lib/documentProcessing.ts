@@ -154,21 +154,17 @@ export async function enhanceDocumentImage(dataUrl: string, mode: DocumentEnhanc
       mask = new cv.Mat()
       cv.cvtColor(src, gray, cv.COLOR_RGBA2GRAY)
       cv.threshold(gray, mask, 0, 255, cv.THRESH_BINARY_INV + cv.THRESH_OTSU)
-      const points = new cv.Mat()
-      try {
-        cv.findNonZero(mask, points)
-        if (points.rows < 20) throw new Error('Not enough document detail to calculate its rotation.')
-        const rect = cv.minAreaRect(points)
-        let angle = rect.angle
-        if (angle < -45) angle += 90
-        if (angle > 45) angle -= 90
-        if (Math.abs(angle) < 0.15) src.copyTo(output)
-        else {
-          const matrix = cv.getRotationMatrix2D(new cv.Point(width / 2, height / 2), angle, 1)
-          try { cv.warpAffine(src, output, matrix, new cv.Size(width, height), cv.INTER_CUBIC, cv.BORDER_REPLICATE) }
-          finally { matrix.delete() }
-        }
-      } finally { points.delete() }
+      const moments = cv.moments(mask, true)
+      if (moments.m00 < 20) throw new Error('Not enough document detail to calculate its rotation.')
+      let angle = 0.5 * Math.atan2(2 * moments.mu11, moments.mu20 - moments.mu02) * (180 / Math.PI)
+      if (angle < -45) angle += 90
+      if (angle > 45) angle -= 90
+      if (Math.abs(angle) < 0.15) src.copyTo(output)
+      else {
+        const matrix = cv.getRotationMatrix2D(new cv.Point(width / 2, height / 2), angle, 1)
+        try { cv.warpAffine(src, output, matrix, new cv.Size(width, height), cv.INTER_CUBIC, cv.BORDER_REPLICATE) }
+        finally { matrix.delete() }
+      }
     } else if (mode === 'shadows') {
       gray = new cv.Mat()
       const equalized = new cv.Mat()
