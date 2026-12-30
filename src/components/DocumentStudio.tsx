@@ -4,6 +4,7 @@ import * as pdfjsLib from 'pdfjs-dist/legacy/build/pdf.mjs'
 import './DocumentStudio.css'
 import { ProgressBar } from './ProgressBar'
 import { getBridge } from '../lib/bridge'
+import { PDFMerge } from './PDFMerge'
 
 ;(pdfjsLib as unknown as { GlobalWorkerOptions: { workerSrc: string } }).GlobalWorkerOptions.workerSrc =
   new URL('pdfjs-dist/legacy/build/pdf.worker.min.mjs', import.meta.url).toString()
@@ -84,6 +85,7 @@ async function readPdf(file: File): Promise<DocumentPage[]> {
 }
 
 export function DocumentStudio({ onClose }: { onClose: () => void }) {
+  const [showPdfMerge, setShowPdfMerge] = useState(false)
   const inputRef = useRef<HTMLInputElement>(null)
   const previewViewportRef = useRef<HTMLDivElement>(null)
   const lastPreviewWheel = useRef(0)
@@ -570,11 +572,13 @@ export function DocumentStudio({ onClose }: { onClose: () => void }) {
     if (event.dataTransfer.files.length) void importFiles(event.dataTransfer.files)
   }
 
+  if (showPdfMerge) return <PDFMerge onClose={() => setShowPdfMerge(false)} />
+
   return (
     <div className="document-studio">
       <header className="document-studio-header">
         <div><span className="document-studio-eyebrow">POLAROID WORKSPACE</span><h1>Document Correction &amp; Batch Processing</h1><p>Import photographed documents and scanned PDF pages into one ordered queue.</p></div>
-        <button type="button" className="document-studio-close" onClick={onClose}>Back to Editor</button>
+        <div className="document-studio-header-actions"><button type="button" onClick={() => setShowPdfMerge(true)}>Merge PDFs</button><button type="button" className="document-studio-close" onClick={onClose}>Back to Editor</button></div>
       </header>
       <div className="document-studio-toolbar">
         <button type="button" onClick={() => inputRef.current?.click()} disabled={busy || correcting}>＋ Import files</button>
