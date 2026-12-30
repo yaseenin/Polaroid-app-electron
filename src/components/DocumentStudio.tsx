@@ -3,6 +3,7 @@ import { correctDocumentPerspective, detectDocumentCorners, enhanceDocumentImage
 import * as pdfjsLib from 'pdfjs-dist/legacy/build/pdf.mjs'
 import './DocumentStudio.css'
 import { ProgressBar } from './ProgressBar'
+import { getBridge } from '../lib/bridge'
 
 ;(pdfjsLib as unknown as { GlobalWorkerOptions: { workerSrc: string } }).GlobalWorkerOptions.workerSrc =
   new URL('pdfjs-dist/legacy/build/pdf.worker.min.mjs', import.meta.url).toString()
@@ -78,6 +79,13 @@ export function DocumentStudio({ onClose }: { onClose: () => void }) {
   const [correcting, setCorrecting] = useState(false)
   const [enhancement, setEnhancement] = useState<DocumentEnhancement>('deskew')
   const [batchSelectedIds, setBatchSelectedIds] = useState<number[]>([])
+  const [exportFormat, setExportFormat] = useState<'png' | 'jpeg'>('png')
+  const [exportDpi, setExportDpi] = useState(300)
+  const [exportPaper, setExportPaper] = useState<'original' | 'a4' | 'letter' | 'legal' | 'custom'>('original')
+  const [customWidth, setCustomWidth] = useState('210')
+  const [customHeight, setCustomHeight] = useState('297')
+  const [exportColor, setExportColor] = useState<'color' | 'grayscale' | 'blackwhite'>('color')
+  const [exportMode, setExportMode] = useState<'images' | 'pdf' | 'both'>('both')
   const selected = pages.find(page => page.id === selectedId) ?? pages[0] ?? null
 
   const importFiles = async (files: FileList | File[]) => {
@@ -212,6 +220,129 @@ export function DocumentStudio({ onClose }: { onClose: () => void }) {
     setStatus('Batch finished: ' + completed + ' completed, ' + failed + ' failed. Failed pages can be retried.')
   }
 
+  const exportDocuments = async () => {
+    if (busy || correcting || pages.length === 0) return
+    const bridge = getBridge()
+    if (!bridge?.saveExport) {
+      setStatus('Document export is unavailable in this app build.')
+      return
+    }
+    const paperDimensions: Record<'a4' | 'letter' | 'legal', [number, number]> = {
+      a4: [210, 297],
+      letter: [215.9, 279.4],
+      legal: [215.9, 355.6],
+    }
+    const customW = Number(customWidth)
+    const customH = Number(customHeight)
+    if (exportPaper === 'custom' && (!Number.isFinite(customW) || !Number.isFinite(customH) || customW <= 0 || customH <= 0 || customW > 2000 || customH > 2000)) {
+      setStatus('Enter valid custom paper dimensions in millimetres (greater than 0 and no more than 2000).')
+      return
+    }
+    setBusy(true)
+    setProgress(0)
+    const rendered: Array<{ buffer: ArrayBuffer; width: number; height: number; name: string }> = []
+    try {
+      for (let index = 0; index < pages.length; index += 1) {
+        const page = pages[index]
+        setStatus('Preparing export: ' + page.name + ' (' + (index + 1) + ' of ' + pages.length + ')')
+        const image = new Image()
+        image.src = page.dataUrl
+        await image.decode()
+        let width = image.naturalWidth
+        let height = image.naturalHeight
+        if (exportPaper !== 'original') {
+          const [paperW, paperH] = exportPaper === 'custom'
+            ? [customW, customH]
+            : paperDimensions[exportPaper]
+          const landscape = image.naturalWidth > image.naturalHeight
+          const widthMm = landscape ? Math.max(paperW, paperH) : Math.min(paperW, paperH)
+          const heightMm = landscape ? Math.min(paperW, paperH) : Math.max(paperW, paperH)
+          width = Math.max(1, Math.round(widthMm / 25.4 * exportDpi))
+          height = Math.max(1, Math.round(heightMm / 25.4 * exportDpi))
+        }
+        const canvas = window.document.createElement('canvas')
+        canvas.width = width
+        canvas.height = height
+        const context = canvas.getContext('2d', { willReadFrequently: true })
+        if (!context) throw new Error('Unable to prepare ' + page.name + ' for export.')
+        context.fillStyle = '#ffffff'
+        context.fillRect(0, 0, width, height)
+        const scale = Math.min(width / image.naturalWidth, height / image.naturalHeight)
+        const drawWidth = image.naturalWidth * scale
+        const drawHeight = image.naturalHeight * scale
+        context.drawImage(image, (width - drawWidth) / 2, (height - drawHeight) / 2, drawWidth, drawHeight)
+        if (exportColor !== 'color') {
+          const frame = context.getImageData(0, 0, width, height)
+          const pixels = frame.data
+          for (let pixel = 0; pixel < pixels.length; pixel += 4) {
+            const luminance = Math.round(pixels[pixel] * 0.299 + pixels[pixel + 1] * 0.587 + pixels[pixel + 2] * 0.114)
+            const value = exportColor === 'blackwhite' ? (luminance >= 160 ? 255 : 0) : luminance
+            pixels[pixel] = value
+            pixels[pixel + 1] = value
+            pixels[pixel + 2] = value
+            pixels[pixel + 3] = 255
+          }
+          context.putImageData(frame, 0, 0)
+        }
+        const blob = await new Promise<Blob | null>(resolve => canvas.toBlob(resolve, exportFormat === 'png' ? 'image/png' : 'image/jpeg', 0.94))
+        canvas.width = 0
+        canvas.height = 0
+        if (!blob) throw new Error('Unable to encode ' + page.name + '.')
+        rendered.push({ buffer: await blob.arrayBuffer(), width, height, name: page.name })
+        setProgress(Math.round(((index + 1) / pages.length) * 85))
+      }
+
+      const imageBuffers = rendered.map(item => item.buffer)
+      if (exportMode === 'images' || exportMode === 'both') {
+        setStatus('Saving individual document images…')
+        const imageResult = await bridge.saveExport({
+          buffers: imageBuffers,
+          defaultName: 'Document-pages.' + (exportFormat === 'png' ? 'png' : 'jpg'),
+          format: exportFormat,
+          dpi: exportDpi,
+        })
+        if (imageResult.canceled) {
+          setStatus('Image export cancelled.')
+          return
+        }
+        if (!imageResult.ok) throw new Error(imageResult.error || 'Unable to save individual document images.')
+        if (exportMode === 'images') {
+          setProgress(100)
+          setStatus('Exported ' + rendered.length + ' individual document image(s).')
+          return
+        }
+      }
+
+      if (exportMode === 'pdf' || exportMode === 'both') {
+        setStatus('Creating combined multi-page PDF…')
+        const pdfResult = await bridge.saveExport({
+          defaultName: 'Corrected-documents.pdf',
+          format: 'pdf',
+          dpi: exportDpi,
+          pdfPages: rendered.map(item => ({
+            width: item.width,
+            height: item.height,
+            images: [{ buffer: item.buffer, x: 0, y: 0, width: item.width, height: item.height }],
+            lines: [],
+          })),
+        })
+        if (pdfResult.canceled) {
+          setStatus(exportMode === 'both' ? 'Individual images were saved; PDF export was cancelled.' : 'PDF export cancelled.')
+          return
+        }
+        if (!pdfResult.ok) throw new Error(pdfResult.error || 'Unable to save the combined PDF.')
+      }
+      setProgress(100)
+      setStatus(exportMode === 'both'
+        ? 'Exported ' + rendered.length + ' individual image(s) and one combined PDF.'
+        : 'Exported one combined PDF with ' + rendered.length + ' page(s).')
+    } catch (error) {
+      setStatus(error instanceof Error ? error.message : 'Document export failed.')
+    } finally {
+      setBusy(false)
+    }
+  }
+
   const restoreOriginal = () => {
     if (!selected?.originalDataUrl || correcting) return
     const original = new Image()
@@ -295,6 +426,51 @@ export function DocumentStudio({ onClose }: { onClose: () => void }) {
             <button type="button" onClick={() => void applyEnhancement(enhancement)} disabled={correcting || busy}>Apply enhancement</button>
             <span>Applies to the selected page only.</span>
           </div>
+          <div className="document-studio-export-tools">
+            <strong>Batch export</strong>
+            <label>Output
+              <select value={exportMode} disabled={busy || correcting} onChange={event => setExportMode(event.target.value as 'images' | 'pdf' | 'both')}>
+                <option value="images">Individual images</option>
+                <option value="pdf">Combined PDF</option>
+                <option value="both">Individual images + PDF</option>
+              </select>
+            </label>
+            <label>Image format
+              <select value={exportFormat} disabled={busy || correcting || exportMode === 'pdf'} onChange={event => setExportFormat(event.target.value as 'png' | 'jpeg')}>
+                <option value="png">PNG</option>
+                <option value="jpeg">JPEG</option>
+              </select>
+            </label>
+            <label>Resolution
+              <select value={exportDpi} disabled={busy || correcting} onChange={event => setExportDpi(Number(event.target.value))}>
+                <option value={150}>150 DPI</option>
+                <option value={300}>300 DPI</option>
+                <option value={600}>600 DPI</option>
+              </select>
+            </label>
+            <label>Paper size
+              <select value={exportPaper} disabled={busy || correcting} onChange={event => setExportPaper(event.target.value as 'original' | 'a4' | 'letter' | 'legal' | 'custom')}>
+                <option value="original">Original dimensions</option>
+                <option value="a4">A4</option>
+                <option value="letter">Letter</option>
+                <option value="legal">Legal</option>
+                <option value="custom">Custom (mm)</option>
+              </select>
+            </label>
+            {exportPaper === 'custom' && <div className="document-studio-custom-paper">
+              <label>Width mm <input type="number" min="1" max="2000" step="0.1" value={customWidth} disabled={busy || correcting} onChange={event => setCustomWidth(event.target.value)} /></label>
+              <label>Height mm <input type="number" min="1" max="2000" step="0.1" value={customHeight} disabled={busy || correcting} onChange={event => setCustomHeight(event.target.value)} /></label>
+            </div>}
+            <label>Colour
+              <select value={exportColor} disabled={busy || correcting} onChange={event => setExportColor(event.target.value as 'color' | 'grayscale' | 'blackwhite')}>
+                <option value="color">Colour</option>
+                <option value="grayscale">Grayscale</option>
+                <option value="blackwhite">Black &amp; white</option>
+              </select>
+            </label>
+            <button type="button" onClick={() => void exportDocuments()} disabled={busy || correcting || pages.length === 0}>Export {pages.length} page(s)</button>
+            <small>Exports every page in the queue, in its current order.</small>
+          </div>
           <div className="document-studio-preview-image">
             <div className="document-studio-corner-stage">
               <img src={selected.dataUrl} alt={selected.name} draggable={false} />
@@ -306,7 +482,7 @@ export function DocumentStudio({ onClose }: { onClose: () => void }) {
           </div>
         </main>}
       </div>
-      <footer className="document-studio-footer">{busy ? <ProgressBar message={status} value={progress} /> : correcting ? <ProgressBar message={status} /> : <span role="status">{status}</span>}<span>Phase 4 · Batch processing</span></footer>
+      <footer className="document-studio-footer">{busy ? <ProgressBar message={status} value={progress} /> : correcting ? <ProgressBar message={status} /> : <span role="status">{status}</span>}<span>Phase 5 · Export</span></footer>
     </div>
   )
 }
