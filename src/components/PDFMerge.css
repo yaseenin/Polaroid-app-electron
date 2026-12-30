@@ -21,3 +21,8 @@
 @media(max-width:700px){.pdf-merge-workspace{display:flex;flex-direction:column;overflow:auto}.pdf-merge-queue{max-height:230px;flex:none}.pdf-merge-preview{min-height:400px;flex:none}.pdf-merge-options{max-height:none;flex:none}.pdf-merge-header{padding:14px}.pdf-merge-footer{flex-wrap:wrap}.pdf-merge-progress{flex-basis:100%}}
 
 .pdf-merge-password-actions{display:flex;flex-wrap:wrap;gap:5px;padding:8px;border-top:1px solid #293648}.pdf-merge-password-actions button{font-size:10px;padding:6px 7px}
+
+.pdf-merge-toolbar button.active{background:#244968;border-color:#4b8bc1}
+.pdf-merge-file{cursor:grab}.pdf-merge-file:active{cursor:grabbing}
+.pdf-merge-file.list-view .pdf-merge-file-main img{display:none}
+.pdf-merge-file.list-view .pdf-merge-file-main strong{max-width:190px}
