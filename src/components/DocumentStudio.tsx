@@ -79,6 +79,8 @@ export function DocumentStudio({ onClose }: { onClose: () => void }) {
   const inputRef = useRef<HTMLInputElement>(null)
   const previewViewportRef = useRef<HTMLDivElement>(null)
   const lastPreviewWheel = useRef(0)
+  const previewWheelDelta = useRef(0)
+  const previewWheelDirection = useRef(0)
   const nextId = useRef(1)
   const [pages, setPages] = useState<DocumentPage[]>([])
   const [busy, setBusy] = useState(false)
@@ -488,10 +490,19 @@ export function DocumentStudio({ onClose }: { onClose: () => void }) {
 
   const handlePreviewWheel = (event: React.WheelEvent<HTMLDivElement>) => {
     event.preventDefault()
-    if (Math.abs(event.deltaY) < 15 || Date.now() - lastPreviewWheel.current < 150) return
+    const direction = Math.sign(event.deltaY)
+    if (!direction) return
+    if (direction !== previewWheelDirection.current) previewWheelDelta.current = 0
+    previewWheelDirection.current = direction
+    previewWheelDelta.current += Math.abs(event.deltaY) * (event.deltaMode === 1 ? 16 : event.deltaMode === 2 ? 800 : 1)
+    if (previewWheelDelta.current < 70 || Date.now() - lastPreviewWheel.current < 90) return
     const currentIndex = pages.findIndex(page => page.id === selected?.id)
-    const nextIndex = currentIndex + (event.deltaY > 0 ? 1 : -1)
-    if (nextIndex < 0 || nextIndex >= pages.length) return
+    const nextIndex = currentIndex + direction
+    if (nextIndex < 0 || nextIndex >= pages.length) {
+      previewWheelDelta.current = 0
+      return
+    }
+    previewWheelDelta.current = 0
     lastPreviewWheel.current = Date.now()
     selectPage(pages[nextIndex].id)
   }
