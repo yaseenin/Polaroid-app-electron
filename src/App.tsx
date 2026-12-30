@@ -48,6 +48,7 @@ import { IDCardStudio } from './components/IDCardStudio'
 import { BookletMaker } from './components/BookletMaker'
 import { SkycutCameraCut } from './components/SkycutCameraCut'
 import { DocumentStudio } from './components/DocumentStudio'
+import { PDFMerge } from './components/PDFMerge'
 import { SliderControl } from './components/SliderControl'
 import { ProgressBar } from './components/ProgressBar'
 
@@ -326,6 +327,7 @@ function App() {
   const [showBookletMaker, setShowBookletMaker] = useState(false)
   const [showSkycutCameraCut, setShowSkycutCameraCut] = useState(false)
   const [showDocumentStudio, setShowDocumentStudio] = useState(false)
+  const [showPDFMerge, setShowPDFMerge] = useState(false)
 
   /* ---- Editor UI state ---- */
   const [showOriginalPreview, setShowOriginalPreview] = useState(false)
@@ -2095,7 +2097,9 @@ function App() {
   const operationSummary = buildAdjustmentOperations(activeSettings)
   const stageLabel = activePhoto ? `${photos.length} photo${photos.length === 1 ? '' : 's'} | ${activePhoto.name}` : ''
 
-  return showDocumentStudio ? (
+  return showPDFMerge ? (
+    <PDFMerge onClose={() => setShowPDFMerge(false)} />
+  ) : showDocumentStudio ? (
     <DocumentStudio onClose={() => setShowDocumentStudio(false)} />
   ) : showSkycutCameraCut ? (
     <SkycutCameraCut onClose={() => setShowSkycutCameraCut(false)} />
@@ -2179,6 +2183,9 @@ function App() {
               </button>
               <button title="ID Card Studio" className="tool-button" aria-label="ID Card Studio" onClick={() => setShowIDCardStudio(true)}>
                 <img className="tool-icon" src={idIcon} alt="" />
+              </button>
+              <button title="PDF Merge" className="tool-button" aria-label="PDF Merge" onClick={() => setShowPDFMerge(true)}>
+                <span aria-hidden="true">▧</span>
               </button>
               <button title="Document Correction & Batch Processing" className="tool-button" aria-label="Document Correction & Batch Processing" onClick={() => setShowDocumentStudio(true)}>
                 <span aria-hidden="true">▤</span>
