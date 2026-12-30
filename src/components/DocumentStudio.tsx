@@ -1,5 +1,5 @@
 import { useRef, useState, type DragEvent, type PointerEvent } from 'react'
-import { correctDocumentPerspective, detectDocumentCorners, type DocumentCorner } from '../lib/documentProcessing'
+import { correctDocumentPerspective, detectDocumentCorners, enhanceDocumentImage, type DocumentCorner, type DocumentEnhancement } from '../lib/documentProcessing'
 import * as pdfjsLib from 'pdfjs-dist/legacy/build/pdf.mjs'
 import './DocumentStudio.css'
 import { ProgressBar } from './ProgressBar'
@@ -74,6 +74,7 @@ export function DocumentStudio({ onClose }: { onClose: () => void }) {
   const [corners, setCorners] = useState<DocumentCorner[]>([{ x: 0.04, y: 0.04 }, { x: 0.96, y: 0.04 }, { x: 0.96, y: 0.96 }, { x: 0.04, y: 0.96 }])
   const [activeCorner, setActiveCorner] = useState<number | null>(null)
   const [correcting, setCorrecting] = useState(false)
+  const [enhancement, setEnhancement] = useState<DocumentEnhancement>('deskew')
   const selected = pages.find(page => page.id === selectedId) ?? pages[0] ?? null
 
   const importFiles = async (files: FileList | File[]) => {
@@ -157,6 +158,22 @@ export function DocumentStudio({ onClose }: { onClose: () => void }) {
     }
   }
 
+  const applyEnhancement = async (mode: DocumentEnhancement) => {
+    if (!selected || busy || correcting) return
+    setCorrecting(true)
+    const labels: Record<DocumentEnhancement, string> = { deskew: 'Deskewing page…', shadows: 'Reducing shadows…', contrast: 'Enhancing contrast…', denoise: 'Removing image noise…', grayscale: 'Converting to grayscale…', blackwhite: 'Converting to black and white…' }
+    setStatus(labels[mode])
+    try {
+      const processed = await enhanceDocumentImage(selected.dataUrl, mode)
+      setPages(current => current.map(page => page.id === selected.id ? { ...page, originalDataUrl: page.originalDataUrl ?? page.dataUrl, dataUrl: processed.dataUrl, width: processed.width, height: processed.height } : page))
+      setStatus(labels[mode].replace('…', ' complete. Original page is retained and can be restored.'))
+    } catch (error) {
+      setStatus(error instanceof Error ? error.message : 'Document enhancement failed.')
+    } finally {
+      setCorrecting(false)
+    }
+  }
+
   const restoreOriginal = () => {
     if (!selected?.originalDataUrl || correcting) return
     const original = new Image()
@@ -221,6 +238,20 @@ export function DocumentStudio({ onClose }: { onClose: () => void }) {
             <button type="button" onClick={() => void applyCorrection()} disabled={correcting || busy}>Apply perspective correction</button>
             <button type="button" onClick={restoreOriginal} disabled={!selected.originalDataUrl || correcting || busy}>Restore original</button>
           </div>
+          <div className="document-studio-enhancement-tools">
+            <label>Enhancement
+              <select value={enhancement} disabled={correcting || busy} onChange={event => setEnhancement(event.target.value as DocumentEnhancement)}>
+                <option value="deskew">Deskew</option>
+                <option value="shadows">Reduce shadows</option>
+                <option value="contrast">Improve contrast</option>
+                <option value="denoise">Remove noise</option>
+                <option value="grayscale">Grayscale</option>
+                <option value="blackwhite">Black &amp; white</option>
+              </select>
+            </label>
+            <button type="button" onClick={() => void applyEnhancement(enhancement)} disabled={correcting || busy}>Apply enhancement</button>
+            <span>Applies to the selected page only.</span>
+          </div>
           <div className="document-studio-preview-image">
             <div className="document-studio-corner-stage">
               <img src={selected.dataUrl} alt={selected.name} draggable={false} />
@@ -232,7 +263,7 @@ export function DocumentStudio({ onClose }: { onClose: () => void }) {
           </div>
         </main>}
       </div>
-      <footer className="document-studio-footer">{busy ? <ProgressBar message={status} value={progress} /> : correcting ? <ProgressBar message={status} /> : <span role="status">{status}</span>}<span>Phase 2 · Edge detection and perspective correction</span></footer>
+      <footer className="document-studio-footer">{busy ? <ProgressBar message={status} value={progress} /> : correcting ? <ProgressBar message={status} /> : <span role="status">{status}</span>}<span>Phase 3 · Document enhancement</span></footer>
     </div>
   )
 }
