@@ -184,8 +184,8 @@ export function DocumentStudio({ onClose }: { onClose: () => void }) {
         <button type="button" className="document-studio-close" onClick={onClose}>Back to Editor</button>
       </header>
       <div className="document-studio-toolbar">
-        <button type="button" onClick={() => inputRef.current?.click()} disabled={busy}>＋ Import files</button>
-        <button type="button" onClick={() => { setPages([]); setSelectedId(null); setStatus('Queue cleared. Import photos or scanned PDFs to begin.') }} disabled={busy || pages.length === 0}>Clear queue</button>
+        <button type="button" onClick={() => inputRef.current?.click()} disabled={busy || correcting}>＋ Import files</button>
+        <button type="button" onClick={() => { setPages([]); setSelectedId(null); setStatus('Queue cleared. Import photos or scanned PDFs to begin.') }} disabled={busy || correcting || pages.length === 0}>Clear queue</button>
         <span>{pages.length} page{pages.length === 1 ? '' : 's'} in queue</span>
         <input ref={inputRef} type="file" accept="image/jpeg,image/png,image/webp,application/pdf,.pdf" multiple hidden onChange={event => { if (event.target.files?.length) void importFiles(event.target.files); event.target.value = '' }} />
       </div>
@@ -195,7 +195,7 @@ export function DocumentStudio({ onClose }: { onClose: () => void }) {
             <div className="document-studio-queue-title">Page queue <small>Use arrows to change order</small></div>
             {pages.map((page, index) => <div key={page.id} className={'document-studio-page' + (selected?.id === page.id ? ' selected' : '')}>
               <button type="button" className="document-studio-page-select" onClick={() => selectPage(page.id)}><img src={page.dataUrl} alt="" /><span><strong>{index + 1}. {page.name}</strong><small>{page.width} × {page.height}px</small></span></button>
-              <div className="document-studio-page-actions"><button type="button" title="Move up" aria-label={'Move ' + page.name + ' up'} disabled={busy || index === 0} onClick={() => movePage(page.id, -1)}>↑</button><button type="button" title="Move down" aria-label={'Move ' + page.name + ' down'} disabled={busy || index === pages.length - 1} onClick={() => movePage(page.id, 1)}>↓</button><button type="button" title="Remove page" aria-label={'Remove ' + page.name} disabled={busy} onClick={() => { setPages(current => current.filter(item => item.id !== page.id)); if (selectedId === page.id) setSelectedId(pages.find(item => item.id !== page.id)?.id ?? null) }}>×</button></div>
+              <div className="document-studio-page-actions"><button type="button" title="Move up" aria-label={'Move ' + page.name + ' up'} disabled={busy || correcting || index === 0} onClick={() => movePage(page.id, -1)}>↑</button><button type="button" title="Move down" aria-label={'Move ' + page.name + ' down'} disabled={busy || correcting || index === pages.length - 1} onClick={() => movePage(page.id, 1)}>↓</button><button type="button" title="Remove page" aria-label={'Remove ' + page.name} disabled={busy || correcting} onClick={() => { setPages(current => current.filter(item => item.id !== page.id)); if (selectedId === page.id) setSelectedId(pages.find(item => item.id !== page.id)?.id ?? null) }}>×</button></div>
             </div>)}
           </aside>
         )}
@@ -218,7 +218,7 @@ export function DocumentStudio({ onClose }: { onClose: () => void }) {
           </div>
         </main>}
       </div>
-      <footer className="document-studio-footer">{busy ? <ProgressBar message={status} value={progress} /> : <span role="status">{status}</span>}<span>Phase 2 · Edge detection and perspective correction</span></footer>
+      <footer className="document-studio-footer">{busy ? <ProgressBar message={status} value={progress} /> : correcting ? <ProgressBar message={status} /> : <span role="status">{status}</span>}<span>Phase 2 · Edge detection and perspective correction</span></footer>
     </div>
   )
 }
