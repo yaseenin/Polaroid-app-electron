@@ -220,16 +220,29 @@ export function PDFMerge({ onClose }: { onClose: () => void }) {
   }
   const savePage = async (item: QueueFile, pageIndex: number) => {
     try {
-      const bytes = new Uint8Array(await item.file.arrayBuffer())
-      const source = await PDFDocument.load(bytes, { ignoreEncryption: false })
       const output = await PDFDocument.create()
-      const [page] = await output.copyPages(source, [pageIndex])
-      const rotation = item.rotations[pageIndex] || 0
-      if (rotation) page.setRotation(degrees((page.getRotation().angle + rotation) % 360))
-      output.addPage(page)
+      if (item.passwordProtected) {
+        const { document } = await openPdf(item.file, item.password)
+        const rotation = item.rotations[pageIndex] || 0
+        const rendered = await renderPage(document, pageIndex + 1, dpi / 72, rotation, quality / 100)
+        const raw = atob(rendered.image.split(',')[1])
+        const jpg = new Uint8Array(raw.length)
+        for (let i = 0; i < raw.length; i += 1) jpg[i] = raw.charCodeAt(i)
+        const image = await output.embedJpg(jpg)
+        const page = output.addPage([rendered.width, rendered.height])
+        page.drawImage(image, { x: 0, y: 0, width: rendered.width, height: rendered.height })
+        await document.destroy()
+      } else {
+        const bytes = new Uint8Array(await item.file.arrayBuffer())
+        const source = await PDFDocument.load(bytes, { ignoreEncryption: false })
+        const [page] = await output.copyPages(source, [pageIndex])
+        const rotation = item.rotations[pageIndex] || 0
+        if (rotation) page.setRotation(degrees((page.getRotation().angle + rotation) % 360))
+        output.addPage(page)
+      }
       const bridge = getBridge()
       if (!bridge?.saveBookletPdf) throw new Error('PDF save dialog is not available in this app build.')
-      const result = await bridge.saveBookletPdf({ bytes: await output.save(), defaultName: `${item.file.name.replace(/\.pdf$/i, '')}-page-${pageIndex + 1}.pdf`, openAfterSave: false })
+      const result = await bridge.saveBookletPdf({ bytes: await output.save(), defaultName: `${item.file.name.replace(/\\.pdf$/i, '')}-page-${pageIndex + 1}.pdf`, openAfterSave: false })
       if (!result.ok && !result.canceled) throw new Error(result.error || 'Unable to save page.')
       if (result.ok) setStatus(`Saved page ${pageIndex + 1}.`)
     } catch (error) { setStatus(`Save page failed: ${error instanceof Error ? error.message : String(error)}`) }
@@ -256,7 +269,7 @@ export function PDFMerge({ onClose }: { onClose: () => void }) {
       anchor.download = includePasswords ? 'PDF-Merge-Queue.json' : 'PDF-Merge-Queue-Export.json'
       anchor.click()
       URL.revokeObjectURL(url)
-      setStatus(includePasswords ? 'Queue saved with its PDF data and passwords.' : 'Queue exported without passwords or embedded PDF data.')
+      setStatus(includePasswords ? 'Queue saved with its PDF data and passwords.' : 'Queue exported without passwords; original PDF data is included for portable restore.')
     } catch (error) { setStatus(`Queue save failed: ${error instanceof Error ? error.message : String(error)}`) }
   }
   const loadQueue = async (file?: File) => {
@@ -421,7 +434,7 @@ export function PDFMerge({ onClose }: { onClose: () => void }) {
         <aside className="pdf-merge-queue">
           <div className="pdf-merge-panel-title"><strong>PDF Queue</strong><span>{queue.length} files</span></div>
           {queue.length === 0 ? <div className="pdf-merge-empty"><strong>Drop PDF files here</strong><span>or use Add PDFs / Add Folder</span></div> : queue.map((item, index) => (
-            <article key={item.id} draggable={!busy} onDragStart={() => { draggedQueueId.current = item.id }} onDragOver={event => event.preventDefault()} onDrop={event => { event.preventDefault(); if (draggedQueueId.current) reorderFile(draggedQueueId.current, item.id); draggedQueueId.current = null }} onDragEnd={() => { draggedQueueId.current = null }} className={`pdf-merge-file ${viewMode === 'thumbnails' ? 'thumbnail-view' : 'list-view'} ${selectedId === item.id ? 'selected' : ''}`}>
+            <article key={item.id} draggable={!busy} onDragStart={event => { draggedQueueId.current = item.id; event.dataTransfer.effectAllowed = 'move'; event.dataTransfer.setData('text/plain', item.id) }} onDragOver={event => { event.preventDefault(); event.stopPropagation(); event.dataTransfer.dropEffect = 'move' }} onDrop={event => { event.preventDefault(); event.stopPropagation(); if (draggedQueueId.current) reorderFile(draggedQueueId.current, item.id); draggedQueueId.current = null }} onDragEnd={() => { draggedQueueId.current = null }} className={`pdf-merge-file ${viewMode === 'thumbnails' ? 'thumbnail-view' : 'list-view'} ${selectedId === item.id ? 'selected' : ''}`}>
               <button className="pdf-merge-file-main" onClick={() => setSelectedId(item.id)}>
                 <img src={item.thumbnail} alt="" />
                 <span><strong title={item.file.name}>{item.file.name}</strong><small>{item.pageCount} pages · {formatBytes(item.file.size)}{item.signed ? ' · Signature' : ''}</small></span>
