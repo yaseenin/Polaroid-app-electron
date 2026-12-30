@@ -232,6 +232,44 @@ export function DocumentStudio({ onClose }: { onClose: () => void }) {
     }
   }
 
+  const applyCorrectionToAll = async () => {
+    if (busy || correcting || pages.length === 0) return
+    const pendingPages = pages.filter(page => !page.cropApplied)
+    if (pendingPages.length === 0) {
+      setStatus('All pages have already been corrected.')
+      return
+    }
+    setCorrecting(true)
+    setProgress(0)
+    let completed = 0
+    const errors: string[] = []
+    for (const page of pendingPages) {
+      const pageCorners = page.corners ?? page.detectedCorners ?? [{ x: 0.04, y: 0.04 }, { x: 0.96, y: 0.04 }, { x: 0.96, y: 0.96 }, { x: 0.04, y: 0.96 }]
+      setStatus('Correcting ' + page.name + ' (' + (completed + errors.length + 1) + ' of ' + pendingPages.length + ')…')
+      try {
+        const corrected = await correctDocumentPerspective(page.dataUrl, pageCorners)
+        rememberPage(page)
+        setPages(current => current.map(item => item.id === page.id ? {
+          ...item,
+          originalDataUrl: item.originalDataUrl ?? item.dataUrl,
+          dataUrl: corrected.dataUrl,
+          width: corrected.width,
+          height: corrected.height,
+          cropApplied: true,
+          name: item.name.replace(/ · corrected$/, '') + ' · corrected'
+        } : item))
+        completed += 1
+      } catch (error) {
+        errors.push(page.name + ': ' + (error instanceof Error ? error.message : String(error)))
+      }
+      setProgress(Math.round(((completed + errors.length) / pendingPages.length) * 100))
+    }
+    setCorrecting(false)
+    setStatus(errors.length
+      ? 'Corrected ' + completed + ' of ' + pendingPages.length + ' pages. Failed: ' + errors.join(' | ')
+      : 'Perspective correction applied to all ' + completed + ' pages. Each page used its saved crop rectangle.')
+  }
+
   const applyEnhancement = async (modes: DocumentEnhancement[]) => {
     if (!selected || busy || correcting || modes.length === 0) return
     setCorrecting(true)
@@ -505,6 +543,7 @@ export function DocumentStudio({ onClose }: { onClose: () => void }) {
             <button type="button" onClick={() => void detectEdges()} disabled={correcting || busy}>Detect edges</button>
             <button type="button" onClick={() => { const reset = selected.detectedCorners ?? [{ x: 0.04, y: 0.04 }, { x: 0.96, y: 0.04 }, { x: 0.96, y: 0.96 }, { x: 0.04, y: 0.96 }]; rememberPage(selected); setCorners(reset); setPages(current => current.map(page => page.id === selected.id ? { ...page, corners: reset, cropApplied: false } : page)) }} disabled={correcting || busy}>Reset corners</button>
             <button type="button" className="document-studio-primary-action" onClick={() => void applyCorrection()} disabled={correcting || busy}>Apply correction</button>
+            <button type="button" className="document-studio-secondary-action" onClick={() => void applyCorrectionToAll()} disabled={correcting || busy || pages.length === 0 || pages.every(page => page.cropApplied)}>Apply correction to all pages ({pages.filter(page => !page.cropApplied).length})</button>
             <button type="button" onClick={restoreOriginal} disabled={!selected.originalDataUrl || correcting || busy}>Restore original</button>
           </div>
           <div className="document-studio-view-tools" aria-label="Preview zoom controls">
