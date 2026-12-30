@@ -102,6 +102,7 @@ export function PDFMerge({ onClose }: { onClose: () => void }) {
   const [previewBusy, setPreviewBusy] = useState(false)
   const [busy, setBusy] = useState(false)
   const [cancelRequested, setCancelRequested] = useState(false)
+  const cancelRef = useRef(false)
   const [progress, setProgress] = useState(0)
   const [status, setStatus] = useState('Add PDF files or a folder to begin.')
   const [logs, setLogs] = useState<string[]>([])
@@ -285,7 +286,7 @@ export function PDFMerge({ onClose }: { onClose: () => void }) {
 
   const combine = async () => {
     if (!queue.length || busy) return
-    setBusy(true); setCancelRequested(false); setProgress(0); setElapsed(0)
+    setBusy(true); setCancelRequested(false); cancelRef.current = false; setProgress(0); setElapsed(0)
     const started = Date.now()
     const errors: string[] = []
     let processed = 0
@@ -295,15 +296,15 @@ export function PDFMerge({ onClose }: { onClose: () => void }) {
       const total = queue.reduce((sum, item) => sum + item.pageCount - item.removedPages.length + (addBlank && (item.pageCount - item.removedPages.length) % 2 ? 1 : 0), 0)
       for (let fileIndex = 0; fileIndex < queue.length; fileIndex += 1) {
         const item = queue[fileIndex]
-        if (cancelRequested) throw new Error('Cancelled by user.')
+        if (cancelRef.current) throw new Error('Cancelled by user.')
         const bytes = new Uint8Array(await item.file.arrayBuffer())
-        const shouldRaster = forceRaster || mode === 'raster' || (autoRasterSigned && item.signed)
+        const shouldRaster = forceRaster || mode === 'raster' || (autoRasterSigned && item.signed) || !!item.password
         const rotation = rotateAlternating && fileIndex % 2 === 1 ? 180 : 0
         if (shouldRaster) {
           const { document } = await openPdf(item.file, item.password)
           let lastWidth = 595.28, lastHeight = 841.89
           for (let pageIndex = 0; pageIndex < document.numPages; pageIndex += 1) {
-            if (cancelRequested) { await document.destroy(); throw new Error('Cancelled by user.') }
+            if (cancelRef.current) { await document.destroy(); throw new Error('Cancelled by user.') }
             if (item.removedPages.includes(pageIndex)) continue
             const pageRotation = ((item.rotations[pageIndex] || 0) + rotation) % 360
             const rendered = await renderPage(document, pageIndex + 1, dpi / 72, pageRotation)
@@ -373,7 +374,7 @@ export function PDFMerge({ onClose }: { onClose: () => void }) {
       setStatus(message.includes('Cancelled') ? 'Merge cancelled.' : `Merge failed: ${message}`)
       log(`Merge failed: ${message}`)
     } finally {
-      setBusy(false); setCancelRequested(false); setProgress(0)
+      setBusy(false); setCancelRequested(false); cancelRef.current = false; setProgress(0)
     }
   }
 
@@ -453,7 +454,7 @@ export function PDFMerge({ onClose }: { onClose: () => void }) {
       {showLog ? <div className="pdf-merge-log">{logs.map((line, index) => <div key={index}>{line}</div>)}</div> : null}
       <footer className="pdf-merge-footer">
         <div className="pdf-merge-progress"><div><span>{status}</span><span>{elapsed ? formatTime(elapsed) : ''}</span></div><div className="pdf-merge-progress-track"><i style={{ width: `${progress}%` }} /></div>{lastOutput ? <small>{lastOutput}</small> : null}</div>
-        <button className="pdf-merge-cancel" disabled={!busy} onClick={() => setCancelRequested(true)}>Cancel</button>
+        <button className="pdf-merge-cancel" disabled={!busy} onClick={() => { cancelRef.current = true; setCancelRequested(true) }}>Cancel</button>
         <button className="pdf-merge-combine" disabled={!queue.length || busy} onClick={() => void combine()}>{busy ? 'Combining…' : 'Combine PDFs'}</button>
       </footer>
     </section>
