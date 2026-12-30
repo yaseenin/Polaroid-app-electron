@@ -76,7 +76,7 @@ async function renderPage(document: Awaited<ReturnType<typeof openPdf>>['documen
 async function getPassword(file: File, initial = ''): Promise<{ password: string; protected: boolean }> {
   let password = initial
   const bytes = new Uint8Array(await file.arrayBuffer())
-  const protectedPdf = /\\/Encrypt\\b/.test(new TextDecoder('latin1').decode(bytes))
+  const protectedPdf = /\/Encrypt\b/.test(new TextDecoder('latin1').decode(bytes))
   for (let attempt = 0; attempt < 3; attempt += 1) {
     try {
       const task = pdfjsLib.getDocument({ data: bytes.slice(), password: password || undefined, useSystemFonts: true })
@@ -262,7 +262,7 @@ export function PDFMerge({ onClose }: { onClose: () => void }) {
         const pdf = fileFromBase64(record.name, record.data)
         const password = record.password || ''
         const bytes = new Uint8Array(await pdf.arrayBuffer())
-        const passwordProtected = /\\/Encrypt\\b/.test(new TextDecoder('latin1').decode(bytes))
+        const passwordProtected = /\/Encrypt\b/.test(new TextDecoder('latin1').decode(bytes))
         const { document } = await openPdf(pdf, password)
         const first = await renderPage(document, 1, 0.22)
         restored.push({
