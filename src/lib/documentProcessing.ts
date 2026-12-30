@@ -128,3 +128,85 @@ export async function correctDocumentPerspective(dataUrl: string, points: Docume
     source.height = 0
   }
 }
+
+export type DocumentEnhancement = 'deskew' | 'shadows' | 'contrast' | 'denoise' | 'grayscale' | 'blackwhite'
+
+export async function enhanceDocumentImage(dataUrl: string, mode: DocumentEnhancement): Promise<{ dataUrl: string; width: number; height: number }> {
+  const image = new Image()
+  image.src = dataUrl
+  await image.decode()
+  const width = image.naturalWidth
+  const height = image.naturalHeight
+  const canvas = document.createElement('canvas')
+  canvas.width = width
+  canvas.height = height
+  const context = canvas.getContext('2d')
+  if (!context) throw new Error('Unable to prepare the document image.')
+  context.drawImage(image, 0, 0)
+  const cv = await getOpenCv()
+  const src = cv.imread(canvas)
+  const output = new cv.Mat()
+  let gray: any = null
+  let mask: any = null
+  try {
+    if (mode === 'deskew') {
+      gray = new cv.Mat()
+      mask = new cv.Mat()
+      cv.cvtColor(src, gray, cv.COLOR_RGBA2GRAY)
+      cv.threshold(gray, mask, 0, 255, cv.THRESH_BINARY_INV + cv.THRESH_OTSU)
+      const points = new cv.Mat()
+      try {
+        cv.findNonZero(mask, points)
+        if (points.rows < 20) throw new Error('Not enough document detail to calculate its rotation.')
+        const rect = cv.minAreaRect(points)
+        let angle = rect.angle
+        if (angle < -45) angle += 90
+        if (angle > 45) angle -= 90
+        if (Math.abs(angle) < 0.15) src.copyTo(output)
+        else {
+          const matrix = cv.getRotationMatrix2D(new cv.Point(width / 2, height / 2), angle, 1)
+          try { cv.warpAffine(src, output, matrix, new cv.Size(width, height), cv.INTER_CUBIC, cv.BORDER_REPLICATE) }
+          finally { matrix.delete() }
+        }
+      } finally { points.delete() }
+    } else if (mode === 'shadows') {
+      gray = new cv.Mat()
+      const equalized = new cv.Mat()
+      try {
+        cv.cvtColor(src, gray, cv.COLOR_RGBA2GRAY)
+        const clahe = new cv.CLAHE(2.5, new cv.Size(8, 8))
+        try { clahe.apply(gray, equalized) } finally { clahe.delete() }
+        cv.cvtColor(equalized, output, cv.COLOR_GRAY2RGBA)
+      } finally { equalized.delete() }
+    } else if (mode === 'contrast') {
+      cv.convertScaleAbs(src, output, 1.25, 8)
+    } else if (mode === 'denoise') {
+      cv.fastNlMeansDenoisingColored(src, output, 7, 7, 7, 21)
+    } else if (mode === 'grayscale') {
+      gray = new cv.Mat()
+      cv.cvtColor(src, gray, cv.COLOR_RGBA2GRAY)
+      cv.cvtColor(gray, output, cv.COLOR_GRAY2RGBA)
+    } else {
+      gray = new cv.Mat()
+      mask = new cv.Mat()
+      cv.cvtColor(src, gray, cv.COLOR_RGBA2GRAY)
+      cv.adaptiveThreshold(gray, mask, 255, cv.ADAPTIVE_THRESH_GAUSSIAN_C, cv.THRESH_BINARY, 31, 12)
+      cv.cvtColor(mask, output, cv.COLOR_GRAY2RGBA)
+    }
+    const resultCanvas = document.createElement('canvas')
+    resultCanvas.width = width
+    resultCanvas.height = height
+    cv.imshow(resultCanvas, output)
+    const result = resultCanvas.toDataURL('image/png')
+    resultCanvas.width = 0
+    resultCanvas.height = 0
+    return { dataUrl: result, width, height }
+  } finally {
+    src.delete()
+    output.delete()
+    if (gray) gray.delete()
+    if (mask) mask.delete()
+    canvas.width = 0
+    canvas.height = 0
+  }
+}
