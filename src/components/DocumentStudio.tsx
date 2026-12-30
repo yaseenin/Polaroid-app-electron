@@ -16,6 +16,8 @@ type DocumentPage = {
   height: number
   originalDataUrl?: string
   corners?: DocumentCorner[]
+  batchStatus?: 'processing' | 'done' | 'failed'
+  batchError?: string
 }
 
 async function readImage(file: File): Promise<DocumentPage> {
@@ -75,6 +77,7 @@ export function DocumentStudio({ onClose }: { onClose: () => void }) {
   const [activeCorner, setActiveCorner] = useState<number | null>(null)
   const [correcting, setCorrecting] = useState(false)
   const [enhancement, setEnhancement] = useState<DocumentEnhancement>('deskew')
+  const [batchSelectedIds, setBatchSelectedIds] = useState<number[]>([])
   const selected = pages.find(page => page.id === selectedId) ?? pages[0] ?? null
 
   const importFiles = async (files: FileList | File[]) => {
@@ -174,6 +177,41 @@ export function DocumentStudio({ onClose }: { onClose: () => void }) {
     }
   }
 
+  const processBatch = async (mode: DocumentEnhancement, targetIds: number[]) => {
+    if (busy || correcting || targetIds.length === 0) return
+    const targets = pages.filter(page => targetIds.includes(page.id))
+    if (!targets.length) return
+    setBusy(true)
+    setProgress(0)
+    let completed = 0
+    let failed = 0
+    for (let index = 0; index < targets.length; index += 1) {
+      const page = targets[index]
+      setPages(current => current.map(item => item.id === page.id ? { ...item, batchStatus: 'processing', batchError: undefined } : item))
+      setStatus('Processing ' + page.name + ' (' + (index + 1) + ' of ' + targets.length + ')')
+      try {
+        const processed = await enhanceDocumentImage(page.dataUrl, mode)
+        setPages(current => current.map(item => item.id === page.id ? {
+          ...item,
+          originalDataUrl: item.originalDataUrl ?? item.dataUrl,
+          dataUrl: processed.dataUrl,
+          width: processed.width,
+          height: processed.height,
+          batchStatus: 'done',
+          batchError: undefined,
+        } : item))
+        completed += 1
+      } catch (error) {
+        const message = error instanceof Error ? error.message : String(error)
+        setPages(current => current.map(item => item.id === page.id ? { ...item, batchStatus: 'failed', batchError: message } : item))
+        failed += 1
+      }
+      setProgress(Math.round(((index + 1) / targets.length) * 100))
+    }
+    setBusy(false)
+    setStatus('Batch finished: ' + completed + ' completed, ' + failed + ' failed. Failed pages can be retried.')
+  }
+
   const restoreOriginal = () => {
     if (!selected?.originalDataUrl || correcting) return
     const original = new Image()
@@ -218,6 +256,10 @@ export function DocumentStudio({ onClose }: { onClose: () => void }) {
       <div className="document-studio-toolbar">
         <button type="button" onClick={() => inputRef.current?.click()} disabled={busy || correcting}>＋ Import files</button>
         <button type="button" onClick={() => { setPages([]); setSelectedId(null); setStatus('Queue cleared. Import photos or scanned PDFs to begin.') }} disabled={busy || correcting || pages.length === 0}>Clear queue</button>
+        <button type="button" onClick={() => setBatchSelectedIds(batchSelectedIds.length === pages.length ? [] : pages.map(page => page.id))} disabled={busy || correcting || pages.length === 0}>{batchSelectedIds.length === pages.length ? 'Deselect all' : 'Select all'}</button>
+        <button type="button" onClick={() => void processBatch(enhancement, batchSelectedIds)} disabled={busy || correcting || batchSelectedIds.length === 0}>Process selected ({batchSelectedIds.length})</button>
+        <button type="button" onClick={() => void processBatch(enhancement, pages.map(page => page.id))} disabled={busy || correcting || pages.length === 0}>Process all pages</button>
+        <button type="button" onClick={() => void processBatch(enhancement, pages.filter(page => page.batchStatus === 'failed').map(page => page.id))} disabled={busy || correcting || !pages.some(page => page.batchStatus === 'failed')}>Retry failed</button>
         <span>{pages.length} page{pages.length === 1 ? '' : 's'} in queue</span>
         <input ref={inputRef} type="file" accept="image/jpeg,image/png,image/webp,application/pdf,.pdf" multiple hidden onChange={event => { if (event.target.files?.length) void importFiles(event.target.files); event.target.value = '' }} />
       </div>
@@ -226,7 +268,8 @@ export function DocumentStudio({ onClose }: { onClose: () => void }) {
           <aside className="document-studio-queue">
             <div className="document-studio-queue-title">Page queue <small>Use arrows to change order</small></div>
             {pages.map((page, index) => <div key={page.id} className={'document-studio-page' + (selected?.id === page.id ? ' selected' : '')}>
-              <button type="button" className="document-studio-page-select" onClick={() => selectPage(page.id)}><img src={page.dataUrl} alt="" /><span><strong>{index + 1}. {page.name}</strong><small>{page.width} × {page.height}px</small></span></button>
+              <input type="checkbox" aria-label={'Select ' + page.name + ' for batch processing'} checked={batchSelectedIds.includes(page.id)} disabled={busy || correcting} onChange={event => setBatchSelectedIds(current => event.target.checked ? [...current, page.id] : current.filter(id => id !== page.id))} />
+              <button type="button" className="document-studio-page-select" onClick={() => selectPage(page.id)}><img src={page.dataUrl} alt="" /><span><strong>{index + 1}. {page.name}</strong><small>{page.width} × {page.height}px{page.batchStatus === 'processing' ? ' · Processing' : page.batchStatus === 'done' ? ' · Processed' : page.batchStatus === 'failed' ? ' · Failed: ' + page.batchError : ''}</small></span></button>
               <div className="document-studio-page-actions"><button type="button" title="Move up" aria-label={'Move ' + page.name + ' up'} disabled={busy || correcting || index === 0} onClick={() => movePage(page.id, -1)}>↑</button><button type="button" title="Move down" aria-label={'Move ' + page.name + ' down'} disabled={busy || correcting || index === pages.length - 1} onClick={() => movePage(page.id, 1)}>↓</button><button type="button" title="Remove page" aria-label={'Remove ' + page.name} disabled={busy || correcting} onClick={() => { setPages(current => current.filter(item => item.id !== page.id)); if (selectedId === page.id) setSelectedId(pages.find(item => item.id !== page.id)?.id ?? null) }}>×</button></div>
             </div>)}
           </aside>
@@ -263,7 +306,7 @@ export function DocumentStudio({ onClose }: { onClose: () => void }) {
           </div>
         </main>}
       </div>
-      <footer className="document-studio-footer">{busy ? <ProgressBar message={status} value={progress} /> : correcting ? <ProgressBar message={status} /> : <span role="status">{status}</span>}<span>Phase 3 · Document enhancement</span></footer>
+      <footer className="document-studio-footer">{busy ? <ProgressBar message={status} value={progress} /> : correcting ? <ProgressBar message={status} /> : <span role="status">{status}</span>}<span>Phase 4 · Batch processing</span></footer>
     </div>
   )
 }
