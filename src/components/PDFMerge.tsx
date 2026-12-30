@@ -394,7 +394,7 @@ export function PDFMerge({ onClose }: { onClose: () => void }) {
       const bridge = getBridge()
       if (!bridge?.saveBookletPdf) throw new Error('PDF save dialog is not available in this app build.')
       const saved = await bridge.saveBookletPdf({
-        bytes: resultBytes, defaultName: 'Merged.pdf', openAfterSave: false,
+        bytes: resultBytes, defaultName: 'Merged.pdf', openAfterSave: true,
       })
       if (!saved.ok) {
         if (saved.canceled) setStatus('Save cancelled. The merged PDF was not written.')
