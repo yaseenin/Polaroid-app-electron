@@ -386,7 +386,11 @@ export function DocumentStudio({ onClose }: { onClose: () => void }) {
     if (activeCorner === null) return
     const bounds = event.currentTarget.getBoundingClientRect()
     const point = { x: Math.max(0, Math.min(1, (event.clientX - bounds.left) / bounds.width)), y: Math.max(0, Math.min(1, (event.clientY - bounds.top) / bounds.height)) }
-    setCorners(current => current.map((corner, index) => index === activeCorner ? point : corner))
+    setCorners(current => {
+      const updated = current.map((corner, index) => index === activeCorner ? point : corner)
+      if (selected) setPages(items => items.map(page => page.id === selected.id ? { ...page, corners: updated } : page))
+      return updated
+    })
   }
 
   const movePage = (id: number, direction: -1 | 1) => {
@@ -435,19 +439,20 @@ export function DocumentStudio({ onClose }: { onClose: () => void }) {
         )}
         {selected && <main className="document-studio-preview">
           <div className="document-studio-preview-title">Page preview <span>{selected.name}</span></div>
-          <div className="document-studio-correction-tools">
-            <button type="button" onClick={() => setCorners(selected.corners ?? [{ x: 0.04, y: 0.04 }, { x: 0.96, y: 0.04 }, { x: 0.96, y: 0.96 }, { x: 0.04, y: 0.96 }])} disabled={correcting || busy}>Reset corners</button>
-            <button type="button" onClick={() => void applyCorrection()} disabled={correcting || busy}>Apply perspective correction</button>
+          <div className="document-studio-correction-tools" aria-label="Document correction actions">
+            <button type="button" onClick={() => void detectEdges()} disabled={correcting || busy}>Detect edges</button>
+            <button type="button" onClick={() => { const reset = selected.corners ?? [{ x: 0.04, y: 0.04 }, { x: 0.96, y: 0.04 }, { x: 0.96, y: 0.96 }, { x: 0.04, y: 0.96 }]; setCorners(reset); setPages(current => current.map(page => page.id === selected.id ? { ...page, corners: reset } : page)) }} disabled={correcting || busy}>Reset corners</button>
+            <button type="button" className="document-studio-primary-action" onClick={() => void applyCorrection()} disabled={correcting || busy}>Apply correction</button>
             <button type="button" onClick={restoreOriginal} disabled={!selected.originalDataUrl || correcting || busy}>Restore original</button>
           </div>
           <div className="document-studio-view-tools" aria-label="Preview zoom controls">
-            <button type="button" onClick={() => setPreviewZoom(value => Math.max(0.5, Math.round((value - 0.25) * 100) / 100))} disabled={previewZoom <= 0.5} aria-label="Zoom out">−</button>
-            <span>{Math.round(previewZoom * 100)}%</span>
-            <button type="button" onClick={() => setPreviewZoom(value => Math.min(3, Math.round((value + 0.25) * 100) / 100))} disabled={previewZoom >= 3} aria-label="Zoom in">＋</button>
+            <button type="button" onClick={() => setPreviewZoom(value => Math.max(0.25, Math.round((value - 0.25) * 100) / 100))} disabled={previewZoom <= 0.25} aria-label="Zoom out">−</button>
+            <span>{Math.round(previewFitScale * previewZoom * 100)}% actual size</span>
+            <button type="button" onClick={() => setPreviewZoom(value => Math.min(4, Math.round((value + 0.25) * 100) / 100))} disabled={previewZoom >= 4} aria-label="Zoom in">＋</button>
             <button type="button" onClick={() => setPreviewZoom(1)}>Fit</button>
           </div>
-          <div className="document-studio-enhancement-tools">
-            <label>Enhancement
+          <div className="document-studio-enhancement-tools" aria-label="Selected page enhancement">
+            <label>Enhance this page
               <select value={enhancement} disabled={correcting || busy} onChange={event => setEnhancement(event.target.value as DocumentEnhancement)}>
                 <option value="deskew">Deskew</option>
                 <option value="shadows">Reduce shadows</option>
@@ -457,8 +462,7 @@ export function DocumentStudio({ onClose }: { onClose: () => void }) {
                 <option value="blackwhite">Black &amp; white</option>
               </select>
             </label>
-            <button type="button" onClick={() => void applyEnhancement(enhancement)} disabled={correcting || busy}>Apply enhancement</button>
-            <span>Applies to the selected page only.</span>
+            <button type="button" onClick={() => void applyEnhancement(enhancement)} disabled={correcting || busy}>Apply to page</button>
           </div>
           <div className="document-studio-export-tools">
             <strong>Batch export</strong>
@@ -514,9 +518,9 @@ export function DocumentStudio({ onClose }: { onClose: () => void }) {
               }}
             >
               <img src={selected.dataUrl} alt={selected.name} draggable={false} />
-              <svg viewBox="0 0 1000 1000" preserveAspectRatio="none" onPointerMove={updateCorner} onPointerUp={() => setActiveCorner(null)} onPointerCancel={() => setActiveCorner(null)}>
-                <polygon points={corners.map(point => (point.x * 1000) + ',' + (point.y * 1000)).join(' ')} />
-                {corners.map((point, index) => <circle key={index} cx={point.x * 1000} cy={point.y * 1000} r="15" onPointerDown={event => { event.preventDefault(); event.stopPropagation(); event.currentTarget.ownerSVGElement?.setPointerCapture(event.pointerId); setActiveCorner(index) }} />)}
+              <svg viewBox={`0 0 ${selected.width} ${selected.height}`} preserveAspectRatio="none" onPointerMove={updateCorner} onPointerUp={() => setActiveCorner(null)} onPointerCancel={() => setActiveCorner(null)}>
+                <polygon points={corners.map(point => (point.x * selected.width) + ',' + (point.y * selected.height)).join(' ')} />
+                {corners.map((point, index) => <circle key={index} cx={point.x * selected.width} cy={point.y * selected.height} r={Math.max(12, Math.min(selected.width, selected.height) * 0.012)} onPointerDown={event => { event.preventDefault(); event.stopPropagation(); event.currentTarget.ownerSVGElement?.setPointerCapture(event.pointerId); setActiveCorner(index) }} />)}
               </svg>
             </div>
           </div>
