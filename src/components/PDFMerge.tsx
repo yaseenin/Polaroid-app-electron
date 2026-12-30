@@ -34,7 +34,9 @@ const formatTime = (value: number) => {
     .map(part => String(part).padStart(2, '0')).join(':')
 }
 const containsAscii = (bytes: Uint8Array, marker: string) => {
+  const firstByte = marker.charCodeAt(0)
   for (let start = 0; start <= bytes.length - marker.length; start += 1) {
+    if (bytes[start] !== firstByte) continue
     let matched = true
     for (let offset = 0; offset < marker.length; offset += 1) {
       if (bytes[start + offset] !== marker.charCodeAt(offset)) { matched = false; break }
