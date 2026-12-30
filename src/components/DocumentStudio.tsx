@@ -304,6 +304,7 @@ export function DocumentStudio({ onClose }: { onClose: () => void }) {
       if (exportMode === 'images' || exportMode === 'both') {
         setStatus('Saving individual document images…')
         const imageResult = await bridge.saveExport({
+          mime: exportFormat === 'png' ? 'image/png' : 'image/jpeg',
           buffers: imageBuffers,
           defaultName: 'Document-pages.' + (exportFormat === 'png' ? 'png' : 'jpg'),
           format: exportFormat,
@@ -324,6 +325,7 @@ export function DocumentStudio({ onClose }: { onClose: () => void }) {
       if (exportMode === 'pdf' || exportMode === 'both') {
         setStatus('Creating combined multi-page PDF…')
         const pdfResult = await bridge.saveExport({
+          mime: 'image/png',
           defaultName: 'Corrected-documents.pdf',
           format: 'pdf',
           dpi: exportDpi,
