@@ -71,7 +71,7 @@ export function DocumentStudio({ onClose }: { onClose: () => void }) {
   const selected = pages.find(page => page.id === selectedId) ?? pages[0] ?? null
 
   const importFiles = async (files: FileList | File[]) => {
-    const supported = Array.from(files).filter(file => /^image\\/(jpeg|png|webp)$/i.test(file.type) || /\\.pdf$/i.test(file.name))
+    const supported = Array.from(files).filter(file => /^image\/(jpeg|png|webp)$/i.test(file.type) || /\.pdf$/i.test(file.name))
     if (!supported.length) {
       setStatus('Choose JPG, PNG, WebP, or PDF files.')
       return
@@ -84,7 +84,7 @@ export function DocumentStudio({ onClose }: { onClose: () => void }) {
       const file = supported[index]
       setStatus('Importing ' + file.name + ' (' + (index + 1) + ' of ' + supported.length + ')')
       try {
-        const loaded = /\\.pdf$/i.test(file.name) ? await readPdf(file) : [await readImage(file)]
+        const loaded = /\.pdf$/i.test(file.name) ? await readPdf(file) : [await readImage(file)]
         const identified = loaded.map(page => ({ ...page, id: nextId.current++ }))
         setPages(current => [...current, ...identified])
         if (identified.length) setSelectedId(current => current ?? identified[0].id)
