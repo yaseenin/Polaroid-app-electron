@@ -11,6 +11,14 @@ import { getBridge } from '../lib/bridge'
 const enhancementModes: DocumentEnhancement[] = ['deskew', 'shadows', 'contrast', 'denoise', 'grayscale', 'blackwhite']
 const enhancementLabels: Record<DocumentEnhancement, string> = { deskew: 'Deskew', shadows: 'Reduce shadows', contrast: 'Improve contrast', denoise: 'Remove noise', grayscale: 'Grayscale', blackwhite: 'Black & white' }
 const defaultEnhancements: Record<DocumentEnhancement, boolean> = { deskew: true, shadows: false, contrast: false, denoise: false, grayscale: false, blackwhite: false }
+const enhancementPresets: Record<string, DocumentEnhancement[]> = {
+  'crisp-color': ['deskew', 'shadows', 'contrast'],
+  'soft-copy': ['deskew', 'shadows', 'denoise'],
+  'vivid-id': ['deskew', 'contrast'],
+  'lighten-faded': ['shadows', 'contrast'],
+  grayscale: ['deskew', 'grayscale'],
+  'high-contrast': ['deskew', 'blackwhite'],
+}
 type DocumentPage = {
   id: number
   name: string
@@ -92,6 +100,7 @@ export function DocumentStudio({ onClose }: { onClose: () => void }) {
   const [activeCorner, setActiveCorner] = useState<number | null>(null)
   const [previewZoom, setPreviewZoom] = useState(1)
   const [detectionSensitivity, setDetectionSensitivity] = useState(50)
+  const [enhancementPreset, setEnhancementPreset] = useState('manual')
   const [previewFitScale, setPreviewFitScale] = useState(1)
   const [correcting, setCorrecting] = useState(false)
   const [enhancements, setEnhancements] = useState<Record<DocumentEnhancement, boolean>>(() => {
@@ -100,6 +109,12 @@ export function DocumentStudio({ onClose }: { onClose: () => void }) {
   })
   const pageHistory = useRef(new Map<number, { undo: DocumentPage[]; redo: DocumentPage[] }>())
   const activeEnhancements = enhancementModes.filter(mode => enhancements[mode])
+  const selectEnhancementPreset = (preset: string) => {
+    setEnhancementPreset(preset)
+    if (preset === 'manual') return
+    const enabled = enhancementPresets[preset] ?? []
+    setEnhancements(Object.fromEntries(enhancementModes.map(mode => [mode, enabled.includes(mode)])) as Record<DocumentEnhancement, boolean>)
+  }
   const [batchSelectedIds, setBatchSelectedIds] = useState<number[]>([])
   const [exportFormat, setExportFormat] = useState<'png' | 'jpeg'>('png')
   const [exportDpi, setExportDpi] = useState(300)
@@ -567,7 +582,18 @@ export function DocumentStudio({ onClose }: { onClose: () => void }) {
         <button type="button" onClick={() => setBatchSelectedIds(batchSelectedIds.length === pages.length ? [] : pages.map(page => page.id))} disabled={busy || correcting || pages.length === 0}>{batchSelectedIds.length === pages.length ? 'Deselect all' : 'Select all'}</button>
         <div className="document-studio-enhancement-switches" aria-label="Enhancement settings">
           <strong>Enhancements</strong>
-          {enhancementModes.map(mode => <label key={mode} className="document-studio-switch"><input type="checkbox" role="switch" checked={enhancements[mode]} disabled={correcting || busy} onChange={event => setEnhancements(current => ({ ...current, [mode]: event.target.checked }))} /><span>{enhancementLabels[mode]}</span></label>)}
+          <label className="document-studio-preset">Preset
+            <select value={enhancementPreset} disabled={correcting || busy} onChange={event => selectEnhancementPreset(event.target.value)}>
+              <option value="manual">Manual</option>
+              <option value="crisp-color">Crisp colour document</option>
+              <option value="soft-copy">Soft photocopy</option>
+              <option value="vivid-id">Vivid ID / card</option>
+              <option value="lighten-faded">Lighten faded page</option>
+              <option value="grayscale">Grayscale document</option>
+              <option value="high-contrast">High-contrast B&amp;W</option>
+            </select>
+          </label>
+          {enhancementModes.map(mode => <label key={mode} className="document-studio-switch"><input type="checkbox" role="switch" checked={enhancements[mode]} disabled={correcting || busy} onChange={event => { setEnhancementPreset('manual'); setEnhancements(current => ({ ...current, [mode]: event.target.checked })) }} /><span>{enhancementLabels[mode]}</span></label>)}
         </div>
         <button type="button" onClick={() => void processBatch(activeEnhancements, batchSelectedIds)} disabled={busy || correcting || activeEnhancements.length === 0 || batchSelectedIds.length === 0}>Process selected ({batchSelectedIds.length})</button>
         <button type="button" onClick={() => void processBatch(activeEnhancements, pages.map(page => page.id))} disabled={busy || correcting || activeEnhancements.length === 0 || pages.length === 0}>Process all pages</button>
