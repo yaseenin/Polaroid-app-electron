@@ -15,6 +15,8 @@ type DocumentPage = {
   dataUrl: string
   width: number
   height: number
+  paperWidthMm?: number
+  paperHeightMm?: number
   originalDataUrl?: string
   corners?: DocumentCorner[]
   batchStatus?: 'processing' | 'done' | 'failed'
@@ -41,6 +43,7 @@ async function readPdf(file: File): Promise<DocumentPage[]> {
   try {
     for (let number = 1; number <= pdfDocument.numPages; number += 1) {
       const page = await pdfDocument.getPage(number)
+      const pageSize = page.getViewport({ scale: 1 })
       const viewport = page.getViewport({ scale: 2 })
       const canvas = window.document.createElement('canvas')
       canvas.width = Math.max(1, Math.round(viewport.width))
@@ -55,6 +58,8 @@ async function readPdf(file: File): Promise<DocumentPage[]> {
         dataUrl: canvas.toDataURL('image/png'),
         width: canvas.width,
         height: canvas.height,
+        paperWidthMm: pageSize.width / 96 * 25.4,
+        paperHeightMm: pageSize.height / 96 * 25.4,
       })
       canvas.width = 0
       canvas.height = 0
@@ -250,7 +255,10 @@ export function DocumentStudio({ onClose }: { onClose: () => void }) {
         await image.decode()
         let width = image.naturalWidth
         let height = image.naturalHeight
-        if (exportPaper !== 'original') {
+        if (exportPaper === 'original' && page.paperWidthMm && page.paperHeightMm) {
+          width = Math.max(1, Math.round(page.paperWidthMm / 25.4 * exportDpi))
+          height = Math.max(1, Math.round(page.paperHeightMm / 25.4 * exportDpi))
+        } else if (exportPaper !== 'original') {
           const [paperW, paperH] = exportPaper === 'custom'
             ? [customW, customH]
             : paperDimensions[exportPaper]
