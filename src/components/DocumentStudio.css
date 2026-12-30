@@ -853,3 +853,7 @@
 .document-studio-sensitivity { display:inline-flex; align-items:center; gap:7px; color:#aeb9be; font-size:11px; white-space:nowrap; }
 .document-studio-sensitivity input { width:92px; accent-color:#72b4d9; }
 .document-studio-sensitivity span { min-width:22px; color:#e6edef; font-variant-numeric:tabular-nums; }
+
+
+.document-studio-preset { display:inline-flex; align-items:center; gap:7px; color:#aeb9be; font-size:11px; white-space:nowrap; }
+.document-studio-preset select { min-height:32px; min-width:150px; border:1px solid rgba(226,233,237,.15); border-radius:8px; padding:6px 9px; color:#e8edef; background:#191d1f; font-size:11px; }
