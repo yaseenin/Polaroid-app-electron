@@ -503,7 +503,7 @@ export function DocumentStudio({ onClose }: { onClose: () => void }) {
             <button type="button" onClick={() => undoRedoPage('undo')} disabled={busy || correcting || !(pageHistory.current.get(selected.id)?.undo.length)} title="Undo (Ctrl+Z)">Undo</button>
             <button type="button" onClick={() => undoRedoPage('redo')} disabled={busy || correcting || !(pageHistory.current.get(selected.id)?.redo.length)} title="Redo (Ctrl+Y or Ctrl+Shift+Z)">Redo</button>
             <button type="button" onClick={() => void detectEdges()} disabled={correcting || busy}>Detect edges</button>
-            <button type="button" onClick={() => { const reset = selected.detectedCorners ?? [{ x: 0.04, y: 0.04 }, { x: 0.96, y: 0.04 }, { x: 0.96, y: 0.96 }, { x: 0.04, y: 0.96 }]; setCorners(reset); setPages(current => current.map(page => page.id === selected.id ? { ...page, corners: reset, cropApplied: false } : page)) }} disabled={correcting || busy}>Reset corners</button>
+            <button type="button" onClick={() => { const reset = selected.detectedCorners ?? [{ x: 0.04, y: 0.04 }, { x: 0.96, y: 0.04 }, { x: 0.96, y: 0.96 }, { x: 0.04, y: 0.96 }]; rememberPage(selected); setCorners(reset); setPages(current => current.map(page => page.id === selected.id ? { ...page, corners: reset, cropApplied: false } : page)) }} disabled={correcting || busy}>Reset corners</button>
             <button type="button" className="document-studio-primary-action" onClick={() => void applyCorrection()} disabled={correcting || busy}>Apply correction</button>
             <button type="button" onClick={restoreOriginal} disabled={!selected.originalDataUrl || correcting || busy}>Restore original</button>
           </div>
@@ -582,7 +582,7 @@ export function DocumentStudio({ onClose }: { onClose: () => void }) {
               <svg viewBox={`0 0 ${selected.width} ${selected.height}`} preserveAspectRatio="none" onPointerMove={updateCorner} onPointerUp={() => setActiveCorner(null)} onPointerCancel={() => setActiveCorner(null)}>
                 {!selected.cropApplied && <>
                 <polygon points={corners.map(point => (point.x * selected.width) + ',' + (point.y * selected.height)).join(' ')} />
-                {corners.map((point, index) => <circle key={index} cx={point.x * selected.width} cy={point.y * selected.height} r={Math.max(12, Math.min(selected.width, selected.height) * 0.012)} onPointerDown={event => { event.preventDefault(); event.stopPropagation(); event.currentTarget.ownerSVGElement?.setPointerCapture(event.pointerId); setActiveCorner(index) }} />)}
+                {corners.map((point, index) => <circle key={index} cx={point.x * selected.width} cy={point.y * selected.height} r={Math.max(12, Math.min(selected.width, selected.height) * 0.012)} onPointerDown={event => { event.preventDefault(); event.stopPropagation(); rememberPage(selected); event.currentTarget.ownerSVGElement?.setPointerCapture(event.pointerId); setActiveCorner(index) }} />)}
               </>}
               </svg>
             </div>
