@@ -8,6 +8,9 @@ import { getBridge } from '../lib/bridge'
 ;(pdfjsLib as unknown as { GlobalWorkerOptions: { workerSrc: string } }).GlobalWorkerOptions.workerSrc =
   new URL('pdfjs-dist/legacy/build/pdf.worker.min.mjs', import.meta.url).toString()
 
+const enhancementModes: DocumentEnhancement[] = ['deskew', 'shadows', 'contrast', 'denoise', 'grayscale', 'blackwhite']
+const enhancementLabels: Record<DocumentEnhancement, string> = { deskew: 'Deskew', shadows: 'Reduce shadows', contrast: 'Improve contrast', denoise: 'Remove noise', grayscale: 'Grayscale', blackwhite: 'Black & white' }
+const defaultEnhancements: Record<DocumentEnhancement, boolean> = { deskew: true, shadows: false, contrast: false, denoise: false, grayscale: false, blackwhite: false }
 type DocumentPage = {
   id: number
   name: string
@@ -22,6 +25,7 @@ type DocumentPage = {
   detectedCorners?: DocumentCorner[]
   batchStatus?: 'processing' | 'done' | 'failed'
   batchError?: string
+  cropApplied?: boolean
 }
 
 async function readImage(file: File): Promise<DocumentPage> {
@@ -86,7 +90,13 @@ export function DocumentStudio({ onClose }: { onClose: () => void }) {
   const [previewZoom, setPreviewZoom] = useState(1)
   const [previewFitScale, setPreviewFitScale] = useState(1)
   const [correcting, setCorrecting] = useState(false)
-  const [enhancement, setEnhancement] = useState<DocumentEnhancement>('deskew')
+  const [enhancements, setEnhancements] = useState<Record<DocumentEnhancement, boolean>>(() => {
+    try { const saved = window.localStorage.getItem('polaroid-document-enhancements'); return saved ? { ...defaultEnhancements, ...JSON.parse(saved) } : defaultEnhancements }
+    catch { return defaultEnhancements }
+  })
+  const pageHistory = useRef(new Map<number, { undo: DocumentPage[]; redo: DocumentPage[] }>())
+  const [historyVersion, setHistoryVersion] = useState(0)
+  const activeEnhancements = enhancementModes.filter(mode => enhancements[mode])
   const [batchSelectedIds, setBatchSelectedIds] = useState<number[]>([])
   const [exportFormat, setExportFormat] = useState<'png' | 'jpeg'>('png')
   const [exportDpi, setExportDpi] = useState(300)
@@ -96,6 +106,8 @@ export function DocumentStudio({ onClose }: { onClose: () => void }) {
   const [exportColor, setExportColor] = useState<'color' | 'grayscale' | 'blackwhite'>('color')
   const [exportMode, setExportMode] = useState<'images' | 'pdf' | 'both'>('both')
   const selected = pages.find(page => page.id === selectedId) ?? pages[0] ?? null
+
+  useEffect(() => { try { window.localStorage.setItem('polaroid-document-enhancements', JSON.stringify(enhancements)) } catch { /* Keep settings for this session. */ } }, [enhancements])
 
   useEffect(() => {
     const viewport = previewViewportRef.current
@@ -165,6 +177,30 @@ export function DocumentStudio({ onClose }: { onClose: () => void }) {
     setActiveCorner(null)
   }
 
+  const rememberPage = (page: DocumentPage) => {
+    const history = pageHistory.current.get(page.id) ?? { undo: [], redo: [] }
+    history.undo.push({ ...page })
+    if (history.undo.length > 30) history.undo.shift()
+    history.redo = []
+    pageHistory.current.set(page.id, history)
+    setHistoryVersion(value => value + 1)
+  }
+
+  const undoRedoPage = (direction: 'undo' | 'redo') => {
+    if (!selected || busy || correcting) return
+    const history = pageHistory.current.get(selected.id)
+    if (!history) return
+    const source = direction === 'undo' ? history.undo : history.redo
+    const destination = direction === 'undo' ? history.redo : history.undo
+    const previous = source.pop()
+    if (!previous) return
+    destination.push({ ...selected })
+    setPages(current => current.map(page => page.id === selected.id ? { ...previous } : page))
+    setCorners(previous.corners ?? [{ x: 0.04, y: 0.04 }, { x: 0.96, y: 0.04 }, { x: 0.96, y: 0.96 }, { x: 0.04, y: 0.96 }])
+    setStatus(direction === 'undo' ? 'Last document edit undone.' : 'Document edit redone.')
+    setHistoryVersion(value => value + 1)
+  }
+
   const detectEdges = async () => {
     if (!selected || busy || correcting) return
     setCorrecting(true)
@@ -172,7 +208,7 @@ export function DocumentStudio({ onClose }: { onClose: () => void }) {
     try {
       const detected = await detectDocumentCorners(selected.dataUrl)
       setCorners(detected)
-      setPages(current => current.map(page => page.id === selected.id ? { ...page, corners: detected, detectedCorners: detected } : page))
+      setPages(current => current.map(page => page.id === selected.id ? { ...page, corners: detected, detectedCorners: detected, cropApplied: false } : page))
       setStatus('Four document edges detected. Adjust any blue corner if needed, then apply correction.')
     } catch (error) {
       setStatus(error instanceof Error ? error.message : 'Automatic edge detection failed.')
@@ -187,8 +223,9 @@ export function DocumentStudio({ onClose }: { onClose: () => void }) {
     setStatus('Correcting perspective…')
     try {
       const corrected = await correctDocumentPerspective(selected.dataUrl, corners)
+      rememberPage(selected)
       const resetCorners = [{ x: 0.02, y: 0.02 }, { x: 0.98, y: 0.02 }, { x: 0.98, y: 0.98 }, { x: 0.02, y: 0.98 }]
-      setPages(current => current.map(page => page.id === selected.id ? { ...page, originalDataUrl: page.originalDataUrl ?? page.dataUrl, dataUrl: corrected.dataUrl, width: corrected.width, height: corrected.height, corners: resetCorners, detectedCorners: resetCorners, name: page.name.replace(/ · corrected$/, '') + ' · corrected' } : page))
+      setPages(current => current.map(page => page.id === selected.id ? { ...page, originalDataUrl: page.originalDataUrl ?? page.dataUrl, dataUrl: corrected.dataUrl, width: corrected.width, height: corrected.height, corners: resetCorners, detectedCorners: resetCorners, cropApplied: true, name: page.name.replace(/ · corrected$/, '') + ' · corrected' } : page))
       setCorners(resetCorners)
       setStatus('Perspective correction applied. Original page is retained and can be restored.')
     } catch (error) {
@@ -198,15 +235,16 @@ export function DocumentStudio({ onClose }: { onClose: () => void }) {
     }
   }
 
-  const applyEnhancement = async (mode: DocumentEnhancement) => {
-    if (!selected || busy || correcting) return
+  const applyEnhancement = async (modes: DocumentEnhancement[]) => {
+    if (!selected || busy || correcting || modes.length === 0) return
     setCorrecting(true)
-    const labels: Record<DocumentEnhancement, string> = { deskew: 'Deskewing page…', shadows: 'Reducing shadows…', contrast: 'Enhancing contrast…', denoise: 'Removing image noise…', grayscale: 'Converting to grayscale…', blackwhite: 'Converting to black and white…' }
-    setStatus(labels[mode])
+    setStatus('Applying ' + modes.map(mode => enhancementLabels[mode]).join(' + ') + '…')
     try {
-      const processed = await enhanceDocumentImage(selected.dataUrl, mode)
+      let processed = { dataUrl: selected.dataUrl, width: selected.width, height: selected.height }
+      for (const mode of modes) processed = await enhanceDocumentImage(processed.dataUrl, mode)
+      rememberPage(selected)
       setPages(current => current.map(page => page.id === selected.id ? { ...page, originalDataUrl: page.originalDataUrl ?? page.dataUrl, dataUrl: processed.dataUrl, width: processed.width, height: processed.height } : page))
-      setStatus(labels[mode].replace('…', ' complete. Original page is retained and can be restored.'))
+      setStatus('Enhancements applied. Original page is retained and can be restored.')
     } catch (error) {
       setStatus(error instanceof Error ? error.message : 'Document enhancement failed.')
     } finally {
@@ -214,8 +252,8 @@ export function DocumentStudio({ onClose }: { onClose: () => void }) {
     }
   }
 
-  const processBatch = async (mode: DocumentEnhancement, targetIds: number[]) => {
-    if (busy || correcting || targetIds.length === 0) return
+  const processBatch = async (modes: DocumentEnhancement[], targetIds: number[]) => {
+    if (busy || correcting || modes.length === 0 || targetIds.length === 0) return
     const targets = pages.filter(page => targetIds.includes(page.id))
     if (!targets.length) return
     setBusy(true)
@@ -224,10 +262,12 @@ export function DocumentStudio({ onClose }: { onClose: () => void }) {
     let failed = 0
     for (let index = 0; index < targets.length; index += 1) {
       const page = targets[index]
+      rememberPage(page)
       setPages(current => current.map(item => item.id === page.id ? { ...item, batchStatus: 'processing', batchError: undefined } : item))
       setStatus('Processing ' + page.name + ' (' + (index + 1) + ' of ' + targets.length + ')')
       try {
-        const processed = await enhanceDocumentImage(page.dataUrl, mode)
+        let processed = { dataUrl: page.dataUrl, width: page.width, height: page.height }
+        for (const mode of modes) processed = await enhanceDocumentImage(processed.dataUrl, mode)
         setPages(current => current.map(item => item.id === page.id ? {
           ...item,
           originalDataUrl: item.originalDataUrl ?? item.dataUrl,
@@ -383,7 +423,8 @@ export function DocumentStudio({ onClose }: { onClose: () => void }) {
     original.src = selected.originalDataUrl
     void original.decode().then(() => {
       const resetCorners = [{ x: 0.04, y: 0.04 }, { x: 0.96, y: 0.04 }, { x: 0.96, y: 0.96 }, { x: 0.04, y: 0.96 }]
-      setPages(current => current.map(page => page.id === selected.id ? { ...page, dataUrl: selected.originalDataUrl!, width: original.naturalWidth, height: original.naturalHeight, originalDataUrl: undefined, corners: resetCorners, detectedCorners: resetCorners, name: page.name.replace(/ · corrected$/, '') } : page))
+      rememberPage(selected)
+      setPages(current => current.map(page => page.id === selected.id ? { ...page, cropApplied: false, dataUrl: selected.originalDataUrl!, width: original.naturalWidth, height: original.naturalHeight, originalDataUrl: undefined, corners: resetCorners, detectedCorners: resetCorners, name: page.name.replace(/ · corrected$/, '') } : page))
       setCorners(resetCorners)
       setStatus('Original page restored.')
     }).catch(() => setStatus('Unable to restore the original page.'))
@@ -409,6 +450,18 @@ export function DocumentStudio({ onClose }: { onClose: () => void }) {
     })
   }
 
+  useEffect(() => {
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (!(event.ctrlKey || event.metaKey) || event.altKey) return
+      const target = event.target as HTMLElement | null
+      if (target && (target.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(target.tagName))) return
+      if (event.key.toLowerCase() === 'z') { event.preventDefault(); undoRedoPage(event.shiftKey ? 'redo' : 'undo') }
+      else if (event.key.toLowerCase() === 'y') { event.preventDefault(); undoRedoPage('redo') }
+    }
+    window.addEventListener('keydown', onKeyDown)
+    return () => window.removeEventListener('keydown', onKeyDown)
+  }, [selected, busy, correcting])
+
   const handleDrop = (event: DragEvent<HTMLDivElement>) => {
     event.preventDefault()
     setDragging(false)
@@ -425,19 +478,13 @@ export function DocumentStudio({ onClose }: { onClose: () => void }) {
         <button type="button" onClick={() => inputRef.current?.click()} disabled={busy || correcting}>＋ Import files</button>
         <button type="button" onClick={() => { setPages([]); setSelectedId(null); setBatchSelectedIds([]); setStatus('Queue cleared. Import photos or scanned PDFs to begin.') }} disabled={busy || correcting || pages.length === 0}>Clear queue</button>
         <button type="button" onClick={() => setBatchSelectedIds(batchSelectedIds.length === pages.length ? [] : pages.map(page => page.id))} disabled={busy || correcting || pages.length === 0}>{batchSelectedIds.length === pages.length ? 'Deselect all' : 'Select all'}</button>
-        <label className="document-studio-batch-mode">Enhancement mode
-          <select value={enhancement} disabled={correcting || busy} onChange={event => setEnhancement(event.target.value as DocumentEnhancement)}>
-            <option value="deskew">Deskew</option>
-            <option value="shadows">Reduce shadows</option>
-            <option value="contrast">Improve contrast</option>
-            <option value="denoise">Remove noise</option>
-            <option value="grayscale">Grayscale</option>
-            <option value="blackwhite">Black &amp; white</option>
-          </select>
-        </label>
-        <button type="button" onClick={() => void processBatch(enhancement, batchSelectedIds)} disabled={busy || correcting || batchSelectedIds.length === 0}>Process selected ({batchSelectedIds.length})</button>
-        <button type="button" onClick={() => void processBatch(enhancement, pages.map(page => page.id))} disabled={busy || correcting || pages.length === 0}>Process all pages</button>
-        <button type="button" onClick={() => void processBatch(enhancement, pages.filter(page => page.batchStatus === 'failed').map(page => page.id))} disabled={busy || correcting || !pages.some(page => page.batchStatus === 'failed')}>Retry failed</button>
+        <div className="document-studio-enhancement-switches" aria-label="Enhancement settings">
+          <strong>Enhancements</strong>
+          {enhancementModes.map(mode => <label key={mode} className="document-studio-switch"><input type="checkbox" role="switch" checked={enhancements[mode]} disabled={correcting || busy} onChange={event => setEnhancements(current => ({ ...current, [mode]: event.target.checked }))} /><span>{enhancementLabels[mode]}</span></label>)}
+        </div>
+        <button type="button" onClick={() => void processBatch(activeEnhancements, batchSelectedIds)} disabled={busy || correcting || activeEnhancements.length === 0 || batchSelectedIds.length === 0}>Process selected ({batchSelectedIds.length})</button>
+        <button type="button" onClick={() => void processBatch(activeEnhancements, pages.map(page => page.id))} disabled={busy || correcting || activeEnhancements.length === 0 || pages.length === 0}>Process all pages</button>
+        <button type="button" onClick={() => void processBatch(activeEnhancements, pages.filter(page => page.batchStatus === 'failed').map(page => page.id))} disabled={busy || correcting || activeEnhancements.length === 0 || !pages.some(page => page.batchStatus === 'failed')}>Retry failed</button>
         <span>{pages.length} page{pages.length === 1 ? '' : 's'} in queue</span>
         <input ref={inputRef} type="file" accept="image/jpeg,image/png,image/webp,application/pdf,.pdf" multiple hidden onChange={event => { if (event.target.files?.length) void importFiles(event.target.files); event.target.value = '' }} />
       </div>
@@ -456,8 +503,10 @@ export function DocumentStudio({ onClose }: { onClose: () => void }) {
           <div className="document-studio-preview-title">Page preview <span>{selected.name}</span></div>
           <div className="document-studio-edit-toolbar">
           <div className="document-studio-correction-tools" aria-label="Document correction actions">
+            <button type="button" onClick={() => undoRedoPage('undo')} disabled={busy || correcting || !(pageHistory.current.get(selected.id)?.undo.length)} title="Undo (Ctrl+Z)">Undo</button>
+            <button type="button" onClick={() => undoRedoPage('redo')} disabled={busy || correcting || !(pageHistory.current.get(selected.id)?.redo.length)} title="Redo (Ctrl+Y or Ctrl+Shift+Z)">Redo</button>
             <button type="button" onClick={() => void detectEdges()} disabled={correcting || busy}>Detect edges</button>
-            <button type="button" onClick={() => { const reset = selected.detectedCorners ?? [{ x: 0.04, y: 0.04 }, { x: 0.96, y: 0.04 }, { x: 0.96, y: 0.96 }, { x: 0.04, y: 0.96 }]; setCorners(reset); setPages(current => current.map(page => page.id === selected.id ? { ...page, corners: reset } : page)) }} disabled={correcting || busy}>Reset corners</button>
+            <button type="button" onClick={() => { const reset = selected.detectedCorners ?? [{ x: 0.04, y: 0.04 }, { x: 0.96, y: 0.04 }, { x: 0.96, y: 0.96 }, { x: 0.04, y: 0.96 }]; setCorners(reset); setPages(current => current.map(page => page.id === selected.id ? { ...page, corners: reset, cropApplied: false } : page)) }} disabled={correcting || busy}>Reset corners</button>
             <button type="button" className="document-studio-primary-action" onClick={() => void applyCorrection()} disabled={correcting || busy}>Apply correction</button>
             <button type="button" onClick={restoreOriginal} disabled={!selected.originalDataUrl || correcting || busy}>Restore original</button>
           </div>
@@ -469,8 +518,8 @@ export function DocumentStudio({ onClose }: { onClose: () => void }) {
           </div>
           </div>
           <div className="document-studio-enhancement-tools" aria-label="Selected page enhancement">
-            <span>Apply the selected enhancement to this page:</span>
-            <button type="button" onClick={() => void applyEnhancement(enhancement)} disabled={correcting || busy}>Apply to page</button>
+            <span>{activeEnhancements.length ? 'Apply enabled enhancements to this page:' : 'Turn on at least one enhancement in the toolbar.'}</span>
+            <button type="button" onClick={() => void applyEnhancement(activeEnhancements)} disabled={correcting || busy || activeEnhancements.length === 0}>Apply to page</button>
           </div>
           <div className="document-studio-export-tools">
             <details className="document-studio-export-settings">
@@ -534,8 +583,10 @@ export function DocumentStudio({ onClose }: { onClose: () => void }) {
             >
               <img src={selected.dataUrl} alt={selected.name} draggable={false} />
               <svg viewBox={`0 0 ${selected.width} ${selected.height}`} preserveAspectRatio="none" onPointerMove={updateCorner} onPointerUp={() => setActiveCorner(null)} onPointerCancel={() => setActiveCorner(null)}>
+                {!selected.cropApplied && <>
                 <polygon points={corners.map(point => (point.x * selected.width) + ',' + (point.y * selected.height)).join(' ')} />
                 {corners.map((point, index) => <circle key={index} cx={point.x * selected.width} cy={point.y * selected.height} r={Math.max(12, Math.min(selected.width, selected.height) * 0.012)} onPointerDown={event => { event.preventDefault(); event.stopPropagation(); event.currentTarget.ownerSVGElement?.setPointerCapture(event.pointerId); setActiveCorner(index) }} />)}
+              </>}
               </svg>
             </div>
           </div>
