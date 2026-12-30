@@ -56,7 +56,7 @@ async function openPdf(file: File, password: string) {
   const loading = pdfjsLib.getDocument({ data: bytes.slice(), password: password || undefined, useSystemFonts: true })
   return { bytes, document: await loading.promise }
 }
-async function renderPage(document: Awaited<ReturnType<typeof openPdf>>['document'], pageNumber: number, scale: number, rotation = 0) {
+async function renderPage(document: Awaited<ReturnType<typeof openPdf>>['document'], pageNumber: number, scale: number, rotation = 0, jpegQuality = 0.96) {
   const page = await document.getPage(pageNumber)
   const viewport = page.getViewport({ scale, rotation })
   const canvas = window.document.createElement('canvas')
@@ -65,8 +65,9 @@ async function renderPage(document: Awaited<ReturnType<typeof openPdf>>['documen
   const context = canvas.getContext('2d')
   if (!context) throw new Error('Unable to create PDF preview canvas.')
   await page.render({ canvasContext: context, viewport }).promise
-  const image = canvas.toDataURL('image/jpeg', 0.96)
-  const result = { image, width: page.getViewport({ scale: 1 }).width, height: page.getViewport({ scale: 1 }).height }
+  const image = canvas.toDataURL('image/jpeg', jpegQuality)
+  const pageSize = page.getViewport({ scale: 1, rotation })
+  const result = { image, width: pageSize.width, height: pageSize.height }
   canvas.width = 0
   canvas.height = 0
   return result
@@ -101,7 +102,6 @@ export function PDFMerge({ onClose }: { onClose: () => void }) {
   const [previewPages, setPreviewPages] = useState<PreviewPage[]>([])
   const [previewBusy, setPreviewBusy] = useState(false)
   const [busy, setBusy] = useState(false)
-  const [cancelRequested, setCancelRequested] = useState(false)
   const cancelRef = useRef(false)
   const [progress, setProgress] = useState(0)
   const [status, setStatus] = useState('Add PDF files or a folder to begin.')
@@ -286,7 +286,7 @@ export function PDFMerge({ onClose }: { onClose: () => void }) {
 
   const combine = async () => {
     if (!queue.length || busy) return
-    setBusy(true); setCancelRequested(false); cancelRef.current = false; setProgress(0); setElapsed(0)
+    setBusy(true); cancelRef.current = false; setProgress(0); setElapsed(0)
     const started = Date.now()
     const errors: string[] = []
     let processed = 0
@@ -307,7 +307,7 @@ export function PDFMerge({ onClose }: { onClose: () => void }) {
             if (cancelRef.current) { await document.destroy(); throw new Error('Cancelled by user.') }
             if (item.removedPages.includes(pageIndex)) continue
             const pageRotation = ((item.rotations[pageIndex] || 0) + rotation) % 360
-            const rendered = await renderPage(document, pageIndex + 1, dpi / 72, pageRotation)
+            const rendered = await renderPage(document, pageIndex + 1, dpi / 72, pageRotation, quality / 100)
             lastWidth = rendered.width; lastHeight = rendered.height
             const raw = atob(rendered.image.split(',')[1])
             const jpg = new Uint8Array(raw.length)
@@ -321,7 +321,7 @@ export function PDFMerge({ onClose }: { onClose: () => void }) {
             setElapsed(elapsedSeconds)
             setStatus(`Rasterizing ${item.file.name} · page ${pageIndex + 1}/${item.pageCount} · ETA ${formatTime((total - processed) / Math.max(processed / Math.max(elapsedSeconds, 0.001), 0.001))}`)
           }
-          if (addBlank && (item.pageCount - item.removedPages.length) % 2 === 1) output.addPage([lastWidth, lastHeight])
+          if (addBlank && (item.pageCount - item.removedPages.length) % 2 === 1) { output.addPage([lastWidth, lastHeight]); processed += 1 }
           await document.destroy()
         } else {
           const source = await PDFDocument.load(bytes)
@@ -336,7 +336,7 @@ export function PDFMerge({ onClose }: { onClose: () => void }) {
           })
           if (addBlank && copied.length % 2 === 1) {
             const last = copied[copied.length - 1]
-            output.addPage([last.getWidth(), last.getHeight()])
+            output.addPage([last.getWidth(), last.getHeight()]); processed += 1
           }
           setProgress(total ? Math.round(processed / total * 100) : 100)
           setElapsed((Date.now() - started) / 1000)
@@ -374,7 +374,7 @@ export function PDFMerge({ onClose }: { onClose: () => void }) {
       setStatus(message.includes('Cancelled') ? 'Merge cancelled.' : `Merge failed: ${message}`)
       log(`Merge failed: ${message}`)
     } finally {
-      setBusy(false); setCancelRequested(false); cancelRef.current = false; setProgress(0)
+      setBusy(false); cancelRef.current = false; setProgress(0)
     }
   }
 
@@ -419,6 +419,22 @@ export function PDFMerge({ onClose }: { onClose: () => void }) {
             <button disabled={!queue.length || busy} onClick={() => { setQueue([]); setSelectedId(null); setStatus('Queue cleared.') }}>Clear Queue</button>
             <label><input type="checkbox" checked={recursive} onChange={event => setRecursive(event.target.checked)} /> Scan subfolders</label>
           </div>
+          <div className="pdf-merge-password-actions">
+            <button disabled={!selected || busy} onClick={async () => {
+              if (!selected) return
+              const entered = window.prompt('Password for ' + selected.file.name + ':', selected.password)
+              if (entered === null) return
+              try { const valid = await getPassword(selected.file, entered); setQueue(current => current.map(item => item.id === selected.id ? { ...item, password: valid } : item)); setStatus('Password updated for ' + selected.file.name) }
+              catch (error) { setStatus(error instanceof Error ? error.message : String(error)) }
+            }}>Edit Password</button>
+            <button disabled={!selected || busy} onClick={() => { if (selected) { setQueue(current => current.map(item => item.id === selected.id ? { ...item, password: '' } : item)); setStatus('Stored password cleared for ' + selected.file.name) } }}>Remove Password</button>
+            <button disabled={!queue.length || busy} onClick={() => {
+              const entered = window.prompt('Apply this password to all queued PDFs:')
+              if (entered === null) return
+              setQueue(current => current.map(item => ({ ...item, password: entered })))
+              setStatus('Password applied to all queued PDFs.')
+            }}>Set Password for All</button>
+          </div>
         </aside>
         <main className="pdf-merge-preview">
           <div className="pdf-merge-panel-title"><strong>{selected ? selected.file.name : 'Page Preview'}</strong><span>{selected ? `${selected.pageCount} pages · ${selected.removedPages.length} marked for deletion` : 'Select a PDF to preview pages'}</span></div>
@@ -454,7 +470,7 @@ export function PDFMerge({ onClose }: { onClose: () => void }) {
       {showLog ? <div className="pdf-merge-log">{logs.map((line, index) => <div key={index}>{line}</div>)}</div> : null}
       <footer className="pdf-merge-footer">
         <div className="pdf-merge-progress"><div><span>{status}</span><span>{elapsed ? formatTime(elapsed) : ''}</span></div><div className="pdf-merge-progress-track"><i style={{ width: `${progress}%` }} /></div>{lastOutput ? <small>{lastOutput}</small> : null}</div>
-        <button className="pdf-merge-cancel" disabled={!busy} onClick={() => { cancelRef.current = true; setCancelRequested(true) }}>Cancel</button>
+        <button className="pdf-merge-cancel" disabled={!busy} onClick={() => { cancelRef.current = true }}>Cancel</button>
         <button className="pdf-merge-combine" disabled={!queue.length || busy} onClick={() => void combine()}>{busy ? 'Combining…' : 'Combine PDFs'}</button>
       </footer>
     </section>
