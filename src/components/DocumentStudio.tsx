@@ -9,14 +9,15 @@ import { PDFMerge } from './PDFMerge'
 ;(pdfjsLib as unknown as { GlobalWorkerOptions: { workerSrc: string } }).GlobalWorkerOptions.workerSrc =
   new URL('pdfjs-dist/legacy/build/pdf.worker.min.mjs', import.meta.url).toString()
 
-const enhancementModes: DocumentEnhancement[] = ['deskew', 'shadows', 'contrast', 'denoise', 'grayscale', 'blackwhite']
-const enhancementLabels: Record<DocumentEnhancement, string> = { deskew: 'Deskew', shadows: 'Reduce shadows', contrast: 'Improve contrast', denoise: 'Remove noise', grayscale: 'Grayscale', blackwhite: 'Black & white' }
+const enhancementModes: DocumentEnhancement[] = ['deskew', 'shadows', 'contrast', 'denoise', 'darken-text', 'grayscale', 'blackwhite']
+const enhancementLabels: Record<DocumentEnhancement, string> = { deskew: 'Deskew', shadows: 'Reduce shadows', contrast: 'Improve contrast', denoise: 'Remove noise', 'darken-text': 'Darken light text', grayscale: 'Grayscale', blackwhite: 'Black & white' }
 const defaultEnhancements: Record<DocumentEnhancement, boolean> = { deskew: true, shadows: false, contrast: false, denoise: false, grayscale: false, blackwhite: false }
 const enhancementPresets: Record<string, DocumentEnhancement[]> = {
   'crisp-color': ['deskew', 'shadows', 'contrast'],
   'soft-copy': ['deskew', 'shadows', 'denoise'],
   'vivid-id': ['deskew', 'contrast'],
   'lighten-faded': ['shadows', 'contrast'],
+  'darken-faded-text': ['darken-text'],
   grayscale: ['deskew', 'grayscale'],
   'high-contrast': ['deskew', 'blackwhite'],
 }
