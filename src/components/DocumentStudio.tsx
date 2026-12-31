@@ -594,6 +594,7 @@ export function DocumentStudio({ onClose }: { onClose: () => void }) {
               <option value="soft-copy">Soft photocopy</option>
               <option value="vivid-id">Vivid ID / card</option>
               <option value="lighten-faded">Lighten faded page</option>
+              <option value="darken-faded-text">Darken faded text</option>
               <option value="grayscale">Grayscale document</option>
               <option value="high-contrast">High-contrast B&amp;W</option>
             </select>
