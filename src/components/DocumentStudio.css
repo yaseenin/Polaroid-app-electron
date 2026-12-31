@@ -857,3 +857,90 @@
 
 .document-studio-preset { display:inline-flex; align-items:center; gap:7px; color:#aeb9be; font-size:11px; white-space:nowrap; }
 .document-studio-preset select { min-height:32px; min-width:150px; border:1px solid rgba(226,233,237,.15); border-radius:8px; padding:6px 9px; color:#e8edef; background:#191d1f; font-size:11px; }
+
+
+/* Acrobat-style workflow: keep primary file actions visible and group
+   enhancement/batch controls behind a clear, reversible disclosure. */
+.document-studio-toolbar {
+  gap: 9px;
+  padding: 10px 18px;
+  background: #202426;
+}
+.document-studio-workflow-tools {
+  position: relative;
+  flex: 0 1 auto;
+  min-width: 220px;
+}
+.document-studio-workflow-tools > summary {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  min-height: 34px;
+  padding: 7px 11px;
+  border: 1px solid rgba(226, 233, 237, .16);
+  border-radius: 8px;
+  color: #e8edef;
+  background: #292e31;
+  cursor: pointer;
+  list-style-position: inside;
+  font-size: 12px;
+  font-weight: 500;
+  user-select: none;
+}
+.document-studio-workflow-tools > summary:hover {
+  border-color: rgba(226, 233, 237, .30);
+  background: #333a3e;
+}
+.document-studio-workflow-tools > summary span {
+  color: #9eabb1;
+  font-size: 10px;
+  font-weight: 400;
+  white-space: nowrap;
+}
+.document-studio-workflow-tools[open] {
+  flex: 1 1 100%;
+}
+.document-studio-workflow-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 12px;
+  margin-top: 8px;
+  border: 1px solid rgba(226, 233, 237, .12);
+  border-radius: 10px;
+  background: #191d1f;
+}
+.document-studio-workflow-panel .document-studio-enhancement-switches {
+  flex-basis: auto;
+  gap: 10px 16px;
+}
+.document-studio-batch-actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding-top: 10px;
+  border-top: 1px solid rgba(226, 233, 237, .10);
+}
+.document-studio-batch-actions button:first-child {
+  color: #172027;
+  border-color: #d7e2e7;
+  background: #d7e2e7;
+}
+.document-studio-batch-actions button:first-child:hover:not(:disabled) {
+  background: #f0f5f7;
+}
+.document-studio-toolbar > span {
+  margin-left: auto;
+}
+@media (max-width: 1050px) {
+  .document-studio-workflow-tools,
+  .document-studio-workflow-tools[open] {
+    flex-basis: 100%;
+    min-width: 0;
+  }
+  .document-studio-workflow-tools > summary {
+    justify-content: flex-start;
+  }
+}
