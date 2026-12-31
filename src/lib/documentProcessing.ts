@@ -132,7 +132,7 @@ export async function correctDocumentPerspective(dataUrl: string, points: Docume
   }
 }
 
-export type DocumentEnhancement = 'deskew' | 'shadows' | 'contrast' | 'denoise' | 'grayscale' | 'blackwhite'
+export type DocumentEnhancement = 'deskew' | 'shadows' | 'contrast' | 'denoise' | 'darken-text' | 'grayscale' | 'blackwhite'
 
 export async function enhanceDocumentImage(dataUrl: string, mode: DocumentEnhancement): Promise<{ dataUrl: string; width: number; height: number }> {
   const image = new Image()
@@ -189,6 +189,23 @@ export async function enhanceDocumentImage(dataUrl: string, mode: DocumentEnhanc
       } else {
         cv.medianBlur(src, output, 3)
       }
+    } else if (mode === 'darken-text') {
+      gray = new cv.Mat()
+      mask = new cv.Mat()
+      cv.cvtColor(src, gray, cv.COLOR_RGBA2GRAY)
+      // Find faint, locally darker text and deepen only those pixels.
+      cv.adaptiveThreshold(gray, mask, 255, cv.ADAPTIVE_THRESH_GAUSSIAN_C, cv.THRESH_BINARY_INV, 31, 9)
+      const pixels = src.data
+      const textMask = mask.data
+      for (let index = 0; index < textMask.length; index += 1) {
+        if (textMask[index] > 0) {
+          const offset = index * 4
+          pixels[offset] = Math.round(pixels[offset] * 0.58)
+          pixels[offset + 1] = Math.round(pixels[offset + 1] * 0.58)
+          pixels[offset + 2] = Math.round(pixels[offset + 2] * 0.58)
+        }
+      }
+      src.copyTo(output)
     } else if (mode === 'grayscale') {
       gray = new cv.Mat()
       cv.cvtColor(src, gray, cv.COLOR_RGBA2GRAY)
