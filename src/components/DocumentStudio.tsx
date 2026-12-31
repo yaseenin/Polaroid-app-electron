@@ -585,25 +585,32 @@ export function DocumentStudio({ onClose }: { onClose: () => void }) {
         <button type="button" onClick={() => inputRef.current?.click()} disabled={busy || correcting}>＋ Import files</button>
         <button type="button" onClick={() => { setPages([]); setSelectedId(null); setBatchSelectedIds([]); setStatus('Queue cleared. Import photos or scanned PDFs to begin.') }} disabled={busy || correcting || pages.length === 0}>Clear queue</button>
         <button type="button" onClick={() => setBatchSelectedIds(batchSelectedIds.length === pages.length ? [] : pages.map(page => page.id))} disabled={busy || correcting || pages.length === 0}>{batchSelectedIds.length === pages.length ? 'Deselect all' : 'Select all'}</button>
-        <div className="document-studio-enhancement-switches" aria-label="Enhancement settings">
-          <strong>Enhancements</strong>
-          <label className="document-studio-preset">Preset
-            <select value={enhancementPreset} disabled={correcting || busy} onChange={event => selectEnhancementPreset(event.target.value)}>
-              <option value="manual">Manual</option>
-              <option value="crisp-color">Crisp colour document</option>
-              <option value="soft-copy">Soft photocopy</option>
-              <option value="vivid-id">Vivid ID / card</option>
-              <option value="lighten-faded">Lighten faded page</option>
-              <option value="darken-faded-text">Darken faded text</option>
-              <option value="grayscale">Grayscale document</option>
-              <option value="high-contrast">High-contrast B&amp;W</option>
-            </select>
-          </label>
-          {enhancementModes.map(mode => <label key={mode} className="document-studio-switch"><input type="checkbox" role="switch" checked={enhancements[mode]} disabled={correcting || busy} onChange={event => { setEnhancementPreset('manual'); setEnhancements(current => ({ ...current, [mode]: event.target.checked })) }} /><span>{enhancementLabels[mode]}</span></label>)}
-        </div>
-        <button type="button" onClick={() => void processBatch(activeEnhancements, batchSelectedIds)} disabled={busy || correcting || activeEnhancements.length === 0 || batchSelectedIds.length === 0}>Process selected ({batchSelectedIds.length})</button>
-        <button type="button" onClick={() => void processBatch(activeEnhancements, pages.map(page => page.id))} disabled={busy || correcting || activeEnhancements.length === 0 || pages.length === 0}>Process all pages</button>
-        <button type="button" onClick={() => void processBatch(activeEnhancements, pages.filter(page => page.batchStatus === 'failed').map(page => page.id))} disabled={busy || correcting || activeEnhancements.length === 0 || !pages.some(page => page.batchStatus === 'failed')}>Retry failed</button>
+        <details className="document-studio-workflow-tools">
+          <summary>Enhance &amp; batch process <span>{activeEnhancements.length} enhancement(s) · {batchSelectedIds.length} selected</span></summary>
+          <div className="document-studio-workflow-panel">
+            <div className="document-studio-enhancement-switches" aria-label="Enhancement settings">
+              <strong>Enhancements</strong>
+              <label className="document-studio-preset">Preset
+                <select value={enhancementPreset} disabled={correcting || busy} onChange={event => selectEnhancementPreset(event.target.value)}>
+                  <option value="manual">Manual</option>
+                  <option value="crisp-color">Crisp colour document</option>
+                  <option value="soft-copy">Soft photocopy</option>
+                  <option value="vivid-id">Vivid ID / card</option>
+                  <option value="lighten-faded">Lighten faded page</option>
+                  <option value="darken-faded-text">Darken faded text</option>
+                  <option value="grayscale">Grayscale document</option>
+                  <option value="high-contrast">High-contrast B&amp;W</option>
+                </select>
+              </label>
+              {enhancementModes.map(mode => <label key={mode} className="document-studio-switch"><input type="checkbox" role="switch" checked={enhancements[mode]} disabled={correcting || busy} onChange={event => { setEnhancementPreset('manual'); setEnhancements(current => ({ ...current, [mode]: event.target.checked })) }} /><span>{enhancementLabels[mode]}</span></label>)}
+            </div>
+            <div className="document-studio-batch-actions">
+              <button type="button" onClick={() => void processBatch(activeEnhancements, batchSelectedIds)} disabled={busy || correcting || activeEnhancements.length === 0 || batchSelectedIds.length === 0}>Process selected ({batchSelectedIds.length})</button>
+              <button type="button" onClick={() => void processBatch(activeEnhancements, pages.map(page => page.id))} disabled={busy || correcting || activeEnhancements.length === 0 || pages.length === 0}>Process all pages</button>
+              <button type="button" onClick={() => void processBatch(activeEnhancements, pages.filter(page => page.batchStatus === 'failed').map(page => page.id))} disabled={busy || correcting || activeEnhancements.length === 0 || !pages.some(page => page.batchStatus === 'failed')}>Retry failed</button>
+            </div>
+          </div>
+        </details>
         <span>{pages.length} page{pages.length === 1 ? '' : 's'} in queue</span>
         <input ref={inputRef} type="file" accept="image/jpeg,image/png,image/webp,application/pdf,.pdf" multiple hidden onChange={event => { if (event.target.files?.length) void importFiles(event.target.files); event.target.value = '' }} />
       </div>
